@@ -1185,6 +1185,18 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 
 [CONTRIBUTING.md](CONTRIBUTING.md)(영문)를 보세요.
 
+### 브랜드 에셋
+
+마크(콘셉트 "낮 궤도": 한쪽이 열린 고리와 그 틈의 산호색 위성)는 두 곳에 있습니다. 정적 파일은
+`ui/public/brand/`에 있고 `/ui/brand/`로 제공됩니다: `favicon.svg`, `favicon-16/32/48.png`,
+`favicon.ico`, `apple-touch-icon.png`(180), `icon-192.png`/`icon-512.png`(`ui/public/manifest.webmanifest`에서
+참조), `icon.svg`, `mark.svg`, `og.png`(1200x630 링크 미리보기). 앱 안의 마크는
+`ui/src/components/brand-mark.tsx`의 인라인 SVG이고, 색은 `ui/src/index.css`의
+`--brand-ring`/`--brand-sat`(라이트·다크)에서 옵니다. 브랜드를 바꾸려면 같은 이름으로 파일을 교체하고
+`index.html`(`theme-color`)과 매니페스트의 색을 맞춘 뒤 `uv run onto tools build-ui`로 번들을 다시
+빌드하세요. `ONTOLOGY_PUBLIC_URL`이 설정돼 있으면 서비스가 링크 미리보기 태그(`og:url`, `og:image`,
+`twitter:image`)를 절대 URL로 바꿉니다.
+
 ![시작하기 체크리스트](docs/screenshots/home.ko.png)
 ![그래프 페이지](docs/screenshots/graph.ko.png)
 ![내보내기 페이지](docs/screenshots/exports.ko.png)

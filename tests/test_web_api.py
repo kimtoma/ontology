@@ -1075,6 +1075,138 @@ def test_ui_not_built_is_a_clear_503(tmp_path):
     assert resp.json()["error"] == "ui_not_built" and "tools build-ui" in resp.json()["detail"]
 
 
+BRAND_INDEX = (
+    "<!doctype html><head><title>Ontology</title>"
+    '<link rel="manifest" href="/ui/manifest.webmanifest" />'
+    '<meta property="og:url" content="/ui/" />'
+    '<meta property="og:image" content="/ui/brand/og.png" />'
+    '<meta name="twitter:image" content="/ui/brand/og.png" />'
+    '<link rel="icon" href="/ui/brand/favicon.svg" />'
+    "</head>"
+)
+
+
+def _brand_client(tmp_path, public_url=""):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    dist = tmp_path / "dist"
+    (dist / "brand").mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text(BRAND_INDEX, encoding="utf-8")
+    app = FastAPI()
+    web_api.install_ui(app, dist, public_url=public_url)
+    return TestClient(app), dist
+
+
+def test_ui_index_keeps_relative_share_urls_without_public_url(tmp_path):
+    c, _ = _brand_client(tmp_path)
+    resp = c.get("/ui/")
+    assert resp.status_code == 200 and resp.headers["cache-control"] == "no-cache"
+    assert resp.headers["content-type"].startswith("text/html")
+    assert '<meta property="og:image" content="/ui/brand/og.png" />' in resp.text
+    assert '<meta property="og:url" content="/ui/" />' in resp.text
+    assert '<meta name="twitter:image" content="/ui/brand/og.png" />' in resp.text
+
+
+def test_ui_index_makes_share_urls_absolute_with_public_url(tmp_path):
+    c, dist = _brand_client(tmp_path, "https://onto.example.com")
+    for path in ("/ui/", "/ui/sources"):
+        text = c.get(path).text
+        assert (
+            '<meta property="og:image" content="https://onto.example.com/ui/brand/og.png" />'
+        ) in text
+        assert '<meta property="og:url" content="https://onto.example.com/ui/" />' in text
+        assert (
+            '<meta name="twitter:image" content="https://onto.example.com/ui/brand/og.png" />'
+        ) in text
+        # other links stay relative (same origin as the page)
+        assert 'href="/ui/brand/favicon.svg"' in text
+        assert 'href="/ui/manifest.webmanifest"' in text
+    # a rebuilt bundle is picked up (the cache is keyed by the file, not the process)
+    import os
+
+    page = dist / "index.html"
+    page.write_text(BRAND_INDEX.replace("<title>Ontology</title>", "<title>New</title>"))
+    stat = page.stat()
+    os.utime(page, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+    text = c.get("/ui/").text
+    assert "<title>New</title>" in text and "https://onto.example.com/ui/brand/og.png" in text
+
+
+def test_ui_index_escapes_the_public_url(tmp_path):
+    c, _ = _brand_client(tmp_path, 'https://onto.example.com/a"b<c>')
+    text = c.get("/ui/").text
+    assert 'content="https://onto.example.com/a&quot;b&lt;c&gt;/ui/brand/og.png"' in text
+    assert 'a"b' not in text and "<c>" not in text
+
+
+def test_ui_index_ignores_a_malformed_public_url(tmp_path):
+    for bad in ("javascript:alert(1)", "ftp://onto.example.com", "not a url", "https://"):
+        c, _ = _brand_client(tmp_path, bad)
+        text = c.get("/ui/").text
+        assert '<meta property="og:image" content="/ui/brand/og.png" />' in text, bad
+        assert '<meta property="og:url" content="/ui/" />' in text, bad
+
+
+def test_ui_serves_manifest_and_icon_types(tmp_path):
+    c, dist = _brand_client(tmp_path)
+    (dist / "manifest.webmanifest").write_text('{"name": "Ontology"}', encoding="utf-8")
+    (dist / "brand" / "favicon.ico").write_bytes(b"\x00\x00\x01\x00")
+    (dist / "brand" / "og.png").write_bytes(b"\x89PNG\r\n")
+    manifest = c.get("/ui/manifest.webmanifest")
+    assert manifest.status_code == 200
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    ico = c.get("/ui/brand/favicon.ico")
+    assert ico.status_code == 200 and ico.headers["content-type"] == "image/x-icon"
+    assert c.get("/ui/brand/og.png").headers["content-type"] == "image/png"
+    assert c.get("/ui/brand/missing.png").status_code == 404
+
+
+def test_committed_ui_bundle_has_brand_assets_and_share_tags():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    web_api.install_ui(app, public_url="https://onto.example.com")
+    c = TestClient(app)
+    text = c.get("/ui/").text
+    assert 'content="https://onto.example.com/ui/brand/og.png"' in text
+    assert 'property="og:url" content="https://onto.example.com/ui/"' in text
+    assert '<meta name="twitter:card" content="summary_large_image"' in text
+    assert 'rel="manifest" href="/ui/manifest.webmanifest"' in text
+    manifest = c.get("/ui/manifest.webmanifest")
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    data = manifest.json()
+    assert data["start_url"] == "/ui/" and data["scope"] == "/ui/"
+    for icon in data["icons"]:
+        assert c.get(icon["src"]).status_code == 200, icon["src"]
+    for name in (
+        "favicon.svg",
+        "favicon-16.png",
+        "favicon-32.png",
+        "favicon-48.png",
+        "favicon.ico",
+        "apple-touch-icon.png",
+        "og.png",
+        "mark.svg",
+    ):
+        assert c.get(f"/ui/brand/{name}").status_code == 200, name
+    # the old favicon path keeps working for cached tabs and bookmarks
+    assert c.get("/ui/favicon.svg").status_code == 200
+
+
+def test_create_app_passes_the_public_url_to_the_ui(isolated_env, monkeypatch):
+    seen = {}
+
+    def spy(app, dist=None, *, public_url=""):
+        seen["public_url"] = public_url
+
+    monkeypatch.setattr(web_api, "install_ui", spy)
+    monkeypatch.setenv("ONTOLOGY_PUBLIC_URL", "https://onto.example.com/")
+    web.create_app(Settings.from_env())
+    assert seen == {"public_url": "https://onto.example.com"}
+
+
 def test_build_ui_reports_missing_tools(tmp_path, monkeypatch):
     from ontology.web import ui_build
 

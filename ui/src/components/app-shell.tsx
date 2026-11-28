@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from "react-router"
 
 import { ArchivedBanner } from "@/components/archived-banner"
+import { BrandMark } from "@/components/brand-mark"
 import { CommandMenu } from "@/components/command-menu"
 import { ProjectLink as Link, ProjectNavLink as NavLink } from "@/components/project-link"
 import { ProjectSwitcher } from "@/components/project-switcher"
@@ -100,9 +101,8 @@ function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="Ontology">
               <Link to="/" onClick={() => isMobile && setOpenMobile(false)}>
-                <span className="flex aspect-square size-8 items-center justify-center rounded-md
-                                 bg-sidebar-primary text-sidebar-primary-foreground" aria-hidden>
-                  ◇
+                <span className="flex aspect-square size-8 items-center justify-center" aria-hidden>
+                  <BrandMark size={28} />
                 </span>
                 <span className="grid flex-1 text-left leading-tight">
                   <span className="font-semibold">Ontology</span>
@@ -158,7 +158,9 @@ function Crumbs() {
     <Breadcrumb>
       <BreadcrumbList>
         <BreadcrumbItem className="hidden sm:inline-flex">
-          <Link to="/" className="hover:text-foreground">Ontology</Link>
+          <Link to="/" className="flex items-center gap-1.5 hover:text-foreground">
+            <BrandMark size={16} />Ontology
+          </Link>
         </BreadcrumbItem>
         <BreadcrumbSeparator className="hidden sm:inline-flex" />
         {!unscoped && name && (

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Navigate, useNavigate, useSearchParams } from "react-router"
 
 import { useSignedIn } from "@/hooks/use-auth"
+import { BrandMark } from "@/components/brand-mark"
 import { LangToggle } from "@/components/lang-toggle"
 import { PasswordInput } from "@/components/password-field"
 import { ThemeToggle } from "@/components/theme"
@@ -24,7 +25,7 @@ export function AuthLayout({ children, id }: { children: ReactNode; id: string }
     <div className="flex min-h-svh flex-col bg-muted/30">
       <header className="flex items-center justify-between px-4 py-3">
         <span className="flex items-center gap-2 font-semibold">
-          <span aria-hidden className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">◇</span>
+          <BrandMark size={28} />
           Ontology
         </span>
         <span className="flex items-center gap-1"><LangToggle /><ThemeToggle /></span>

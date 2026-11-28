@@ -8,6 +8,9 @@
    no rule for it. */
 :root {
   --radius: 0.625rem;
+  /* brand mark (components/brand-mark.tsx): midnight ring, deep coral satellite */
+  --brand-ring: #10151c;
+  --brand-sat: #e2531f;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -39,6 +42,9 @@
 }
 
 .dark {
+  /* brand mark: mist ring, coral satellite */
+  --brand-ring: #eef1f4;
+  --brand-sat: #ff6b3d;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -121,5 +127,25 @@
     @apply bg-background text-foreground antialiased;
     word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+}
+
+/* Brand mark hover: the satellite steps out of the ring's gap once (components/brand-mark.tsx). */
+.brand-mark .brand-sat {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+a:hover .brand-mark .brand-sat,
+.brand-mark:hover .brand-sat {
+  animation: brand-sat-out 600ms cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+@keyframes brand-sat-out {
+  0% { transform: translateX(0); }
+  45% { transform: translateX(45%); }
+  100% { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark .brand-sat {
+    animation: none !important;
   }
 }

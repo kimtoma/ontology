@@ -5,6 +5,20 @@ All notable changes to Ontology (named AutoOntology before 0.3.0). The format fo
 [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may change
 behaviour).
 
+## Unreleased
+
+### Added
+
+- **Brand mark (concept 6D "Daylight Orbit").** Favicons (SVG, 16/32/48 PNG, ICO), an
+  apple-touch icon, a web app manifest (`/ui/manifest.webmanifest`, icons 192/512),
+  light/dark `theme-color` and link-preview tags (`og:*`, `twitter:*`, a 1200x630
+  `og.png`) under `/ui/brand/`. With `ONTOLOGY_PUBLIC_URL` set, `og:url`, `og:image` and
+  `twitter:image` are served as absolute URLs. The mark replaces the placeholder in the
+  sidebar, the breadcrumb and the sign-in pages, follows the light and dark themes, and
+  its satellite steps out on hover (off with reduced motion). `/ui/favicon.svg` now holds
+  the new favicon. `.webmanifest` is served as `application/manifest+json`, `.ico` as
+  `image/x-icon`. See "Brand assets" in the README.
+
 ## 0.3.0 - 2026-11-28
 
 ### Renamed

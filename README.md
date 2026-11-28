@@ -1274,6 +1274,19 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Brand assets
+
+The mark (concept "Daylight Orbit": an open ring with a coral satellite in its gap) lives in
+two places. The static files are in `ui/public/brand/` and are served at `/ui/brand/`:
+`favicon.svg`, `favicon-16/32/48.png`, `favicon.ico`, `apple-touch-icon.png` (180),
+`icon-192.png`/`icon-512.png` (named in `ui/public/manifest.webmanifest`), `icon.svg`,
+`mark.svg` and `og.png` (1200x630 link preview). The in-app mark is the inline SVG in
+`ui/src/components/brand-mark.tsx`, coloured by `--brand-ring`/`--brand-sat` in
+`ui/src/index.css` (light and dark). To rebrand, replace those files under the same names,
+adjust the colours in `index.html` (`theme-color`) and the manifest, then rebuild the bundle
+with `uv run onto tools build-ui`. With `ONTOLOGY_PUBLIC_URL` set, the service turns the
+link-preview tags (`og:url`, `og:image`, `twitter:image`) into absolute URLs.
+
 ![Get started checklist](docs/screenshots/home.png)
 ![Graph page](docs/screenshots/graph.png)
 ![Exports page](docs/screenshots/exports.png)

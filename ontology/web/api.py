@@ -1893,7 +1893,7 @@ def install(app: FastAPI, settings: Settings, runs: RunManager | None = None) ->
             status_code=500,
         )
 
-    install_ui(app)
+    install_ui(app, public_url=settings.public_url)
 
     @app.get("/", include_in_schema=False)
     def _root() -> RedirectResponse:
@@ -1907,19 +1907,63 @@ UI_DIST = Path(__file__).parent / "static" / "dist"
 UI_MISSING = "the web UI is not built: run `uv run onto tools build-ui` (needs Node.js and pnpm)"
 
 
-def install_ui(app: FastAPI, dist: Path | None = None) -> None:
+#: Media types the stdlib does not map (or maps differently on some platforms).
+UI_MEDIA_TYPES = {".webmanifest": "application/manifest+json", ".ico": "image/x-icon"}
+
+#: Link-preview meta tags whose ``content`` must be an absolute URL for crawlers.
+_SHARE_META = re.compile(
+    r'(<meta\s+(?:property|name)="(?:og:url|og:image|twitter:image)"\s+content=")(/[^"]*)(")'
+)
+
+
+def _share_base(public_url: str) -> str:
+    """The escaped ``ONTOLOGY_PUBLIC_URL`` for link-preview tags, or "" if unusable."""
+    from html import escape
+
+    value = (public_url or "").strip().rstrip("/")
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    if parts.query or parts.fragment:
+        return ""
+    return escape(value, quote=True)
+
+
+def absolutize_share_urls(page: str, public_url: str) -> str:
+    """Prefix the relative ``og:url``/``og:image``/``twitter:image`` values in *page* with
+    the public base URL (crawlers need absolute URLs); unchanged without a usable one."""
+    base = _share_base(public_url)
+    if not base:
+        return page
+    return _SHARE_META.sub(lambda m: f"{m.group(1)}{base}{m.group(2)}{m.group(3)}", page)
+
+
+def install_ui(app: FastAPI, dist: Path | None = None, *, public_url: str = "") -> None:
     """Serve the single-page UI at ``/ui/``: real files as they are (hashed ``assets/`` are
-    cached for good), every other ``/ui/*`` path gets ``index.html`` (client-side routes)."""
+    cached for good), every other ``/ui/*`` path gets ``index.html`` (client-side routes).
+    With *public_url* (``ONTOLOGY_PUBLIC_URL``) the link-preview tags in ``index.html`` get
+    absolute URLs."""
     from fastapi.responses import RedirectResponse
 
     root = (dist or UI_DIST).resolve()
+    cache: dict[str, tuple[tuple[int, int], bytes]] = {}
 
     def index() -> Response:
         page = root / "index.html"
-        if not page.is_file():
+        try:
+            stat = page.stat()
+        except OSError:
+            stat = None
+        if stat is None or not page.is_file():
             return JSONResponse({"error": "ui_not_built", "detail": UI_MISSING}, status_code=503)
-        return FileResponse(
-            page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"}
+        key = (stat.st_mtime_ns, stat.st_size)
+        hit = cache.get("index")
+        if hit is None or hit[0] != key:
+            text = page.read_text(encoding="utf-8")
+            hit = (key, absolutize_share_urls(text, public_url).encode("utf-8"))
+            cache["index"] = hit
+        return Response(
+            hit[1], media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"}
         )
 
     @app.get("/ui", include_in_schema=False)
@@ -1939,6 +1983,7 @@ def install_ui(app: FastAPI, dist: Path | None = None) -> None:
                 immutable = candidate.parent == root / "assets"
                 return FileResponse(
                     candidate,
+                    media_type=UI_MEDIA_TYPES.get(candidate.suffix.lower()),
                     headers={
                         "Cache-Control": "public, max-age=31536000, immutable"
                         if immutable
