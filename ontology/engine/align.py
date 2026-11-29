@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,7 +44,12 @@ from ontology.store.db import Run, Source, Store, now_iso, scoped
 from ontology.store.documents import DocumentStore
 from ontology.structured.semantic import StructuredSnapshot, combine, fetch_snapshot
 from ontology.unstructured import align as al
-from ontology.unstructured.extractor import LLMBackend, _is_connection_error, upstream_backend
+from ontology.unstructured.extractor import (
+    LLMBackend,
+    _is_connection_error,
+    upstream_backend,
+    workers_default,
+)
 
 logger = logging.getLogger("ontology.jobs")
 
@@ -308,6 +315,16 @@ def _accepts(ctx: _AlignCtx, relation: str, confidence: float | None) -> bool:
     return not ctx.dry_run and _eligible(ctx, relation, confidence)
 
 
+@dataclass(frozen=True)
+class _JudgeInput:
+    alignable: bool
+    found: list[tuple[str, float]]
+    cand_terms: list[Any]
+    key: str | None
+    #: candidates with a legacy description record (judged again, never from the cache)
+    unconfirmed: list[Any]
+
+
 def _step_judge(ctx: _AlignCtx) -> dict[str, Any]:
     snap = ctx.snapshot()
     terms = snap.term_map()
@@ -351,48 +368,9 @@ def _step_judge(ctx: _AlignCtx) -> dict[str, Any]:
         stats["proposals"] += bool(proposal)
         return verdict, proposal
 
-    for index, concept in enumerate(concepts, start=1):
-        name = CONCEPT_STEP_PREFIX + concept.id
-        decision = decided.get(concept.id)
-        if (
-            decision is not None
-            and decision.decision == "accept"
-            and decision.payload.get("term_id") not in terms
-        ):
-            logger.warning(
-                "  %s: the Term of the review decision is gone: judged again", concept.name
-            )
-            decision = None
-        stored = None if ctx.dry_run else ctx.aligns.get(concept.id)
-        if decision is not None:
-            term_id = decision.payload.get("term_id") if decision.decision == "accept" else ""
-            if not overlay.reflects(stored, decision):
-                ctx.aligns.put(
-                    overlay.decided_record(
-                        stored,
-                        decision,
-                        source_id=ctx.source.id,
-                        concept_id=concept.id,
-                        concept_name=concept.name,
-                        run_id=ctx.run.id,
-                        term_name=terms[term_id].name if term_id else "",
-                        structured_source=snap.source_of(term_id) if term_id else "",
-                    )
-                )
-            counts[decision.relation] += 1
-            decided_count += 1
-            ctx.store.finish_step(
-                ctx.run.id,
-                name,
-                status="succeeded",
-                detail={"relation": decision.relation, "term_id": term_id, "path": "decision"},
-            )
-            continue
-        if overlay.is_decided(stored):
-            assert stored is not None
-            overlay.restore(ctx.aligns, stored)  # its decision was removed: the judge's again
-        # the judge's input now: concept content, candidate Term ids + content, model and
-        # prompt version (judge_key); none for a concept that is not judged
+    def judge_input(concept: al.ConceptInfo) -> _JudgeInput:
+        """The judge's input now: concept content, candidate Term ids + content, model and
+        prompt version (judge_key); none for a concept that is not judged."""
         alignable = concept.kind in al.ALIGNABLE_KINDS
         found = (
             [(tid, sim) for tid, sim in candidates.get(concept.id, []) if tid in terms]
@@ -400,10 +378,6 @@ def _step_judge(ctx: _AlignCtx) -> dict[str, Any]:
             else []
         )
         cand_terms = [terms[tid] for tid, _ in found]
-        sims = dict(found)
-        cand_json = [
-            {"term_id": t.id, "term_name": t.name, "similarity": sims[t.id]} for t in cand_terms
-        ]
         key = (
             al.judge_key(
                 al.concept_payload(concept),
@@ -415,208 +389,325 @@ def _step_judge(ctx: _AlignCtx) -> dict[str, Any]:
             if found
             else None
         )
-        unconfirmed = [t for t in cand_terms if t.id in legacy]
-        prior = steps.get(name)
-        if prior is not None and prior.status == "succeeded" and not unconfirmed:
-            # the verdict this run already wrote -- in either table: the resumed run may
-            # differ in --dry-run/--min-conf (or the identity policy) from the one that
-            # judged, so relation and acceptance are recomputed from the judge's verdict
-            # (a refused proposal included), never taken from the stored ones
-            mine = [
-                r
-                for r in (
-                    ctx.aligns.get(concept.id, preview=ctx.dry_run),
-                    ctx.aligns.get(concept.id, preview=not ctx.dry_run),
+        return _JudgeInput(
+            alignable, found, cand_terms, key, [t for t in cand_terms if t.id in legacy]
+        )
+
+    def needs_call(concept: al.ConceptInfo, inp: _JudgeInput) -> bool:
+        """Whether the loop below will (most likely) call the judge for *concept*: the
+        calls to start ahead in the pool. A wrong guess only costs a call (too many) or
+        runs it in the loop (too few); results are always applied in concept order."""
+        decision = decided.get(concept.id)
+        if decision is not None and not (
+            decision.decision == "accept" and decision.payload.get("term_id") not in terms
+        ):
+            return False
+        if not inp.alignable or not inp.found:
+            return False
+        prior = steps.get(CONCEPT_STEP_PREFIX + concept.id)
+        if prior is not None and prior.status == "succeeded" and not inp.unconfirmed:
+            return False  # resumed (or judged in the loop if its record moved)
+        existing = ctx.aligns.get(concept.id)
+        if not ctx.dry_run and overlay.is_decided(existing):
+            return False  # restored first in the loop: the restored verdict may be a hit
+        if inp.unconfirmed:
+            return True
+        return not any(
+            r is not None and r.judge_key == inp.key
+            for r in (existing, ctx.aligns.get(concept.id, preview=True))
+        )
+
+    inputs = {c.id: judge_input(c) for c in concepts}
+    ahead: dict[str, tuple[list[str], Future[al.ValidatedVerdict]]] = {}
+    pool: ThreadPoolExecutor | None = None
+    workers = workers_default(ctx.settings)
+    planned = [c for c in concepts if needs_call(c, inputs[c.id])] if workers > 1 else []
+    if len(planned) > 1:
+        # named after the run thread, so a run's log handler claims the judge's lines
+        size = min(workers, len(planned))
+        pool = ThreadPoolExecutor(
+            max_workers=size, thread_name_prefix=f"{threading.current_thread().name}:align"
+        )
+        for concept in planned:
+            cand = inputs[concept.id].cand_terms
+            ahead[concept.id] = (
+                [t.id for t in cand],
+                pool.submit(al.judge_concept, judge, concept, cand),
+            )
+        logger.info("  judging %d concept(s) with %d worker(s)", len(planned), size)
+
+    def call_judge(concept: al.ConceptInfo, cand_terms: list[Any]) -> al.ValidatedVerdict:
+        started_ahead = ahead.pop(concept.id, None)
+        if started_ahead is not None and started_ahead[0] == [t.id for t in cand_terms]:
+            return started_ahead[1].result()
+        return al.judge_concept(judge, concept, cand_terms)
+
+    try:
+        for index, concept in enumerate(concepts, start=1):
+            name = CONCEPT_STEP_PREFIX + concept.id
+            decision = decided.get(concept.id)
+            if (
+                decision is not None
+                and decision.decision == "accept"
+                and decision.payload.get("term_id") not in terms
+            ):
+                logger.warning(
+                    "  %s: the Term of the review decision is gone: judged again", concept.name
                 )
-                if r is not None
-                and r.run_id == ctx.run.id
-                # only while the judge's input is unchanged (the candidates may have moved
-                # since: a re-aligned structured source) and its Term still exists
-                and (r.judge_key or None) == key
-                and (not r.term_id or r.term_id in terms)
-            ]
-            if mine:
-                existing = mine[0]
-                stats["resumed"] += 1
-                verdict, proposal = guard(_raw_verdict(existing), concept)
-                counts[verdict.relation] += 1
-                accepted = _accepts(ctx, verdict.relation, verdict.confidence)
-                if (accepted, ctx.dry_run, verdict.relation, proposal) != (
-                    existing.accepted,
-                    existing.dry_run,
-                    existing.relation,
-                    existing.proposal,
-                ):
-                    keep = (
-                        existing.applied
-                        if not existing.dry_run
-                        and not ctx.dry_run
-                        and (
-                            _eligible(ctx, verdict.relation, verdict.confidence)
-                            or overlay.unfold_pending(existing)  # still to take off
-                        )
-                        else {}
-                    )
+                decision = None
+            stored = None if ctx.dry_run else ctx.aligns.get(concept.id)
+            if decision is not None:
+                term_id = decision.payload.get("term_id") if decision.decision == "accept" else ""
+                if not overlay.reflects(stored, decision):
                     ctx.aligns.put(
-                        AlignmentRecord(
-                            **{
-                                **existing.__dict__,
-                                "id": None,
-                                "relation": verdict.relation,
-                                "accepted": accepted,
-                                "dry_run": ctx.dry_run,
-                                "applied": keep,
-                                "proposal": proposal,
-                            }
+                        overlay.decided_record(
+                            stored,
+                            decision,
+                            source_id=ctx.source.id,
+                            concept_id=concept.id,
+                            concept_name=concept.name,
+                            run_id=ctx.run.id,
+                            term_name=terms[term_id].name if term_id else "",
+                            structured_source=snap.source_of(term_id) if term_id else "",
                         )
                     )
+                counts[decision.relation] += 1
+                decided_count += 1
+                ctx.store.finish_step(
+                    ctx.run.id,
+                    name,
+                    status="succeeded",
+                    detail={"relation": decision.relation, "term_id": term_id, "path": "decision"},
+                )
                 continue
-        ctx.store.start_step(ctx.run.id, name)
-        started = time.monotonic()
-        if not alignable:
-            ctx.aligns.put(
-                _record(ctx, concept, "skipped", rationale=f"kind {concept.kind} is not aligned")
+            if overlay.is_decided(stored):
+                assert stored is not None
+                overlay.restore(ctx.aligns, stored)  # its decision was removed: the judge's again
+            inp = inputs[concept.id]
+            alignable, found, cand_terms, key, unconfirmed = (
+                inp.alignable,
+                inp.found,
+                inp.cand_terms,
+                inp.key,
+                inp.unconfirmed,
             )
-            counts["skipped"] += 1
-            ctx.store.finish_step(
-                ctx.run.id,
-                name,
-                status="succeeded",
-                detail={"relation": "skipped", "kind": concept.kind},
+            sims = dict(found)
+            cand_json = [
+                {"term_id": t.id, "term_name": t.name, "similarity": sims[t.id]} for t in cand_terms
+            ]
+            prior = steps.get(name)
+            if prior is not None and prior.status == "succeeded" and not unconfirmed:
+                # the verdict this run already wrote -- in either table: the resumed run may
+                # differ in --dry-run/--min-conf (or the identity policy) from the one that
+                # judged, so relation and acceptance are recomputed from the judge's verdict
+                # (a refused proposal included), never taken from the stored ones
+                mine = [
+                    r
+                    for r in (
+                        ctx.aligns.get(concept.id, preview=ctx.dry_run),
+                        ctx.aligns.get(concept.id, preview=not ctx.dry_run),
+                    )
+                    if r is not None
+                    and r.run_id == ctx.run.id
+                    # only while the judge's input is unchanged (the candidates may have moved
+                    # since: a re-aligned structured source) and its Term still exists
+                    and (r.judge_key or None) == key
+                    and (not r.term_id or r.term_id in terms)
+                ]
+                if mine:
+                    existing = mine[0]
+                    stats["resumed"] += 1
+                    verdict, proposal = guard(_raw_verdict(existing), concept)
+                    counts[verdict.relation] += 1
+                    accepted = _accepts(ctx, verdict.relation, verdict.confidence)
+                    if (accepted, ctx.dry_run, verdict.relation, proposal) != (
+                        existing.accepted,
+                        existing.dry_run,
+                        existing.relation,
+                        existing.proposal,
+                    ):
+                        keep = (
+                            existing.applied
+                            if not existing.dry_run
+                            and not ctx.dry_run
+                            and (
+                                _eligible(ctx, verdict.relation, verdict.confidence)
+                                or overlay.unfold_pending(existing)  # still to take off
+                            )
+                            else {}
+                        )
+                        ctx.aligns.put(
+                            AlignmentRecord(
+                                **{
+                                    **existing.__dict__,
+                                    "id": None,
+                                    "relation": verdict.relation,
+                                    "accepted": accepted,
+                                    "dry_run": ctx.dry_run,
+                                    "applied": keep,
+                                    "proposal": proposal,
+                                }
+                            )
+                        )
+                    continue
+            ctx.store.start_step(ctx.run.id, name)
+            started = time.monotonic()
+            if not alignable:
+                ctx.aligns.put(
+                    _record(
+                        ctx, concept, "skipped", rationale=f"kind {concept.kind} is not aligned"
+                    )
+                )
+                counts["skipped"] += 1
+                ctx.store.finish_step(
+                    ctx.run.id,
+                    name,
+                    status="succeeded",
+                    detail={"relation": "skipped", "kind": concept.kind},
+                )
+                continue
+            if not found:
+                ctx.aligns.put(
+                    _record(
+                        ctx,
+                        concept,
+                        "none",
+                        rationale=(f"no Term with similarity >= {ctx.min_sim:.2f}"),
+                    )
+                )
+                counts["none"] += 1
+                ctx.store.finish_step(
+                    ctx.run.id,
+                    name,
+                    status="succeeded",
+                    detail={"relation": "none", "candidates": 0},
+                )
+                continue
+            # committed verdict (for `applied`); the judge cache also reuses a preview's verdict
+            existing = ctx.aligns.get(concept.id)
+            hit = next(
+                (
+                    r
+                    for r in (existing, ctx.aligns.get(concept.id, preview=True))
+                    # the key covers the candidate Term ids, so it never matches across sources
+                    if r is not None and r.judge_key == key
+                ),
+                None,
             )
-            continue
-        if not found:
+            if unconfirmed:
+                hit = None  # judged once against the current description (legacy record)
+            path = "cached"
+            if hit is not None:
+                verdict = _raw_verdict(hit)
+                stats["cached"] += 1
+            else:
+                try:
+                    verdict = call_judge(concept, cand_terms)
+                except Exception as exc:  # noqa: BLE001 - per concept; resume retries it
+                    if _is_connection_error(exc):
+                        raise
+                    error = f"{type(exc).__name__}: {str(exc)[:300]}"
+                    stats["failed"] += 1
+                    failed.append(
+                        {"concept_id": concept.id, "concept": concept.name, "error": error}
+                    )
+                    ctx.store.finish_step(
+                        ctx.run.id, name, status="failed", detail={"error": error}
+                    )
+                    logger.warning(
+                        "  [%d/%d] %s: judge FAILED: %s",
+                        index,
+                        len(concepts),
+                        concept.name,
+                        error[:200],
+                    )
+                    continue
+                path = "judged"
+                stats["judged"] += 1
+            # also on cached verdicts, so a rule change reaches them without an LLM call
+            verdict, proposal = guard(verdict, concept)
+            accepted = _accepts(ctx, verdict.relation, verdict.confidence)
+            keep_applied = (
+                existing.applied
+                if _eligible(ctx, verdict.relation, verdict.confidence)
+                and existing is not None
+                and existing.term_id == verdict.term_id
+                else {}
+            )
+            if not keep_applied and overlay.unfold_pending(existing):
+                assert existing is not None
+                keep_applied = existing.applied  # synonyms still to take off (apply step)
             ctx.aligns.put(
                 _record(
                     ctx,
                     concept,
-                    "none",
-                    rationale=(f"no Term with similarity >= {ctx.min_sim:.2f}"),
+                    verdict.relation,
+                    term_id=verdict.term_id,
+                    term_name=terms[verdict.term_id].name if verdict.term_id else "",
+                    similarity=sims.get(verdict.term_id, found[0][1]),
+                    confidence=verdict.confidence,
+                    rationale=verdict.rationale,
+                    accepted=accepted,
+                    dry_run=ctx.dry_run,
+                    judge_key=key,
+                    candidates=cand_json,
+                    applied=keep_applied,
+                    proposal=proposal,
                 )
             )
-            counts["none"] += 1
+            if unconfirmed and path == "judged":  # after the put, which may carry the old record
+                ctx.aligns.settle_legacy_descriptions({t.id: t.description for t in unconfirmed})
+            counts[verdict.relation] += 1
+            # instance-like and column names an accepted fold would leave off the Term
+            rejected = (
+                al.concept_rejected_aliases(
+                    concept,
+                    al.column_names(terms[verdict.term_id], snap.terms)
+                    if verdict.term_id in terms
+                    else (),
+                )
+                if verdict.relation == "same"
+                else []
+            )
+            seconds = round(time.monotonic() - started, 1)
             ctx.store.finish_step(
-                ctx.run.id, name, status="succeeded", detail={"relation": "none", "candidates": 0}
+                ctx.run.id,
+                name,
+                status="succeeded",
+                detail={
+                    "relation": verdict.relation,
+                    "term_id": verdict.term_id,
+                    "confidence": verdict.confidence,
+                    "path": path,
+                    "notes": verdict.notes,
+                    "candidates": len(cand_terms),
+                    "seconds": seconds,
+                    "proposal": proposal,
+                    **({"rejected_aliases": rejected} if rejected else {}),
+                },
             )
-            continue
-        # committed verdict (for `applied`); the judge cache also reuses a preview's verdict
-        existing = ctx.aligns.get(concept.id)
-        hit = next(
-            (
-                r
-                for r in (existing, ctx.aligns.get(concept.id, preview=True))
-                # the key covers the candidate Term ids, so it never matches across sources
-                if r is not None and r.judge_key == key
-            ),
-            None,
-        )
-        if unconfirmed:
-            hit = None  # judged once against the current description (legacy record)
-        path = "cached"
-        if hit is not None:
-            verdict = _raw_verdict(hit)
-            stats["cached"] += 1
-        else:
-            try:
-                verdict = al.judge_concept(judge, concept, cand_terms)
-            except Exception as exc:  # noqa: BLE001 - per concept; resume retries it
-                if _is_connection_error(exc):
-                    raise
-                error = f"{type(exc).__name__}: {str(exc)[:300]}"
-                stats["failed"] += 1
-                failed.append({"concept_id": concept.id, "concept": concept.name, "error": error})
-                ctx.store.finish_step(ctx.run.id, name, status="failed", detail={"error": error})
-                logger.warning(
-                    "  [%d/%d] %s: judge FAILED: %s",
-                    index,
-                    len(concepts),
+            if rejected:
+                logger.info(
+                    "  %s: instance-like or column names never become synonyms: %s",
                     concept.name,
-                    error[:200],
+                    ", ".join(f"{r['alias']} ({r['reason']})" for r in rejected),
                 )
-                continue
-            path = "judged"
-            stats["judged"] += 1
-        # also on cached verdicts, so a rule change reaches them without an LLM call
-        verdict, proposal = guard(verdict, concept)
-        accepted = _accepts(ctx, verdict.relation, verdict.confidence)
-        keep_applied = (
-            existing.applied
-            if _eligible(ctx, verdict.relation, verdict.confidence)
-            and existing is not None
-            and existing.term_id == verdict.term_id
-            else {}
-        )
-        if not keep_applied and overlay.unfold_pending(existing):
-            assert existing is not None
-            keep_applied = existing.applied  # synonyms still to take off (apply step)
-        ctx.aligns.put(
-            _record(
-                ctx,
-                concept,
-                verdict.relation,
-                term_id=verdict.term_id,
-                term_name=terms[verdict.term_id].name if verdict.term_id else "",
-                similarity=sims.get(verdict.term_id, found[0][1]),
-                confidence=verdict.confidence,
-                rationale=verdict.rationale,
-                accepted=accepted,
-                dry_run=ctx.dry_run,
-                judge_key=key,
-                candidates=cand_json,
-                applied=keep_applied,
-                proposal=proposal,
-            )
-        )
-        if unconfirmed and path == "judged":  # after the put, which may carry the old record
-            ctx.aligns.settle_legacy_descriptions({t.id: t.description for t in unconfirmed})
-        counts[verdict.relation] += 1
-        # instance-like and column names an accepted fold would leave off the Term
-        rejected = (
-            al.concept_rejected_aliases(
-                concept,
-                al.column_names(terms[verdict.term_id], snap.terms)
-                if verdict.term_id in terms
-                else (),
-            )
-            if verdict.relation == "same"
-            else []
-        )
-        seconds = round(time.monotonic() - started, 1)
-        ctx.store.finish_step(
-            ctx.run.id,
-            name,
-            status="succeeded",
-            detail={
-                "relation": verdict.relation,
-                "term_id": verdict.term_id,
-                "confidence": verdict.confidence,
-                "path": path,
-                "notes": verdict.notes,
-                "candidates": len(cand_terms),
-                "seconds": seconds,
-                "proposal": proposal,
-                **({"rejected_aliases": rejected} if rejected else {}),
-            },
-        )
-        if rejected:
             logger.info(
-                "  %s: instance-like or column names never become synonyms: %s",
+                "  [%d/%d] %s (%s) -> %s %s (conf %.2f, sim %.3f)%s%s",
+                index,
+                len(concepts),
                 concept.name,
-                ", ".join(f"{r['alias']} ({r['reason']})" for r in rejected),
+                concept.kind,
+                verdict.relation,
+                terms[verdict.term_id].name if verdict.term_id else "-",
+                verdict.confidence,
+                sims.get(verdict.term_id, found[0][1]),
+                " [accepted]" if accepted else "",
+                " (cached)" if path == "cached" else f" in {seconds:.1f}s",
             )
-        logger.info(
-            "  [%d/%d] %s (%s) -> %s %s (conf %.2f, sim %.3f)%s%s",
-            index,
-            len(concepts),
-            concept.name,
-            concept.kind,
-            verdict.relation,
-            terms[verdict.term_id].name if verdict.term_id else "-",
-            verdict.confidence,
-            sims.get(verdict.term_id, found[0][1]),
-            " [accepted]" if accepted else "",
-            " (cached)" if path == "cached" else f" in {seconds:.1f}s",
-        )
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
     if decided_count:
         stats["decided"] = decided_count
     return {

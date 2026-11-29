@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT
 import copy
+import json
+import logging
+import re
+import threading
 
 import pytest
 
@@ -309,6 +313,10 @@ class FakeJudge:
 
 @pytest.fixture
 def env(isolated_env):
+    return _make_env()
+
+
+def _make_env():
     settings = Settings.from_env()
     store = Store.for_home(settings.home)
     structured = store.add_source(name="hanbit", kind="files", locator="{}")
@@ -1490,3 +1498,111 @@ def test_generic_concepts_with_company_like_suffixes_still_fold():
     )[0]
     assert patch.synonyms_added == ["중소기업", "물류시스템"]
     assert [r["alias"] for r in patch.rejected_aliases] == ["㈜한빛"]
+
+
+# --- parallel judging -------------------------------------------------------------------
+
+
+class ConcurrentJudge(FakeJudge):
+    """Every judged concept waits at a barrier for the others: only passes when the calls
+    run at the same time. Fails on *fail_on* (a per-concept error)."""
+
+    def __init__(self, parties, fail_on=None):
+        super().__init__()
+        self.barrier = threading.Barrier(parties, timeout=10) if parties > 1 else None
+        self.fail_on = fail_on
+        self.threads = set()
+        self._lock = threading.Lock()
+
+    def structured(self, system, human, schema):
+        with self._lock:
+            self.threads.add(threading.current_thread().name)
+        if self.barrier is not None:
+            self.barrier.wait()
+        if self.fail_on and f'"{self.fail_on}"' in human.split("\n", 2)[1]:
+            raise ValueError("bad answer")
+        with self._lock:
+            return super().structured(system, human, schema)
+
+
+def _judge_outcome(store, result, caplog):
+    src = store.get_source("hanbit-docs")
+    rows = {
+        a.concept_name: (
+            a.relation,
+            a.term_id,
+            a.confidence,
+            a.accepted,
+            a.rationale,
+            {k: v for k, v in a.applied.items() if k not in ("run_id", "at")},
+        )
+        for a in AlignmentStore(store).list(src.id)
+    }
+    judge = {k: v for k, v in result.details["judge"].items() if k != "seconds"}
+    judge["failed_concepts"] = [  # concept ids differ between the two homes
+        {k: v for k, v in f.items() if k != "concept_id"} for f in judge["failed_concepts"]
+    ]
+    steps = sorted(
+        json.dumps([s.status, {k: v for k, v in s.detail.items() if k != "seconds"}])
+        for s in store.get_steps(result.run_id)
+        if s.name.startswith(aj.CONCEPT_STEP_PREFIX)
+    )
+    progress = [
+        re.sub(r" in [0-9.]+s$", "", r.getMessage())
+        for r in caplog.records
+        if re.match(r"\s+\[\d+/\d+\]", r.getMessage())
+    ]
+    return rows, judge, steps, progress
+
+
+def test_parallel_judging_matches_sequential(isolated_env, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="ontology")
+    monkeypatch.setenv("ONTOLOGY_EXTRACT_MODE", "structured")
+    outcomes = []
+    for workers in ("1", "4"):
+        monkeypatch.setenv("ONTOLOGY_LLM_WORKERS", workers)
+        monkeypatch.setenv("ONTOLOGY_HOME", str(isolated_env / f"home-{workers}"))
+        settings, store = _make_env()
+        caplog.clear()
+        # 3 concepts are judged (계약, 고객, 계약금액); the barrier needs all 3 at once
+        judge = ConcurrentJudge(3 if workers == "4" else 1, fail_on="고객")
+        result = _align(settings, store, FakeClient(), judge, [])
+        assert result.status == "failed" and result.details["judge"]["failed"] == 1
+        assert judge.calls == 2  # the failing one raised before counting
+        outcomes.append(_judge_outcome(store, result, caplog))
+        if workers == "4":
+            assert len(judge.threads) == 3 and all(":align" in t for t in judge.threads)
+            assert any("with 3 worker(s)" in r.getMessage() for r in caplog.records)
+    sequential, parallel = outcomes
+    assert parallel == sequential
+    assert [line.split("] ")[0] for line in parallel[3]] == ["  [1/5", "  [2/5", "  [3/5"]
+
+
+def test_parallel_judging_resumes_and_caches_like_sequential(env, monkeypatch):
+    settings, store = env
+    monkeypatch.setenv("ONTOLOGY_EXTRACT_MODE", "structured")
+    monkeypatch.setenv("ONTOLOGY_LLM_WORKERS", "4")
+    client, judge = FakeClient(), FlakyJudge("고객")
+    result = _align(settings, store, client, judge, [])
+    assert result.status == "failed" and judge.calls == 2
+    judge.fail_on = None
+    resumed = _align(settings, store, client, judge, [], resume=True)
+    assert resumed.status == "succeeded" and judge.calls == 3  # only the failed one again
+    assert resumed.details["judge"]["resumed"] == 4
+    again = _align(settings, store, client, judge, [])
+    assert again.details["judge"]["cached"] == 3 and judge.calls == 3  # nothing started ahead
+
+
+def test_a_connection_error_still_stops_the_judge_step(env, monkeypatch):
+    settings, store = env
+    monkeypatch.setenv("ONTOLOGY_EXTRACT_MODE", "structured")
+    monkeypatch.setenv("ONTOLOGY_LLM_WORKERS", "4")
+
+    class Down(FakeJudge):
+        def structured(self, system, human, schema):
+            raise ConnectionRefusedError("down")
+
+    with pytest.raises(JobError, match="ConnectionRefusedError"):
+        _align(settings, store, FakeClient(), Down(), [])
+    src = store.get_source("hanbit-docs")
+    assert not [a for a in AlignmentStore(store).list(src.id) if a.relation == "same"]
