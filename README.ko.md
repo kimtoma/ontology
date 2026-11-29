@@ -743,6 +743,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `POST /api/runs/{id}/cancel` | 실행 취소. |
 | `GET /api/ontology[?revision=]` | 스냅샷 헤더: 리비전, 워크스페이스, base IRI, 소스, 개수(첫 빌드 전에는 404 `no_snapshot`). |
 | `GET /api/ontology/graph?layer=all\|structured\|documents\|aligned&evidence=&revision=` | 통합 그래프. 모든 노드에 `origin`이 있습니다. |
+| `GET /api/ontology/graph/neighborhood?id=&depth=1..3&rel=&limit=&revision=` | 한 노드에서 `rel` 관계(`document,related,isa,fk,same,evidence` 쉼표 목록, 기본은 `evidence` 외 전부)로 `depth` 단계 안에 있는 모든 노드. `/ontology/graph`가 잘려도 온톨로지 전체에서 찾으며, 가까운 순으로 최대 `limit`(기본 1500)개. 그래프와 같은 모양에 노드별 `degree`가 붙습니다. 없는 노드는 404 `unknown_node`. |
+| `GET /api/ontology/graph/tree?group=source\|term\|isa&revision=` | 온톨로지 전체의 마인드맵 계층: 원천 → 종류 → 개념, Term → 연결된 개념 → 근거 문서, 또는 상위 → 하위. 각 노드에 `count`(아래 개념 수)가 있습니다. |
 | `GET /api/ontology/concepts?q=&kind=&origin=&source=&page=&size=&revision=` | 용어와 문서 개념을 한 목록으로 페이지 단위 제공. |
 | `GET /api/ontology/concepts/{term-…\|concept-…}[?revision=]` | 개념 하나: 정의, 동의어, 컬럼, 매칭, 관계, 근거, `decisions`(누가 언제 수락·거절했고 어느 리비전에 적용됐는지). |
 | `GET /api/ontology/revisions[?limit=]` | 스냅샷 목록(최신 순): 리비전, 시각, 실행 종류(`build`, `apply`), 개수, 소스. |

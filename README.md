@@ -800,6 +800,8 @@ installation-wide.
 | `POST /api/runs/{id}/cancel` | Cancels a run. |
 | `GET /api/ontology[?revision=]` | Snapshot header: revision, workspace, base IRI, sources and counts (404 `no_snapshot` before the first build). |
 | `GET /api/ontology/graph?layer=all\|structured\|documents\|aligned&evidence=&revision=` | The unified graph. Every node has an `origin`. |
+| `GET /api/ontology/graph/neighborhood?id=&depth=1..3&rel=&limit=&revision=` | Every node within `depth` links of one node over the `rel` relations (comma list of `document,related,isa,fk,same,evidence`; default all but `evidence`), from the whole ontology even when `/ontology/graph` is truncated; nearest first, at most `limit` (default 1500) nodes. Same shape as the graph, plus `degree` per node; 404 `unknown_node`. |
+| `GET /api/ontology/graph/tree?group=source\|term\|isa&revision=` | The mind map hierarchy of the whole ontology: source → kind → concept, Term → linked concepts → evidence documents, or broader → narrower. Each node has `count` (concepts below it). |
 | `GET /api/ontology/concepts?q=&kind=&origin=&source=&page=&size=&revision=` | Terms and document concepts in one paged list. |
 | `GET /api/ontology/concepts/{term-…\|concept-…}[?revision=]` | One concept: definition, synonyms, columns, alignments, relations, evidence and `decisions` (who accepted or rejected it, when, and the revision that applied it). |
 | `GET /api/ontology/revisions[?limit=]` | The snapshots, newest first: revision, time, run kind (`build`, `apply`), counts and sources. |

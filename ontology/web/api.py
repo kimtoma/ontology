@@ -1142,6 +1142,43 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             "warnings": [],
         }
 
+    @router.get("/ontology/graph/neighborhood")
+    def ontology_graph_neighborhood(
+        id: str = Query(..., min_length=1, max_length=500),  # noqa: A002 - the API's name
+        depth: int = Query(1, ge=1, le=3),
+        rel: str | None = Query(None, max_length=200),
+        limit: int = Query(1500, ge=1, le=5000),
+        revision: int | None = Query(None, ge=1),
+        ctx: ProjectContext = Ctx,
+    ) -> dict[str, Any]:
+        """The exact neighbourhood of one node, also when ``/ontology/graph`` is truncated."""
+        from ontology.web.graph import neighborhood, parse_rels
+
+        try:
+            rels = parse_rels(rel)
+        except ValueError as exc:
+            raise ApiError(400, "invalid_rel", str(exc)) from exc
+        head, model = api.snapshot(revision, project=ctx.store)
+        try:
+            body = neighborhood(model, id, depth=depth, rels=rels, limit=limit)
+        except KeyError:
+            raise ApiError(404, "unknown_node", f"no graph node {id[:80]!r}") from None
+        return {**body, "revision": head.revision, "warnings": []}
+
+    @router.get("/ontology/graph/tree")
+    def ontology_graph_tree(
+        group: str = "source",
+        revision: int | None = Query(None, ge=1),
+        ctx: ProjectContext = Ctx,
+    ) -> dict[str, Any]:
+        """The mind map hierarchy of the whole ontology (no node cap)."""
+        from ontology.web.graph import TREE_GROUPS, graph_tree
+
+        if group not in TREE_GROUPS:
+            raise ApiError(400, "invalid_group", f"group must be one of {', '.join(TREE_GROUPS)}")
+        head, model = api.snapshot(revision, project=ctx.store)
+        return {"group": group, "revision": head.revision, "tree": graph_tree(model, group)}
+
     @router.get("/ontology/concepts")
     def ontology_concepts(
         q: str = Query("", max_length=200),

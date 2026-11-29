@@ -1770,3 +1770,183 @@ def test_tailnet_host_with_port_same_origin_rule(isolated_env, monkeypatch):
         f"{API}/sources", json=body, headers={**headers, "origin": f"https://{TS_HOST}:8444"}
     )
     assert resp.status_code == 201, resp.text
+
+
+# --- graph neighbourhood and mind map tree ---------------------------------------------------
+
+
+def _toy_graph():
+    """a - b - c - d chain of related links, b is-a e, e is-a f, a cycle g <-> h, i alone."""
+    from ontology.ontology import model as merged
+
+    model = merged.MergedOntology(name="toy", base="x")
+    for local in "abcdefghi":
+        model.classes[local] = merged.OClass(
+            local=local,
+            label=local.upper(),
+            source="document",
+            documents_source="docs" if local != "i" else "",
+            kind="entity" if local in "abcd" else "process",
+        )
+    model.classes["t"] = merged.OClass(
+        local="t", label="T", source="structured", structured_source="db"
+    )
+    model.axioms += [
+        merged.OAxiom("a", "related", "b", "document"),
+        merged.OAxiom("b", "related", "c", "document"),
+        merged.OAxiom("c", "related", "d", "document"),
+        merged.OAxiom("b", "subclass_of", "e", "document"),
+        merged.OAxiom("e", "subclass_of", "f", "document"),
+        merged.OAxiom("g", "subclass_of", "h", "document"),
+        merged.OAxiom("h", "subclass_of", "g", "document"),
+        merged.OAxiom("t", "related", "a", "alignment"),
+    ]
+    return model
+
+
+def test_graph_neighborhood_depth_rel_and_limit():
+    from ontology.web.graph import neighborhood
+
+    model = _toy_graph()
+    ids = lambda view: {n["id"] for n in view["nodes"]}  # noqa: E731
+    one = neighborhood(model, "b", depth=1)
+    assert ids(one) == {"a", "b", "c", "e"} and one["truncated"] is False
+    assert one["center"] == "b" and one["depth"] == 1
+    assert {(e["source"], e["target"]) for e in one["edges"]} == {
+        ("a", "b"),
+        ("b", "c"),
+        ("b", "e"),
+    }
+    assert ids(neighborhood(model, "b", depth=2)) == {"a", "b", "c", "d", "e", "f", "t"}
+    # the same shape as to_view: layer, origin, and the full-graph link count
+    nodes = {n["id"]: n for n in one["nodes"]}
+    assert nodes["b"]["degree"] == 3 and nodes["a"]["degree"] == 2
+    assert nodes["a"]["layer"] == "documents" and "counts" in one
+    isa = neighborhood(model, "b", depth=3, rels={"isa"})
+    assert ids(isa) == {"b", "e", "f"} and {e["type"] for e in isa["edges"]} == {"subclass_of"}
+    capped = neighborhood(model, "b", depth=3, limit=3)
+    assert capped["truncated"] is True and len(capped["nodes"]) == 3
+    assert {"b"} < ids(capped) <= {"a", "b", "c", "e"}  # nearest first
+    with pytest.raises(KeyError):
+        neighborhood(model, "nope", depth=1)
+
+
+def test_graph_neighborhood_is_exact_beyond_the_node_cap():
+    from ontology.ontology import model as merged
+    from ontology.web.graph import neighborhood, to_view
+
+    model = merged.MergedOntology(name="big", base="x")
+    model.classes["hub"] = merged.OClass(local="hub", label="Hub", source="document")
+    for i in range(30):
+        model.classes[f"n{i}"] = merged.OClass(local=f"n{i}", label=f"N{i}", source="document")
+        model.axioms.append(merged.OAxiom("hub", "related", f"n{i}", "document"))
+    model.classes["lone"] = merged.OClass(local="lone", label="Zz lone", source="document")
+    model.classes["leaf"] = merged.OClass(local="leaf", label="Zz leaf", source="document")
+    model.axioms.append(merged.OAxiom("lone", "related", "leaf", "document"))
+    capped = to_view(model, max_nodes=10)
+    assert capped["truncated"] and "lone" not in {n["id"] for n in capped["nodes"]}
+    hood = neighborhood(model, "lone", depth=1)
+    assert {n["id"] for n in hood["nodes"]} == {"lone", "leaf"}
+    assert len(neighborhood(model, "hub", depth=1)["nodes"]) == 31
+
+
+def test_graph_neighborhood_evidence_only_when_asked(env):
+    c, settings, _, _ = env
+    _seed_snapshot(settings)
+    url = f"{API}/ontology/graph/neighborhood"
+    plain = c.get(url, params={"id": "term-t-c"}).json()
+    assert not any(n["type"] == "document" for n in plain["nodes"])
+    full = c.get(f"{API}/ontology/graph").json()
+    linked = {
+        e["target"] if e["source"] == "term-t-c" else e["source"]
+        for e in full["edges"]
+        if "term-t-c" in (e["source"], e["target"]) and e["source"] != e["target"]
+    }
+    assert {n["id"] for n in plain["nodes"]} == {"term-t-c", *linked}
+    assert plain["revision"] == 1 and plain["warnings"] == []
+    ev = c.get(url, params={"id": "term-t-c", "rel": "evidence"}).json()
+    assert {n["type"] for n in ev["nodes"]} == {"class", "document"}
+    assert {e["type"] for e in ev["edges"]} == {"evidence"}
+    deeper = c.get(url, params={"id": "term-t-c", "depth": 3}).json()
+    assert len(deeper["nodes"]) >= len(plain["nodes"])
+    missing = c.get(url, params={"id": "term-nope"})
+    assert missing.status_code == 404 and missing.json()["error"] == "unknown_node"
+    for bad in (
+        {"id": "term-t-c", "depth": 0},
+        {"id": "term-t-c", "depth": 4},
+        {},
+        {"id": "x", "limit": 0},
+    ):
+        resp = c.get(url, params=bad)
+        assert resp.status_code == 400 and resp.json()["error"] == "invalid_request", bad
+    resp = c.get(url, params={"id": "term-t-c", "rel": "document,bogus"})
+    assert resp.status_code == 400 and resp.json()["error"] == "invalid_rel"
+
+
+def test_graph_tree_groupings():
+    from ontology.web.graph import graph_tree
+
+    model = _toy_graph()
+    by_source = graph_tree(model, "source")
+    assert by_source["group"] == "root" and by_source["count"] == 10
+    sources = [(b["key"], b["count"]) for b in by_source["children"]]
+    assert sources == [("", 1), ("db", 1), ("docs", 8)]
+    docs = by_source["children"][2]
+    assert [(k["key"], k["count"]) for k in docs["children"]] == [("entity", 4), ("process", 4)]
+    entity = docs["children"][0]
+    assert [x["ref"] for x in entity["children"]] == ["b", "a", "c", "d"]  # links, then name
+    assert entity["children"][0]["kind"] == "entity" and "children" not in entity["children"][0]
+
+    by_term = graph_tree(model, "term")
+    term = by_term["children"][0]
+    assert term["ref"] == "t" and [x["ref"] for x in term["children"]] == ["a"]
+    assert term["children"][0]["rel"] == "related" and term["count"] == 1
+    unlinked = by_term["children"][-1]
+    assert unlinked["group"] == "unlinked" and "a" not in {x["ref"] for x in unlinked["children"]}
+
+    isa = graph_tree(model, "isa")
+    roots = {x.get("ref"): x for x in isa["children"]}
+    f = roots["f"]
+    assert f["count"] == 2 and f["children"][0]["ref"] == "e"
+    assert f["children"][0]["children"][0]["ref"] == "b"
+    assert "g" in roots or "h" in roots  # a cycle still shows, once
+    flat = isa["children"][-1]
+    assert flat["group"] == "flat" and {x["ref"] for x in flat["children"]} == {
+        "a",
+        "c",
+        "d",
+        "i",
+        "t",
+    }
+    ids = []
+
+    def walk(n):
+        ids.append(n["id"])
+        for ch in n.get("children", []):
+            walk(ch)
+
+    for tree in (by_source, by_term, isa):
+        ids.clear()
+        walk(tree)
+        assert len(ids) == len(set(ids))  # every tree id is unique
+    with pytest.raises(ValueError):
+        graph_tree(model, "bogus")
+
+
+def test_graph_tree_route(env):
+    c, settings, _, _ = env
+    url = f"{API}/ontology/graph/tree"
+    assert c.get(url).json()["error"] == "no_snapshot"
+    _seed_snapshot(settings)
+    tree = c.get(url).json()
+    assert tree["group"] == "source" and tree["revision"] == 1 and tree["tree"]["count"] == 6
+    assert {b["key"] for b in tree["tree"]["children"]} == {"hanbit", "hanbit-docs"}
+    term = c.get(url, params={"group": "term"}).json()["tree"]
+    contracts = next(x for x in term["children"] if x.get("ref") == "term-t-c")
+    kids = {x["label"]: x for x in contracts["children"]}
+    assert kids["계약"]["rel"] == "same"
+    assert [d["label"] for d in kids["계약"]["children"]] == ["계약관리규정"]
+    assert kids["계약"]["children"][0]["type"] == "document"
+    assert c.get(url, params={"group": "isa"}).json()["tree"]["children"][-1]["group"] == "flat"
+    bad = c.get(url, params={"group": "x"})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_group"

@@ -287,11 +287,32 @@ def test_ontology_revisions_are_per_project(web_env):
     assert c.get(f"{BETA}/ontology", params={"revision": 2}).json()["error"] == "unknown_revision"
     assert c.get(f"{BETA}/ontology/concepts").json()["revision"] == 1
     assert c.get(f"{BETA}/ontology/graph").json()["revision"] == 1
+    assert c.get(f"{BETA}/ontology/graph/tree").json()["revision"] == 1
+    assert c.get(f"{API}/ontology/graph/tree").json()["revision"] == 2
+    assert c.get(f"{API}/projects/nope/ontology/graph/tree").status_code == 404
     assert c.get(f"{BETA}/ontology/diff").json()["from"] is None
     diff = c.get(f"{API}/ontology/diff").json()
     assert (diff["from"], diff["to"]) == (1, 2)
     listed = {p["slug"]: p["latest_revision"] for p in c.get(f"{API}/projects").json()["projects"]}
     assert listed == {"default": 2, "beta": 1}
+
+
+def test_graph_neighborhood_and_tree_are_per_project(web_env):
+    c, store = web_env["c"], web_env["store"]
+    beta = store.project("beta")
+    model = merged.build("Beta")
+    model.classes["only-beta"] = merged.OClass(local="only-beta", label="B", source="document")
+    run = beta.create_run(kind="build", source_id=None)
+    beta.update_run(run.id, status="succeeded")
+    beta.save_snapshot(run.id, model)
+    _snapshot(store.project(), "default")
+    url = "ontology/graph/neighborhood"
+    hood = c.get(f"{BETA}/{url}", params={"id": "only-beta"}).json()
+    assert [n["id"] for n in hood["nodes"]] == ["only-beta"] and hood["revision"] == 1
+    assert c.get(f"{API}/{url}", params={"id": "only-beta"}).json()["error"] == "unknown_node"
+    beta_tree = c.get(f"{BETA}/ontology/graph/tree").json()["tree"]
+    assert beta_tree["count"] == 1 and beta_tree["label"] == "Beta"
+    assert c.get(f"{API}/ontology/graph/tree").json()["tree"]["count"] == 0
 
 
 def test_exports_are_per_project(web_env):
