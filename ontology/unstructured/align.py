@@ -385,10 +385,21 @@ def alias_key(text: str) -> str:
 
 
 def norm_alias(text: str) -> str:
-    """Alias comparison key: Unicode NFKC, case-folded, every whitespace removed."""
+    """Alias comparison key: Unicode NFKC, case-folded, every whitespace removed.
+
+    Idempotent: NFKC can turn a character into a space plus a combining mark (``¯`` ->
+    `` `` + U+0304) and dropping that space lets the mark join the letter before it, so
+    the result is normalized again until it no longer changes."""
     import unicodedata
 
-    return "".join(unicodedata.normalize("NFKC", str(text)).split()).casefold()
+    key = str(text)
+    for _ in range(4):  # one pass changes almost always nothing; two settle real input
+        nxt = "".join(unicodedata.normalize("NFKC", key).split()).casefold()
+        nxt = unicodedata.normalize("NFKC", nxt)
+        if nxt == key:
+            break
+        key = nxt
+    return key
 
 
 _LATIN_ALIAS = re.compile(r"^[a-z][a-z0-9_-]*[a-z]$")
