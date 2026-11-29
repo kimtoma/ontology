@@ -56,10 +56,14 @@ function licenceOf(manifest) {
 }
 
 function licenceText(pkgDir) {
-  const files = readdirSync(pkgDir).sort();
-  const file = files.find((f) => LICENCE_FILE.test(f)) ?? files.find((f) => LICENCE_FILE_LOOSE.test(f));
-  if (!file) return null;
-  return readFileSync(join(pkgDir, file), "utf8").replace(/\r\n?/g, "\n").replace(/^\n+/, "").trimEnd();
+  // the package root first, then dist/ (pretendard ships its OFL text as dist/LICENSE.txt)
+  for (const dir of [pkgDir, join(pkgDir, "dist")]) {
+    if (!existsSync(dir)) continue;
+    const files = readdirSync(dir).sort();
+    const file = files.find((f) => LICENCE_FILE.test(f)) ?? files.find((f) => LICENCE_FILE_LOOSE.test(f));
+    if (file) return readFileSync(join(dir, file), "utf8").replace(/\r\n?/g, "\n").replace(/^\n+/, "").trimEnd();
+  }
+  return null;
 }
 
 function collect() {

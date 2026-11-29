@@ -10,6 +10,11 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { keys } from "@/hooks/queries"
 import { LangProvider } from "@/i18n"
 import { isProjectStale } from "@/lib/api"
+/* Self-hosted fonts (SIL OFL 1.1): Geist Sans/Mono, and Pretendard as the Korean fallback in
+   unicode-range chunks, so only the chunks a page needs are downloaded. */
+import "@fontsource-variable/geist/wght.css"
+import "@fontsource-variable/geist-mono/wght.css"
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css"
 import "@/index.css"
 
 /* A request that finds its project gone (renamed elsewhere: 404 unknown_project) or archived

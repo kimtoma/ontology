@@ -1165,6 +1165,17 @@ def test_ui_serves_manifest_and_icon_types(tmp_path):
     assert c.get("/ui/brand/missing.png").status_code == 404
 
 
+def test_ui_serves_self_hosted_fonts_as_woff2(tmp_path):
+    # the Geist/Pretendard fonts ship in the bundle; the mimetypes table may not know .woff2
+    c, dist = _brand_client(tmp_path)
+    (dist / "assets").mkdir(exist_ok=True)
+    (dist / "assets" / "geist-latin-wght-normal-abc123.woff2").write_bytes(b"wOF2\x00\x01")
+    font = c.get("/ui/assets/geist-latin-wght-normal-abc123.woff2")
+    assert font.status_code == 200
+    assert font.headers["content-type"] == "font/woff2"
+    assert "immutable" in font.headers["cache-control"]
+
+
 def test_committed_ui_bundle_has_brand_assets_and_share_tags():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

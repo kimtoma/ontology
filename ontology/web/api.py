@@ -1911,8 +1911,13 @@ UI_DIST = Path(__file__).parent / "static" / "dist"
 UI_MISSING = "the web UI is not built: run `uv run onto tools build-ui` (needs Node.js and pnpm)"
 
 
-#: Media types the stdlib does not map (or maps differently on some platforms).
-UI_MEDIA_TYPES = {".webmanifest": "application/manifest+json", ".ico": "image/x-icon"}
+#: Media types the stdlib does not map (or maps differently on some platforms); the bundled
+#: fonts are .woff2.
+UI_MEDIA_TYPES = {
+    ".webmanifest": "application/manifest+json",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
 
 #: Link-preview meta tags whose ``content`` must be an absolute URL for crawlers.
 _SHARE_META = re.compile(
