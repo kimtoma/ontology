@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-button-14 whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-button-14 whitespace-nowrap transition-[color,background-color,border-color,box-shadow] outline-none focus-visible:focus-ring disabled:pointer-events-none disabled:bg-gray-100 disabled:text-gray-700 disabled:shadow-[inset_0_0_0_1px_var(--ds-gray-400)] aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -16,8 +16,8 @@ const buttonVariants = cva(
         secondary:
           "bg-gray-100 text-gray-1000 hover:bg-gray-200",
         ghost:
-          "text-gray-1000 hover:bg-gray-alpha-200",
-        link: "text-gray-1000 underline-offset-4 hover:underline",
+          "text-gray-1000 hover:bg-gray-alpha-200 disabled:bg-transparent disabled:shadow-none",
+        link: "text-gray-1000 underline-offset-4 hover:underline disabled:bg-transparent disabled:shadow-none",
       },
       size: {
         default: "h-10 px-3 has-[>svg]:px-2.5",
