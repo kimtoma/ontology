@@ -138,6 +138,13 @@ print Korean when `ONTOLOGY_LANG=ko` is set (shell or `.env`) or the locale (`LA
 `LC_ALL`) is Korean; `ONTOLOGY_LANG=en` forces English. Commands and error codes stay
 the same in both languages.
 
+### Design and brand assets
+
+The web UI uses the Geist design language (tokens, type scale, materials) with self-hosted
+Geist and Pretendard fonts (SIL OFL 1.1); [`docs/DESIGN.md`](docs/DESIGN.md) has the tokens,
+component rules, graph colours and contrast ratios. The brand mark and icons live in
+`ui/public/brand/` (served at `/ui/brand/`); swap those files to rebrand.
+
 ## Start with one prompt
 
 With [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) you can skip

@@ -9,6 +9,21 @@ behaviour).
 
 ### Changed
 
+- **The web UI follows the Geist design language.** One token file (`ui/src/index.css`)
+  defines the Geist colour scales (background, gray, gray-alpha, blue, red, amber, green,
+  teal, purple, pink; light and dark, Display-P3 where supported), semantic tokens on top of
+  them, the Geist type utilities (`text-heading-*`, `text-label-*`, `text-copy-*`,
+  `text-button-*`), radii and shadows (`shadow-menu`, `shadow-modal`, ...) and the focus
+  ring. Tailwind's default palette is cleared, so only Geist colours exist. Buttons are 32/40/48
+  px, inputs 40 px; cards, menus and dialogs use the Geist materials. Geist Sans/Mono and
+  Pretendard (Korean, unicode-range subsets) are bundled, so text no longer depends on local
+  fonts. The graph takes Geist colours for the current theme. See
+  [`docs/DESIGN.md`](docs/DESIGN.md). The committed bundle grows from 2.2 MB to 5.4 MB, of
+  which 3.1 MB are font files a page loads only in part.
+- **The UI refuses names the server refuses.** The add-source dialog flags a structured
+  source name with `__` or a leading/trailing `_`, and the project dialog a new slug with
+  `--` or a trailing `-`, before anything is sent (an unchanged existing slug still passes).
+
 - **`onto init` sets up everything in nine steps.** Step 1 starts the bundled Postgres
   (`db` in `docker-compose.yml`) when none answers locally and Docker is running; when
   another Postgres on the port refuses the login, it is left alone and the bundled one goes

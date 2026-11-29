@@ -131,6 +131,13 @@ uv run onto ui
 설정하거나 로캘(`LANG`, `LC_ALL`)이 한국어이면 한국어로 출력하고, `ONTOLOGY_LANG=en`이면
 영어로 출력합니다. 명령어와 오류 코드는 두 언어에서 같습니다.
 
+### 디자인과 브랜드 자산
+
+웹 UI는 Geist 디자인 언어(토큰, 타입 스케일, 머티리얼)를 따르고, Geist와 Pretendard 글꼴(SIL
+OFL 1.1)을 직접 배포합니다. 토큰, 컴포넌트 규칙, 그래프 색상, 대비 비율은
+[`docs/DESIGN.md`](docs/DESIGN.md)에 있습니다. 브랜드 마크와 아이콘은 `ui/public/brand/`
+(`/ui/brand/`로 제공)에 있으며, 이 파일들을 바꾸면 브랜드가 바뀝니다.
+
 ## 프롬프트 한 번으로 시작하기
 
 [Claude Code](https://docs.claude.com/en/docs/claude-code/overview)를 쓰면 위 명령을
