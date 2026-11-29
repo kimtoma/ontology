@@ -249,6 +249,13 @@ light and a dark set chosen by the page theme (next-themes):
 Step 700 is the solid chart colour of every scale; the legend uses the same values (dots) and
 token classes (`border-green-700`, ...) for the link key.
 
+The Explore view (Cytoscape, `components/graph/explore-canvas.tsx`) uses the same node colours
+and draws links per relation chip: document relation `gray-500`, foreign key `gray-700` with an
+arrow, broader/narrower `teal-700` (arrow for subClassOf), related `purple-700` dashed, same
+`green-700` dashed, evidence `amber-900` dotted. The center node has a 3px `gray-1000` ring;
+labels are Geist Sans 12px with a `background-100` outline. A legend filter draws nodes at 14%
+opacity, a selection fades everything outside its neighbourhood to 18%.
+
 ## Accessibility
 
 Body text is at least `gray-900` on `background-100`/`background-200` (placeholders included;

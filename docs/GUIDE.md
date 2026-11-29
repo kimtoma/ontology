@@ -462,12 +462,26 @@ origin and kind.
 
 ### Graph
 
-The same ontology as a 3D network (a 2D view is used when the browser has no 3D support).
-Under **View**, the **Layer** switch shows everything, only the tables' Terms
-(Structured), only the document concepts (Documents) or only what was matched (Aligned);
-**Evidence** adds the source documents as nodes. **Find node** jumps to a concept by name
-or synonym, and clicking a node opens its details with **Neighbours only** to focus on it.
-Moving dots on a link mean an accepted *same* match.
+Two views, switched at the top left. **Explore** (the default) puts one concept in the middle
+and shows only its neighbours: the most connected Term, or the concept a "Show in graph" link
+points to. **Depth** 1-3 reaches neighbours of neighbours; a concept with more than 25
+neighbours shows the 25 best connected and a **+N more** node that opens the rest. The
+**Relations** chips choose which links to follow (document relations, related, broader /
+narrower, foreign keys, *same* matches, evidence to the source documents); with only
+broader / narrower on, the hierarchy is drawn top-down. Click a node for its card
+(definition, synonyms, tables, the linked concepts per relation and the evidence documents);
+double-click it, or press **Explore from here**, to move the center. **Back**, **Forward**
+and **Start over** walk the visited concepts. Clicking a legend entry dims that kind (it
+stays in place, faint) and lists it as a filter you can remove. **Find node** searches names
+and synonyms. The address bar keeps the view, so a link opens the same picture
+(`?focus=`, `?depth=`, `?rel=`, `?f=`).
+
+**3D map** shows the whole ontology at once as a 3D network (a 2D view is used when the
+browser has no 3D support). Under **View**, the **Layer** switch shows everything, only the
+tables' Terms (Structured), only the document concepts (Documents) or only what was matched
+(Aligned); **Evidence** adds the source documents as nodes. Clicking a node opens its card
+with **Neighbours only** and **Explore from here**. Moving dots on a link mean an accepted
+*same* match.
 
 ![Graph page](screenshots/graph.png)
 

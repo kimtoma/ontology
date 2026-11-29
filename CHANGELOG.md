@@ -9,6 +9,16 @@ behaviour).
 
 ### Changed
 
+- **The graph page opens in a new Explore view** (Cytoscape.js with the fcose and dagre
+  layouts, lazy-loaded): one center node and its neighbours to depth 1-3, at most 25 new
+  neighbours per node behind a "+N more" node, relation chips (document relation, related,
+  broader/narrower, foreign key, same, evidence; broader/narrower alone is laid out
+  top-down), back/forward/start over with a trail of visited nodes, search over names and
+  synonyms with a result count, and the node card with its links grouped by relation and
+  "Explore from here". The legend is a filter in both views: a kind is dimmed, not hidden,
+  and shown as a removable chip. The 3D map stays as the second view (`?view=3d`; links with
+  `?layer=` or `?renderer=2d` still open it). URL state: `?view`, `?focus`, `?depth`,
+  `?rel`, `?f`.
 - **The language switch, theme switch and account menu moved from the header to the foot of the
   sidebar** (above the service line): a profile row with the initials, name and email opens the
   account menu, and the globe and sun/moon buttons sit below it; the collapsed icon sidebar stacks
