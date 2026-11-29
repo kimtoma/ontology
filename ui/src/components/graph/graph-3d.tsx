@@ -75,7 +75,8 @@ function styleNodes(nodes: GNode[], objects: Map<string, NodeObj>, opts: {
     obj.holder.position.set(0, r + 6, 0)
     const forced = n.id === opts.hoverId || n.id === opts.selectedId
     obj.label.userData.forced = forced
-    obj.label.visible = forced || (opts.active ? opts.active.has(n.id) : n.labelled)
+    // a selection labels its neighbourhood; otherwise the hubs, unless the legend dims them
+    obj.label.visible = forced || (opts.active && opts.selectedId ? opts.active.has(n.id) : n.labelled && on)
     obj.label.color = opts.text
   }
 }

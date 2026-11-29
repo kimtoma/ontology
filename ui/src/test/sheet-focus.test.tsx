@@ -8,6 +8,7 @@ import { mockFetch, renderPage } from "@/test/utils"
 
 vi.mock("@/lib/webgl", () => ({ hasWebGL: () => false }))
 vi.mock("@/components/graph/graph-2d", () => ({ default: () => <div data-testid="canvas-2d" /> }))
+vi.mock("@/components/graph/explore-canvas", () => ({ default: () => <div data-testid="explore" /> }))
 
 const RUN = {
   id: "r1", kind: "build", source: null, status: "running", started_at: null, finished_at: null,

@@ -17,7 +17,8 @@ export interface GraphCanvasProps {
   height: number
   dark: boolean
   selectedId: string | null
-  /** selection + its neighbours; everything else is dimmed. null = nothing selected */
+  /** the nodes drawn in colour (selection + its neighbours, minus the legend's dimmed
+      kinds); everything else is dimmed. null = all */
   active: Set<string> | null
   autoRotate: boolean
   /** 3D only: the faint reference grid under the graph */

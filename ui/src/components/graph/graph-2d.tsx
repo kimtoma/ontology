@@ -72,7 +72,7 @@ export default function Graph2D({
           ctx.stroke()
           ctx.globalAlpha = 1
         }
-        const show = n.id === hoverId || n.id === selectedId || (active ? active.has(n.id) : n.labelled)
+        const show = n.id === hoverId || n.id === selectedId || (active && selectedId ? active.has(n.id) : n.labelled && isOn(n.id))
         if (!show || n.x == null || n.y == null) return
         const size = 11 / scale
         ctx.font = `${size}px ${SANS_STACK}`

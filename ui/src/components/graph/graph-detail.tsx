@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, Focus, X } from "lucide-react"
+import { Compass, ExternalLink, Focus, X } from "lucide-react"
 import { ProjectLink as Link } from "@/components/project-link"
 
 import { Chips, ConceptBody, OriginBadge, Section } from "@/components/concept-sheet"
@@ -18,13 +18,21 @@ const TYPE_LABEL: Record<string, MessageKey> = {
   document: "graph.nodeType.document",
 }
 
+/** A titled list of linked nodes in the detail (one per relation in Explore, one in 3D). */
+export interface NeighbourGroup { key: string; title: string; nodes: GNode[] }
+
 /** Detail of a graph node: its own fields, then the concept detail (`/api/ontology/concepts/{id}`:
     alignments, relations, evidence quotes) of the node, when it is a concept. */
-export function GraphDetail({ node, neighbours, onSelect, onExpand, onClose }: {
+export function GraphDetail({ node, neighbours, onSelect, onExpand, onExplore, isCenter, onClose }: {
   node: GNode
-  neighbours: GNode[]
+  neighbours: NeighbourGroup[]
   onSelect: (id: string) => void
-  onExpand: (id: string) => void
+  /** 3D view: "Neighbours only" */
+  onExpand?: (id: string) => void
+  /** recenter Explore on the node (from the 3D view: switch to Explore) */
+  onExplore: (id: string) => void
+  /** the node is Explore's center already */
+  isCenter?: boolean
   onClose?: () => void
 }) {
   const t = useT()
@@ -60,9 +68,15 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onClose }: {
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => onExpand(node.id)} id="graph-expand">
-          <Focus aria-hidden /> {t("graph.neighboursOnly")}
+        <Button size="sm" onClick={() => onExplore(node.id)} id="graph-explore-here" disabled={isCenter}
+                title={isCenter ? t("graph.explore.isCenter") : undefined}>
+          <Compass aria-hidden /> {isCenter ? t("graph.explore.isCenter") : t("graph.explore.fromHere")}
         </Button>
+        {onExpand && (
+          <Button size="sm" variant="outline" onClick={() => onExpand(node.id)} id="graph-expand">
+            <Focus aria-hidden /> {t("graph.neighboursOnly")}
+          </Button>
+        )}
         {conceptId && (
           <Button size="sm" variant="outline" asChild>
             <Link to={`/ontology?concept=${encodeURIComponent(conceptId)}`} id="graph-concept-link">
@@ -89,10 +103,10 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onClose }: {
           : !q.data ? <div className="grid gap-3"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-20" /></div>
             : <ConceptBody c={q.data} omitBasics onOpen={onSelect} />
       )}
-      {neighbours.length > 0 && (
-        <Section title={t("graph.neighbours", { n: neighbours.length })}>
+      {neighbours.filter((g) => g.nodes.length).map((g) => (
+        <Section key={g.key} title={g.title} id={`neighbours-${g.key}`}>
           <div className="flex flex-wrap gap-1.5">
-            {neighbours.slice(0, 40).map((n) => (
+            {g.nodes.slice(0, 40).map((n) => (
               <button key={n.id} type="button" onClick={() => onSelect(n.id)}
                       className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5
                                  text-xs hover:bg-accent focus-visible:focus-ring outline-none">
@@ -100,9 +114,10 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onClose }: {
                 <span className="truncate">{n.label}</span>
               </button>
             ))}
+            {g.nodes.length > 40 && <span className="px-1 text-xs text-muted-foreground">+{g.nodes.length - 40}</span>}
           </div>
         </Section>
-      )}
+      ))}
     </div>
   )
 }

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.integration
 #: A project API path in the browser: `/api/projects/<slug>/...` (or the `/api/...` alias).
 API = r".*/api(?:/projects/[a-z][a-z0-9-]+)?"
 
-#: Headless Chromium has no GPU: software WebGL (SwiftShader through ANGLE) for the 3D graph.
+#: Headless Chromium has no GPU: software WebGL (SwiftShader through ANGLE) for the 3D map.
 GL_ARGS = ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader"]
 VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
 ROUTES = (
@@ -692,14 +692,59 @@ def test_build_page_lists_runs_and_streams_the_log(live, browser):
     page.close()
 
 
-def test_graph_layers_origins_and_focus(live, browser):
+def test_graph_explore_and_3d_map(live, browser):
     url, _, _ = live
     graph = httpx.get(f"{url}/api/ontology/graph").json()
     if len(graph["nodes"]) < 60:
         pytest.skip("needs the hanbit + hanbit-docs data (>= 60 graph nodes)")
     page = new_page(browser, VIEWPORTS["desktop"])
+
+    # Explore (default): a center and its neighbours, drawn by Cytoscape
     page.goto(f"{url}/ui/graph")
     page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
+    assert page.get_attribute("#graph-page", "data-view") == "explore"
+    page.locator("#graph-canvas canvas").first.wait_for()
+    stats = page.evaluate(STATS)
+    assert stats["view"] == "explore" and stats["depth"] == 1 and stats["center"], stats
+    assert "evidence" not in stats["rels"], stats
+    page.locator(f"#graph-detail[data-node='{stats['center']}']").wait_for()  # its card is open
+    for key in ("document", "aligned"):
+        assert page.locator(f"#graph-legend [data-legend={key}]").count() == 1
+
+    page.click("#graph-depth [data-depth='2']")
+    page.wait_for_function(f"{STATS}.depth === 2 && {STATS}.nodes >= {stats['nodes']}")
+    assert "depth=2" in page.url
+    page.click("#graph-rels [data-rel=evidence]")
+    page.wait_for_function(f"{STATS}.rels.includes('evidence')")
+    assert "rel=" in page.url
+    page.click("#graph-legend [data-legend=document]")  # dims, never hides
+    page.wait_for_function(f"{STATS}.dimmed > 0")
+    assert page.get_attribute("#graph-legend [data-legend=document]", "aria-pressed") == "false"
+    assert "f=document" in page.url
+    page.locator("[data-filter=document] button").click()
+    page.wait_for_function(f"{STATS}.dimmed === 0")
+
+    # recenter from the card, then back
+    first = page.locator("#graph-detail [data-section^=neighbours-] button").first
+    first.click()
+    page.click("#graph-explore-here")
+    page.wait_for_function(f"{STATS}.center !== {stats['center']!r}")
+    page.click("#graph-back")
+    page.wait_for_function(f"{STATS}.center === {stats['center']!r}")
+
+    term = next(n for n in graph["nodes"] if n["origin"] == "aligned")
+    page.goto(f"{url}/ui/graph?focus={term['id']}")
+    page.wait_for_function(f"{STATS} && {STATS}.center === {term['id']!r}", timeout=30000)
+    detail = page.locator("#graph-detail")
+    detail.wait_for(timeout=30000)
+    assert term["label"] in detail.inner_text()
+    assert detail.get_attribute("data-origin") == "aligned"
+    detail.locator("[data-section=evidence]").wait_for()  # the concept detail loaded
+    assert page.evaluate(NO_HSCROLL)
+
+    # 3D map: the whole graph, unchanged
+    page.goto(f"{url}/ui/graph?view=3d")
+    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
     assert page.get_attribute("#graph-page", "data-renderer") == "3d"  # WebGL, not the fallback
     canvas = page.locator("#graph-canvas canvas")
     canvas.first.wait_for()
@@ -708,8 +753,6 @@ def test_graph_layers_origins_and_focus(live, browser):
     assert stats["nodes"] >= 60 and stats["links"] >= 40, stats
     assert stats["origins"].get("document", 0) >= 1 and stats["origins"].get("aligned", 0) >= 1
     assert stats["rings"] == stats["origins"]["aligned"], stats  # aligned Terms are ringed
-    for key in ("document", "aligned"):
-        assert page.locator(f"#graph-legend [data-legend={key}]").count() == 1
 
     page.click("#layer-structured")
     page.wait_for_function(f"{STATS}.layers.join() === 'structured'")
@@ -724,14 +767,7 @@ def test_graph_layers_origins_and_focus(live, browser):
     page.wait_for_function(f"{STATS}.nodes > {stats['nodes']}")
     assert "evidence=1" in page.url
 
-    term = next(n for n in graph["nodes"] if n["origin"] == "aligned")
-    page.goto(f"{url}/ui/graph?focus={term['id']}")
-    detail = page.locator("#graph-detail")
-    detail.wait_for(timeout=30000)
-    assert term["label"] in detail.inner_text()
-    assert detail.get_attribute("data-origin") == "aligned"
-    detail.locator("[data-section=evidence]").wait_for()  # the concept detail loaded
-
+    # an old link with ?renderer=2d still opens the 3D map's 2D fallback
     page.goto(f"{url}/ui/graph?renderer=2d&layer=documents")
     page.wait_for_function(f"{STATS} && {STATS}.renderer === '2d'", timeout=30000)
     assert page.evaluate(STATS)["layers"] == ["documents"]
@@ -747,7 +783,12 @@ def test_graph_mobile_sheets(live, browser):
     page.goto(f"{url}/ui/graph")
     page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
     page.click("#graph-controls-open")
-    page.locator("[data-slot=sheet-content] #graph-controls").wait_for()
+    page.locator("[data-slot=sheet-content] #graph-controls #graph-depth").wait_for()  # Explore
+    assert page.evaluate(NO_HSCROLL)
+    page.goto(f"{url}/ui/graph?view=3d")
+    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
+    page.click("#graph-controls-open")
+    page.locator("[data-slot=sheet-content] #graph-controls #graph-layers").wait_for()
     assert page.evaluate(NO_HSCROLL)
     assert page.errors == []
     page.close()
