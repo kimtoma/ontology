@@ -86,9 +86,10 @@ def _one_line(text: str, limit: int = 240) -> str:
 
 
 #: a line start that Markdown reads as a heading, list item, block quote, rule
-#: (``___``, ``_ _ _``) or code fence (`````` ``` ``````/``~~~`` with an info string)
+#: (``___``, ``_ _ _``; ``--`` after a ``- `` list marker) or code fence (`````` ``` ``````/``~~~`` with an info string)
 _BLOCK_START = re.compile(
-    r"^(#|>|[-+*](?=\s|$)|[-*_]{3}|_(?:\s*_){2}|`{3}|~{3}|\d+(?=[.)](?:\s|$))|=+\s*$)"
+    r"^(#|>|[-+*](?=\s|$)|-(?=[-\s]*$)|[-*_]{3}|_(?:\s*_){2}|`{3}|~{3}"
+    r"|\d+(?=[.)](?:\s|$))|=+\s*$)"
 )
 
 
