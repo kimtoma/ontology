@@ -88,7 +88,6 @@ UPSTREAM_TRIPLET_FIELDS: tuple[str, ...] = ("ENDPOINT", "API_KEY", "MODEL")
 # use the OpenAI client (utils/embedding.py), so "bge-m3" works as-is (1024 dimensions).
 OLLAMA_DEFAULT_ENDPOINT = "http://localhost:11434/v1"
 OLLAMA_DEFAULT_CHAT_MODEL = "openai/qwen3:8b"
-OLLAMA_BASE_CHAT_MODEL = "qwen3:8b"
 OLLAMA_DEFAULT_EMBED_MODEL = "bge-m3"
 # Ollama ignores the key, but upstream raises when REASONING/NON_REASONING keys are empty.
 OLLAMA_API_KEY = "ollama"

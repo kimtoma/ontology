@@ -242,10 +242,6 @@ class Accounts:
             rows = conn.execute(f"SELECT {_USER_COLUMNS} FROM users ORDER BY email").fetchall()
         return [_user(r) for r in rows]
 
-    def count_users(self) -> int:
-        with self.store._conn() as conn:
-            return int(conn.execute("SELECT count(*) FROM users").fetchone()[0])
-
     def _require(self, user_id: str) -> User:
         found = self.get(user_id)
         if found is None:

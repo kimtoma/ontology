@@ -52,6 +52,22 @@ behaviour).
   the new favicon. `.webmanifest` is served as `application/manifest+json`, `.ico` as
   `image/x-icon`. See "Brand assets" in the README.
 
+### Deprecated
+
+- **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.4.0.** Rename each
+  `AUTOONTOLOGY_X` in `.env` or the shell to `ONTOLOGY_X`; until then the old names keep
+  working and print a warning.
+
+### Removed
+
+- Dead code with no callers: `DocumentStore.search_concepts` and `concept_relations`,
+  `AlignmentStore.for_concept`, `Store.get_project_by_slug`, `Accounts.count_users`,
+  `Supervisor.stop_pid`, `AuthService.cookie_name`, the `ChatProvider` protocol,
+  `upstream_terms.set_term_synonyms`, `extract.summary_rows`, `align.concept_aliases` and
+  `trusted_term_aliases`, unused constants, and the UI helpers `fmtDuration` and
+  `previousRevision` with four unused message keys. The deprecated
+  `latest_workspace_run` aliases are gone: use `latest_project_run`.
+
 ## 0.3.0 - 2026-11-28
 
 ### Renamed

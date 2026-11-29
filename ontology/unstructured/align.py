@@ -462,10 +462,6 @@ def concept_names(concept: ConceptInfo) -> list[str]:
     return [n for n in [concept.name, concept.name_en, *concept.synonyms] if norm_alias(n)]
 
 
-def concept_aliases(concept: ConceptInfo) -> set[str]:
-    return {norm_alias(n) for n in concept_names(concept)}
-
-
 def trusted_term_names(term: TermInfo, auto_added: Sequence[str] = ()) -> list[str]:
     """The Term's own name, the names of the tables it represents, and its synonyms except
     those Ontology's alignment added (an auto-added alias is never evidence: a wrong merge
@@ -474,10 +470,6 @@ def trusted_term_names(term: TermInfo, auto_added: Sequence[str] = ()) -> list[s
     own = [term.name, *(t.get("name") or "" for t in term.tables)]
     synonyms = [n for n in term.synonyms if norm_alias(n) not in added]
     return [n for n in [*own, *synonyms] if norm_alias(n)]
-
-
-def trusted_term_aliases(term: TermInfo, auto_added: Sequence[str] = ()) -> set[str]:
-    return {norm_alias(n) for n in trusted_term_names(term, auto_added)}
 
 
 # --- instance-like aliases (identity-v2.2) -----------------------------------------------
@@ -614,7 +606,7 @@ def apply_identity_policy(
     """``same`` (an identity merge: the concept's names become the Term's synonyms) needs
     confidence >= ``max(min_conf, 0.90)`` **and** a normalized full-alias match between the
     concept (name, English name, synonyms) and the Term's trusted aliases
-    (:func:`trusted_term_aliases`); no substring matching; never for a concept whose name
+    (:func:`trusted_term_names`); no substring matching; never for a concept whose name
     is instance-like (:func:`instance_like`, reason ``instance_like``). Otherwise the concepts stay
     separate (``same -> related``) and the refused proposal is returned for review."""
     if verdict.relation != "same" or term is None:

@@ -48,8 +48,8 @@ def test_a_project_view_stands_in_for_the_store(store):
     assert run.project_id == beta.id
     assert [r.id for r in beta.list_runs()] == [run.id]
     assert store.project().list_runs() == []
-    assert beta.latest_workspace_run("build").id == run.id
-    assert store.project().latest_workspace_run("build") is None
+    assert beta.latest_project_run("build").id == run.id
+    assert store.project().latest_project_run("build") is None
     # store-wide id methods pass through; deleting another project's source is refused
     src = store.project().add_source(name="a", kind="documents", locator="{}")
     with pytest.raises(ValueError, match="does not belong to this project"):

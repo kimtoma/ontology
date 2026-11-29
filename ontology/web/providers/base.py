@@ -19,7 +19,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from ontology.web.providers.openai_compat import ChatRequest, ChatResponse, ProviderError
 
@@ -71,17 +71,6 @@ class ProviderStatus:
             "remedy": self.remedy,
             "models": list(self.models),
         }
-
-
-@runtime_checkable
-class ChatProvider(Protocol):
-    name: str
-
-    async def complete(self, request: ChatRequest) -> ChatResponse: ...
-
-    def status(self) -> ProviderStatus: ...
-
-    def models(self) -> list[str]: ...
 
 
 def _home_dirs() -> list[str]:

@@ -161,10 +161,6 @@ def _concept_row(r: sqlite3.Row) -> ConceptRow:
     )
 
 
-def _like_escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
@@ -449,48 +445,6 @@ class DocumentStore:
             ).fetchall()
         return [_concept_row(r) for r in rows]
 
-    def search_concepts(
-        self,
-        source_ids: Sequence[str],
-        *,
-        q: str = "",
-        kind: str = "",
-        limit: int = 50,
-        offset: int = 0,
-    ) -> tuple[list[ConceptRow], int]:
-        """Concepts of *source_ids* whose name, English name, synonyms or definition
-        contain *q* (case-insensitive LIKE), optionally of one *kind*; plus the total."""
-        if not source_ids:
-            return [], 0
-        where = [f"c.source_id IN ({', '.join('?' for _ in source_ids)})"]
-        args: list[Any] = list(source_ids)
-        if kind:
-            where.append("c.kind = ?")
-            args.append(kind)
-        if q.strip():
-            pattern = "%" + _like_escape(q.strip().casefold()) + "%"
-            where.append(
-                "("
-                + " OR ".join(
-                    f"lower({col}) LIKE ? ESCAPE '\\'"
-                    for col in ("c.name", "c.name_en", "c.synonyms_json", "c.definition")
-                )
-                + ")"
-            )
-            args += [pattern] * 4
-        sql_where = " AND ".join(where)
-        with self._conn() as conn:
-            total = conn.execute(
-                f"SELECT count(*) FROM concepts c WHERE {sql_where}", args
-            ).fetchone()[0]
-            rows = conn.execute(
-                "SELECT c.*, count(e.id) AS n, coalesce(sum(e.verified), 0) AS v "
-                f"FROM concepts c LEFT JOIN evidence e ON e.concept_id = c.id "
-                f"WHERE {sql_where} GROUP BY c.id ORDER BY n DESC, c.name LIMIT ? OFFSET ?",
-                [*args, limit, offset],
-            ).fetchall()
-        return [_concept_row(r) for r in rows], int(total)
-
     def get_concept(self, concept_id: str) -> ConceptRow | None:
         with self._conn() as conn:
             row = conn.execute(
@@ -510,20 +464,6 @@ class DocumentStore:
                 "JOIN documents d ON d.id = k.doc_id WHERE e.concept_id = ? "
                 "ORDER BY d.path, k.idx, e.id",
                 (concept_id,),
-            ).fetchall()
-        return [{k: r[k] for k in r.keys()} for r in rows]
-
-    def concept_relations(self, concept_id: str) -> list[dict[str, Any]]:
-        """Relations with *concept_id* as subject or object (names resolved)."""
-        with self._conn() as conn:
-            rows = conn.execute(
-                "SELECT r.id, s.id AS subject_id, s.name AS subject, r.predicate, "
-                "o.id AS object_id, o.name AS object, r.label FROM relations r "
-                "JOIN concepts s ON s.id = r.subject_concept_id "
-                "JOIN concepts o ON o.id = r.object_concept_id "
-                "WHERE r.subject_concept_id = ? OR r.object_concept_id = ? "
-                "ORDER BY s.name, r.predicate, o.name",
-                (concept_id, concept_id),
             ).fetchall()
         return [{k: r[k] for k in r.keys()} for r in rows]
 

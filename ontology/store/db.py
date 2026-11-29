@@ -1525,11 +1525,6 @@ class Store:
             ).fetchone()
         return _project(row) if row else None
 
-    def get_project_by_slug(self, slug: str) -> Project | None:
-        with self._conn() as conn:
-            row = conn.execute("SELECT * FROM projects WHERE slug = ?", (slug,)).fetchone()
-        return _project(row) if row else None
-
     def list_projects(self, *, include_archived: bool = False) -> list[Project]:
         """Projects, the default one first, then by creation."""
         sql = "SELECT * FROM projects"
@@ -2112,10 +2107,6 @@ class Store:
             row = conn.execute(sql, (self._pid(project_id), kind)).fetchone()
         return _run(row) if row is not None else None
 
-    def latest_workspace_run(self, kind: str) -> Run | None:
-        """Deprecated: :meth:`latest_project_run` of the default project."""
-        return self.latest_project_run(kind)
-
     def list_runs(
         self, source_id: str | None = None, limit: int = 50, *, project_id: str | None = None
     ) -> list[Run]:
@@ -2359,10 +2350,6 @@ class ProjectStore:
     @property
     def is_default(self) -> bool:
         return self.id == self.store.default_project_id
-
-    def latest_workspace_run(self, kind: str) -> Run | None:
-        """Deprecated alias of :meth:`latest_project_run`."""
-        return self.latest_project_run(kind)
 
     def delete_source(self, source_id: str) -> None:
         """Delete one of this project's sources (another project's id raises)."""

@@ -971,7 +971,7 @@ Two languages, English and Korean, with no extra dependency on either side.
   else English; the header's globe menu switches it without a reload and updates
   `<html lang>`. Backend remedy commands and `detail` texts are shown verbatim.
 
-To add a language, add a catalogue on both sides, extend `LANGS` in `i18n.py` and the UI
+To add a language, add a catalogue on both sides, register it in `CATALOGS` in `i18n.py` and the UI
 language list, and add it to the parity tests (`tests/test_i18n.py`,
 `ui/src/test/i18n.test.ts`).
 

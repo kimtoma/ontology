@@ -55,9 +55,6 @@ from ontology.structured.semantic import combine, fetch_snapshot
 
 logger = logging.getLogger("ontology.jobs")
 
-APPLY_STEPS: tuple[str, ...] = ("decisions", "merge", "snapshot")
-
-
 NOTHING_PENDING = "no pending decisions"
 
 

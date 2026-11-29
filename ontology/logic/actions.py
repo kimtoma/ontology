@@ -103,7 +103,6 @@ MAX_RECIPIENTS = 50
 #: dropped and the run records ``notifications_capped``)
 MAX_RUN_RECIPIENTS = 200
 MAX_NOTE_CHARS = 1000
-TERMINAL = ("applied", "rejected", "failed", "reverted")
 AGENT_MODES = ("none", "propose", "execute")
 
 

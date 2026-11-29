@@ -460,10 +460,6 @@ class Supervisor:
             time.sleep(0.1)
         return killed
 
-    def stop_pid(self, pid: int) -> bool:
-        """Stop one child (and its group). Returns True if it had to SIGKILL."""
-        return pid in self.stop_pids([pid])
-
     def _stop_named(self, targets: list[tuple[ProcessSpec, int]]) -> list[str]:
         killed = self.stop_pids(pid for _, pid in targets)
         lines = []

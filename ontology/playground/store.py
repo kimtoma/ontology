@@ -15,7 +15,6 @@ from typing import Any
 
 from ontology.store.db import Store, now_iso
 
-VERDICTS: tuple[str, ...] = ("pass", "fail", "unsure")
 #: newest conversations kept per source / runs kept per test (older ones pruned on insert)
 MAX_CONVERSATIONS = 50
 

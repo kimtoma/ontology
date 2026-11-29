@@ -16,7 +16,6 @@ import unicodedata
 from ontology.i18n_catalog import en as _en
 from ontology.i18n_catalog import ko as _ko
 
-LANGS = ("en", "ko")
 ENV_VAR = "ONTOLOGY_LANG"
 CATALOGS: dict[str, dict[str, str]] = {"en": _en.MESSAGES, "ko": _ko.MESSAGES}
 

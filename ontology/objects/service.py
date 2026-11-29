@@ -28,8 +28,6 @@ from ontology.store.objects import ObjectType
 
 #: At most this many ``column=value`` filters per search.
 MAX_FILTERS = 5
-#: Link hops :func:`follow` takes at most.
-MAX_HOPS = 2
 
 
 def _page(limit: int, offset: int) -> tuple[int, int]:
@@ -278,7 +276,7 @@ def follow(
     offset: int = 0,
 ) -> dict[str, Any]:
     """The objects link *link_name* of object *key* reaches (*then*: a second link from
-    there, :data:`MAX_HOPS` at most). ``{type, link, path, items, total, limit, offset}``."""
+    there: two hops at most). ``{type, link, path, items, total, limit, offset}``."""
     otype = readable_type(view, name)
     limit, offset = _page(limit, offset)
     first = _link(otype, link_name)

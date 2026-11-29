@@ -113,7 +113,6 @@ class Token:
     kind: str  # num | str | name | op | kw | end
     value: Any
     pos: int
-    quoted: bool = False
 
 
 _OPS2 = ("==", "!=", "<>", "<=", ">=")
@@ -190,7 +189,7 @@ def tokenize(text: str) -> list[Token]:
             name = text[i + 1 : end]
             if not name.strip() or "\n" in name or len(name) > MAX_NAME_CHARS:
                 raise ExprError("invalid_name", "invalid `quoted name`", start)
-            out.append(Token("name", name, start, quoted=True))
+            out.append(Token("name", name, start))
             i = end + 1
             continue
         if _name_start(ch):

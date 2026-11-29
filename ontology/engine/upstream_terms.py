@@ -167,39 +167,6 @@ def add_term_synonyms(
     }
 
 
-def set_term_synonyms(
-    settings: Settings,
-    term_id: str,
-    synonyms: Sequence[str],
-    *,
-    databases: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Replace ``term.synonyms`` outright (manual corrections only; ``align`` never
-    removes synonyms and uses :func:`add_term_synonyms`)."""
-    from ontology.engine.client import USER_ID
-    from ontology.engine.jobs import prepare_upstream_env
-
-    prepare_upstream_env(settings)
-    up = require_internals()
-    from sqlalchemy import func, update
-
-    s = up["s"]
-    with up["write_transaction"]():
-        _guard(up, term_id, databases)
-        rows = up["store"]().query_write(
-            update(s.term)
-            .where(s.term.c.id == term_id)
-            .values(synonyms=list(synonyms), modified=func.now(), modified_by=USER_ID)
-            .returning(s.term.c.id, s.term.c.synonyms)
-        )
-    if not rows:
-        raise LookupError(f"upstream Term {term_id} not found")
-    return {
-        "synonyms": list(rows[0]["synonyms"] or []),
-        "embeddings_refreshed": refresh_term(settings, term_id),
-    }
-
-
 def remove_term_synonyms(
     settings: Settings,
     term_id: str,

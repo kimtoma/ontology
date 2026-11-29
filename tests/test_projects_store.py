@@ -425,7 +425,7 @@ def test_runs_are_scoped(two):
     assert {r.id for r in two.a.list_runs()} == {run_a.id}
     assert {r.id for r in two.a.active_runs()} == {run_a.id}
     assert two.a.get_run(run_b.id) is None and two.b.get_run(run_b.id).id == run_b.id
-    assert two.store.latest_workspace_run("build").id == run_a.id  # compat: default project
+    assert two.store.latest_project_run("build").id == run_a.id  # default project
     with pytest.raises(ValueError):
         two.a.create_run(kind="load", source_id=sb.id)  # another project's source
 

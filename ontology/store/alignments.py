@@ -174,21 +174,6 @@ class AlignmentStore:
             ).fetchone()
         return _record(row) if row else None
 
-    def for_concept(self, concept_id: str) -> list[AlignmentRecord]:
-        """Committed verdict first, then the dry-run preview (if any)."""
-        with self._conn() as conn:
-            rows = [
-                *conn.execute(
-                    "SELECT * FROM alignments WHERE concept_id = ? ORDER BY term_name",
-                    (concept_id,),
-                ).fetchall(),
-                *conn.execute(
-                    "SELECT * FROM alignment_previews WHERE concept_id = ? ORDER BY term_name",
-                    (concept_id,),
-                ).fetchall(),
-            ]
-        return [_record(r) for r in rows]
-
     def list(self, source_id: str, *, preview: bool = False) -> list[AlignmentRecord]:
         """The committed verdicts of a source (``preview``: its dry-run previews)."""
         with self._conn() as conn:

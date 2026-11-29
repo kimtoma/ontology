@@ -75,7 +75,6 @@ APPLY_KIND = "apply"
 #: Lease name of the project itself (never a valid source name), in the project's lease
 #: namespace: build, export and apply hold it.
 WORKSPACE_LEASE = "*workspace*"
-PROJECT_LEASE = WORKSPACE_LEASE
 STRUCTURED_KINDS = ("files", "database")
 STRUCTURED_STEPS: tuple[str, ...] = ("load", "register", "ingest", "compile")
 DOCUMENTS_STEPS: tuple[str, ...] = ("read", "extract", "consolidate")

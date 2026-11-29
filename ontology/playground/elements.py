@@ -17,15 +17,6 @@ from urllib.parse import quote
 
 from ontology.ontology.model import LITERAL, THING, MergedOntology
 
-ELEMENT_TYPES: tuple[str, ...] = (
-    "term",
-    "concept",
-    "rule",
-    "process",
-    "individual",
-    "relation",
-    "evidence",
-)
 TEXT_LIMIT = 1500
 INDIVIDUAL_TYPES = {"BusinessRule": "rule", "Process": "process"}
 KIND_KO = {

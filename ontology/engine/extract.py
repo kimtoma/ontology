@@ -1004,31 +1004,3 @@ def _run_extract_held(
         result.status = "failed"
         logger.warning("extract run %s: %s", run.id, error)
     return result
-
-
-def summary_rows(store: Store, source_name: str) -> list[tuple[str, ...]]:
-    """Per-document rows for the CLI table: path, engine, pages, chunks, extracted, concepts."""
-    store = scoped(store)
-    source = store.get_source(source_name)
-    if source is None:
-        return []
-    docs = DocumentStore(store)
-    per_doc = docs.concept_documents(source.id)
-    concept_count: dict[str, int] = {}
-    for paths in per_doc.values():
-        for path in paths:
-            concept_count[path] = concept_count.get(path, 0) + 1
-    rows = []
-    for doc in docs.list_documents(source.id):
-        chunks = docs.chunks_for_document(doc.id)
-        rows.append(
-            (
-                display_path(doc.path),
-                doc.engine,
-                str(doc.pages or "-"),
-                str(len(chunks)),
-                str(sum(c.extraction is not None for c in chunks)),
-                str(concept_count.get(doc.path, 0)),
-            )
-        )
-    return rows

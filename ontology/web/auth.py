@@ -473,9 +473,6 @@ class AuthService:
             return True
         return host_name(request.headers.get("host") or "") not in LOCAL_HOSTS
 
-    def cookie_name(self, request: Request) -> str:
-        return HOST_COOKIE if self.secure_cookie(request) else COOKIE
-
     def session_cookie(self, request: Request) -> str | None:
         """The session id the request carries: ``__Host-onto_session``; on a plain-http
         local request also ``onto_session``. A Secure request never reads the unprefixed

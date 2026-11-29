@@ -38,7 +38,6 @@ ONTOLOGY_KINDS: tuple[str, ...] = ("alignment", "alias", "concept")
 #: and ``logic`` (an extracted logic candidate)
 ACTIONABLE_KINDS: tuple[str, ...] = ("object", "logic")
 KINDS: tuple[str, ...] = (*ONTOLOGY_KINDS, *ACTIONABLE_KINDS)
-DECISIONS: tuple[str, ...] = ("accept", "reject", "acknowledge")
 #: decisions each kind takes
 ALLOWED: dict[str, tuple[str, ...]] = {
     "alignment": ("accept", "reject"),
