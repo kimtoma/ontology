@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { keys } from "@/hooks/queries"
 import {
   api, ApiError, errorMessage, getCurrentProject, RESERVED_SLUG_RE, setCurrentProject, setImplicitProject,
+  SLUG_RE, SOURCE_NAME_RE,
   type Project,
 } from "@/lib/api"
 import { pagePathname, projectPath, suggestSlug } from "@/lib/project"
@@ -112,6 +113,11 @@ describe("project paths", () => {
     // legacy export folder names (r0001) are not project slugs
     expect(["r0001", "r20261"].every((x) => RESERVED_SLUG_RE.test(x))).toBe(true)
     expect(["r12", "rx2026", "main"].some((x) => RESERVED_SLUG_RE.test(x))).toBe(false)
+    // a new slug: no "--" and no trailing "-" (they would make database names ambiguous)
+    expect(["ab", "ab-cd", "a1-b2-c3", "x".repeat(24)].every((x) => SLUG_RE.test(x))).toBe(true)
+    expect(["a", "ab--cd", "ab-", "1ab", "Ab", "x".repeat(25)].some((x) => SLUG_RE.test(x))).toBe(false)
+    expect(SOURCE_NAME_RE.test("hanbit_2026")).toBe(true)
+    expect(["a__b", "_ab", "ab_", "Ab", "a-b", ""].some((x) => SOURCE_NAME_RE.test(x))).toBe(false)
   })
 })
 
@@ -268,6 +274,11 @@ describe("project switcher", () => {
     await user.clear(within(dialog).getByLabelText("Slug"))
     await user.type(within(dialog).getByLabelText("Slug"), "9x")
     expect(within(dialog).getByText(/a lowercase letter first/)).toBeInTheDocument()
+    for (const bad of ["con--tracts", "contracts-"]) {
+      await user.clear(within(dialog).getByLabelText("Slug"))
+      await user.type(within(dialog).getByLabelText("Slug"), bad)
+      expect(within(dialog).getByText(/no "--"/)).toBeInTheDocument()
+    }
     await user.clear(within(dialog).getByLabelText("Slug"))
     await user.type(within(dialog).getByLabelText("Slug"), "contracts")
     await user.type(within(dialog).getByLabelText(/Description/), "Supplier contracts")

@@ -52,7 +52,7 @@ export const enProjects = {
   "projects.form.name.required": "Enter a name.",
   "projects.form.slug": "Slug",
   "projects.form.slug.hint": "Address: {url}",
-  "projects.form.slug.format": "2-24 characters: a lowercase letter first, then a-z, 0-9 or \"-\" (not \"r\" followed by digits only, such as r0001).",
+  "projects.form.slug.format": "2-24 characters: a lowercase letter first, then a-z, 0-9 or \"-\", with no \"--\" and no \"-\" at the end (not \"r\" followed by digits only, such as r0001).",
   "projects.form.slug.taken": "Another project already has this slug.",
   "projects.form.slug.changeNote": "Links and scripts that use the old slug stop working; agent tokens keep working.",
   "projects.form.description": "Description (optional)",

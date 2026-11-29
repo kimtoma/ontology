@@ -293,6 +293,7 @@ const koCore = {
   "sources.dialog.name": "이름",
   "sources.dialog.name.docs": "예: hanbit-docs (a-z, 0-9, _, -)",
   "sources.dialog.name.structured": "예: hanbit (a-z, 0-9, _)",
+  "sources.dialog.name.invalid": "a-z, 0-9, _만 쓰고, \"__\"는 쓸 수 없으며 \"_\"로 시작하거나 끝날 수 없습니다(데이터베이스 이름에서 \"__\"가 프로젝트와 소스를 나눕니다).",
   "sources.dialog.from": "가져오기",
   "sources.dialog.upload": "업로드",
   "sources.dialog.folder": "폴더",

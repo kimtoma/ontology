@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { keys, useSources, useStatus } from "@/hooks/queries"
-import { api, errorMessage, type Source, type SourceKind } from "@/lib/api"
+import { api, errorMessage, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
 import { familyOf, FAMILY_LABEL, fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 import { t, tn, tx, useT } from "@/i18n"
@@ -49,8 +49,8 @@ export function KindBadge({ kind }: { kind: string }) {
   return (
     <Badge variant="outline" data-kind={family}
            className={cn("font-normal", family === "documents"
-             ? "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
-             : "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300")}>
+             ? "border-purple-400 bg-purple-100 text-purple-900"
+             : "border-blue-400 bg-blue-100 text-blue-900")}>
       <Icon aria-hidden /> {FAMILY_LABEL[family]}
     </Badge>
   )
@@ -132,7 +132,7 @@ export default function SourcesPage() {
                           </div>
                         </TableCell>
                         <TableCell className="hidden max-w-72 lg:table-cell">
-                          <span className="block truncate font-mono text-xs" title={s.locator}>{s.locator}</span>
+                          <span className="block truncate text-label-12-mono" title={s.locator}>{s.locator}</span>
                         </TableCell>
                         <TableCell className="hidden md:table-cell">{sourceState(s)}</TableCell>
                         <TableCell className="hidden sm:table-cell"><LastRun s={s} /></TableCell>
@@ -210,6 +210,8 @@ export function NewSourceDialog({ open, onOpenChange }: {
   const unsupported = fileChecks.filter((c) => c.state === "unsupported")
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0)
   const tooLarge = totalBytes > limitMb * 1024 * 1024
+  // the server refuses "__" and a leading/trailing "_" in a new structured source name
+  const nameBad = family === "structured" && name.trim() !== "" && !SOURCE_NAME_RE.test(name.trim())
 
   const add = useMutation({
     mutationFn: () => {
@@ -237,6 +239,7 @@ export function NewSourceDialog({ open, onOpenChange }: {
   const submit = (ev: FormEvent) => {
     ev.preventDefault()
     setError("")
+    if (nameBad) return
     add.mutate()
   }
 
@@ -261,8 +264,10 @@ export function NewSourceDialog({ open, onOpenChange }: {
           <div className="grid gap-2">
             <Label htmlFor="source-name">{t("sources.dialog.name")}</Label>
             <Input id="source-name" required value={name} onChange={(e) => setName(e.target.value)}
-                   pattern={family === "documents" ? "[a-z0-9][a-z0-9_\\-]*" : "[a-z0-9_]+"} autoComplete="off"
+                   pattern={family === "documents" ? "[a-z0-9][a-z0-9_\\-]*" : "[a-z0-9]+(_[a-z0-9]+)*"} autoComplete="off"
+                   aria-invalid={nameBad || undefined} aria-describedby={nameBad ? "source-name-hint" : undefined}
                    placeholder={family === "documents" ? t("sources.dialog.name.docs") : t("sources.dialog.name.structured")} />
+            {nameBad && <p id="source-name-hint" className="text-label-12 text-destructive">{t("sources.dialog.name.invalid")}</p>}
           </div>
           <div className="grid gap-2">
             <Label>{t("sources.dialog.from")}</Label>
@@ -301,7 +306,7 @@ export function NewSourceDialog({ open, onOpenChange }: {
                 <Label htmlFor="source-locator">{effectiveMode === "database" ? t("sources.dialog.dbUrl") : t("sources.dialog.serverFolder")}</Label>
                 <Input id="source-locator" required value={locator}
                        onChange={(e) => setLocator(e.target.value)} autoComplete="off"
-                       className="font-mono text-xs"
+                       className="text-label-12-mono"
                        placeholder={effectiveMode === "database" ? "postgresql://user:pass@host:5432/db"
                          : "/absolute/path/to/folder"} />
                 {effectiveMode === "path" && (
@@ -400,7 +405,7 @@ function DeleteSourceDialog({ source, onClose }: { source: Source | null; onClos
             <Switch id="drop-db" checked={dropDb} onCheckedChange={setDropDb} />
             <Label htmlFor="drop-db" className="grid gap-1 leading-snug">
               <span>{t("sources.delete.dropDb")}</span>
-              <span className="font-mono text-xs font-normal break-all text-muted-foreground">{source.database}</span>
+              <span className="text-label-12-mono font-normal break-all text-muted-foreground">{source.database}</span>
             </Label>
           </div>
         )}

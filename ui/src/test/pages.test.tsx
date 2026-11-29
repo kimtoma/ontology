@@ -109,6 +109,26 @@ describe("Sources page", () => {
       { name: "docs-2", kind: "documents", locator: "/data/docs", recursive: false })
   })
 
+  it("refuses a structured source name the server would refuse, before sending it", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({ "GET /sources": SOURCES, "GET /status": STATUS })
+    renderPage(<SourcesPage />)
+    await user.click(await screen.findByRole("button", { name: "Add source" }))
+    await user.click(await screen.findByRole("tab", { name: "Folder" }))
+    await user.type(screen.getByLabelText("Folder on the server"), "/data/structured")
+    for (const bad of ["a__b", "_ab", "ab_"]) {
+      await user.clear(screen.getByLabelText("Name"))
+      await user.type(screen.getByLabelText("Name"), bad)
+      expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true")
+      expect(screen.getByText(/no "__", and no "_" at the start or end/)).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Add" }))
+    }
+    expect(calls.some((c) => c.method === "POST")).toBe(false)
+    await user.clear(screen.getByLabelText("Name"))
+    await user.type(screen.getByLabelText("Name"), "a_b")
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid", "true")
+  })
+
   it("clears the add form on Cancel", async () => {
     const user = userEvent.setup()
     mockFetch({ "GET /sources": SOURCES, "GET /status": STATUS })

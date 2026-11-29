@@ -301,6 +301,7 @@ const enCore = {
   "sources.dialog.name": "Name",
   "sources.dialog.name.docs": "e.g. hanbit-docs (a-z, 0-9, _ and -)",
   "sources.dialog.name.structured": "e.g. hanbit (a-z, 0-9 and _)",
+  "sources.dialog.name.invalid": "Use a-z, 0-9 and _ only, with no \"__\", and no \"_\" at the start or end (\"__\" separates the project from the source in database names).",
   "sources.dialog.from": "From",
   "sources.dialog.upload": "Upload",
   "sources.dialog.folder": "Folder",

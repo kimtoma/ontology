@@ -53,7 +53,7 @@ export const koProjects: Record<keyof typeof enProjects, string> = {
   "projects.form.name.required": "이름을 입력하세요.",
   "projects.form.slug": "슬러그",
   "projects.form.slug.hint": "주소: {url}",
-  "projects.form.slug.format": "2~24자: 영문 소문자로 시작하고 a-z, 0-9, \"-\"만 씁니다(r0001처럼 \"r\"+숫자만인 슬러그는 쓸 수 없습니다).",
+  "projects.form.slug.format": "2~24자: 영문 소문자로 시작하고 a-z, 0-9, \"-\"만 씁니다. \"--\"는 쓸 수 없고 \"-\"로 끝날 수 없습니다(r0001처럼 \"r\"+숫자만인 슬러그도 쓸 수 없습니다).",
   "projects.form.slug.taken": "이미 다른 프로젝트가 쓰는 슬러그입니다.",
   "projects.form.slug.changeNote": "이전 슬러그를 쓰는 링크와 스크립트는 더 이상 동작하지 않습니다. 에이전트 토큰은 계속 동작합니다.",
   "projects.form.description": "설명(선택)",

@@ -914,8 +914,15 @@ async function listProjects(): Promise<ProjectList> {
 
 export interface ProjectChange { name?: string; description?: string; slug?: string }
 
-/** A project slug: a lowercase letter, then 1-23 of a-z, 0-9, "-". */
-export const SLUG_RE = /^[a-z][a-z0-9-]{1,23}$/
+/** A slug a project may take (create, or a rename to a different slug): 2-24 characters, a
+    lowercase letter, then a-z, 0-9 and "-", with no "--" and no trailing "-" (the slug goes into
+    the project's database names, `ontology_src_<slug_>__<name>`; the server refuses them). */
+export const SLUG_RE = /^(?=.{2,24}$)[a-z](?:-?[a-z0-9])+$/
+/** Any slug a project may already have (rows are never re-validated). */
+export const EXISTING_SLUG_RE = /^[a-z][a-z0-9-]{1,23}$/
+/** A new structured source name: a-z, 0-9 and "_", with no "__" and no "_" at the start or
+    end ("__" separates the project from the source in database names). */
+export const SOURCE_NAME_RE = /^[a-z0-9]+(?:_[a-z0-9]+)*$/
 /** Slugs a project may not take: "r" + 4 or more digits names a legacy export folder. */
 export const RESERVED_SLUG_RE = /^r\d{4,}$/
 
