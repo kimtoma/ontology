@@ -8,9 +8,9 @@
    are used. Light theme in :root, dark theme in .dark (next-themes). Every token a utility
    uses must be mapped in @theme inline below, or Tailwind v4 emits no rule for it. */
 :root {
-  /* brand mark (components/brand-mark.tsx): midnight ring, deep coral satellite */
-  --brand-ring: #10151c;
-  --brand-sat: #e2531f;
+  /* brand mark (components/brand-mark.tsx): tables half + stem in gray-1000, documents half in blue-700 */
+  --brand-fg: var(--ds-gray-1000);
+  --brand-accent: var(--ds-blue-700);
   --ds-background-100: #ffffff;
   --ds-background-200: #fafafa;
   --ds-gray-100: #f2f2f2; --ds-gray-200: #ebebeb; --ds-gray-300: #e6e6e6; --ds-gray-400: #ebebeb; --ds-gray-500: #c9c9c9;
@@ -50,9 +50,9 @@
 }
 
 .dark {
-  /* brand mark: mist ring, coral satellite */
-  --brand-ring: #eef1f4;
-  --brand-sat: #ff6b3d;
+  /* brand mark: same tokens, resolved against the dark scales */
+  --brand-fg: var(--ds-gray-1000);
+  --brand-accent: var(--ds-blue-700);
   --ds-background-100: #0a0a0a;
   --ds-background-200: #000000;
   --ds-gray-100: #1a1a1a; --ds-gray-200: #1f1f1f; --ds-gray-300: #292929; --ds-gray-400: #2e2e2e; --ds-gray-500: #454545;
@@ -447,22 +447,25 @@
   }
 }
 
-/* Brand mark hover: the satellite steps out of the ring's gap once (components/brand-mark.tsx). */
-.brand-mark .brand-sat {
-  transform-box: fill-box;
-  transform-origin: center;
+/* Brand mark motion: on hover (of the mark or the link around it) or keyboard focus of that
+   link, the accent half sweeps once around the O, about its centre (12,10) on the 24-unit grid:
+   the continuous update loop (components/brand-mark.tsx). */
+.brand-mark .brand-accent {
+  transform-box: view-box;
+  transform-origin: 12px 10px;
 }
-a:hover .brand-mark .brand-sat,
-.brand-mark:hover .brand-sat {
-  animation: brand-sat-out 600ms cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+a:hover .brand-mark .brand-accent,
+a:focus-visible .brand-mark .brand-accent,
+.brand-mark:hover .brand-accent {
+  animation: brand-accent-sweep 700ms cubic-bezier(0.4, 0, 0.2, 1) 1;
 }
-@keyframes brand-sat-out {
-  0% { transform: translateX(0); }
-  45% { transform: translateX(45%); }
-  100% { transform: translateX(0); }
+@keyframes brand-accent-sweep {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .brand-mark .brand-sat {
+  .brand-mark .brand-accent {
     animation: none !important;
   }
 }
+

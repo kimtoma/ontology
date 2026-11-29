@@ -1288,15 +1288,21 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 
 ### 브랜드 에셋
 
-마크(콘셉트 "낮 궤도": 한쪽이 열린 고리와 그 틈의 산호색 위성)는 두 곳에 있습니다. 정적 파일은
-`ui/public/brand/`에 있고 `/ui/brand/`로 제공됩니다: `favicon.svg`, `favicon-16/32/48.png`,
-`favicon.ico`, `apple-touch-icon.png`(180), `icon-192.png`/`icon-512.png`(`ui/public/manifest.webmanifest`에서
-참조), `icon.svg`, `mark.svg`, `og.png`(1200x630 링크 미리보기). 앱 안의 마크는
-`ui/src/components/brand-mark.tsx`의 인라인 SVG이고, 색은 `ui/src/index.css`의
-`--brand-ring`/`--brand-sat`(라이트·다크)에서 옵니다. 브랜드를 바꾸려면 같은 이름으로 파일을 교체하고
-`index.html`(`theme-color`)과 매니페스트의 색을 맞춘 뒤 `uv run onto tools build-ui`로 번들을 다시
-빌드하세요. `ONTOLOGY_PUBLIC_URL`이 설정돼 있으면 서비스가 링크 미리보기 태그(`og:url`, `og:image`,
-`twitter:image`)를 절대 URL로 바꿉니다.
+마크(콘셉트 7-O1 "두 반쪽 O"): 두 반쪽이 하나의 O로 닫히고 하나의 줄기로 이어집니다. 전경색(Geist
+gray-1000)의 왼쪽 반은 정형 데이터(테이블), 강조색(Geist blue-700)의 오른쪽 반은 문서이고, 줄기는 둘이
+합쳐져 계속 갱신되는 하나의 온톨로지입니다. 마크는 두 곳에 있습니다. 정적 파일은 `ui/public/brand/`에
+있고 `/ui/brand/`로 제공됩니다: `favicon.svg`(브라우저의 라이트·다크 설정을 따름),
+`favicon-16/32/48.png`와 `favicon.ico`(어두운 둥근 타일 위라 밝은 탭·어두운 탭 모두에서 보임),
+`apple-touch-icon.png`(180), `icon-192.png`/`icon-512.png`(`ui/public/manifest.webmanifest`에서 참조,
+maskable 안전 영역 안), `icon.svg`, `mark.svg`(전경이 `currentColor`인 마크만), `og.png`(1200x630 링크
+미리보기, 호스트 이름 없음). 모두 24단위 격자 도형에서 `uv run python scripts/brand_assets.py`로
+생성됩니다(개발 의존성의 Playwright·Pillow 사용, 폰트를 위해 먼저 `ui/`에서 `pnpm install`). 이
+스크립트는 `ui/public/favicon.svg`도 씁니다. 앱 안의 마크는 `ui/src/components/brand-mark.tsx`의 인라인
+SVG이고, 색은 `ui/src/index.css`의 `--brand-fg`/`--brand-accent`(라이트·다크)에서 옵니다. 마우스를 올리면
+강조색 반쪽이 O를 한 바퀴 돕니다(동작 줄이기 설정에서는 꺼짐). 도형·색·사용 규칙은
+[docs/DESIGN.md](docs/DESIGN.md#brand-mark)에 있습니다. 에셋을 바꾼 뒤에는 `uv run onto tools build-ui`로
+번들을 다시 빌드하세요. `ONTOLOGY_PUBLIC_URL`이 설정돼 있으면 서비스가 링크 미리보기 태그(`og:url`,
+`og:image`, `twitter:image`)를 절대 URL로 바꿉니다.
 
 ![시작하기 체크리스트](docs/screenshots/home.ko.png)
 ![그래프 페이지](docs/screenshots/graph.ko.png)
