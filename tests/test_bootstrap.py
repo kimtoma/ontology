@@ -170,7 +170,7 @@ def test_dry_run_prints_every_step_and_changes_nothing(tmp_path):
         assert f"[{n}/6]" in out
     assert "git clone --recurse-submodules" in out
     assert "uv sync" in out
-    assert "onto init --yes --provider claude" in out
+    assert "onto init --yes --provider claude --docs --no-demo" in out
     assert "onto demo --set quickstart --no-open --replace" in out
     assert "http://127.0.0.1:7800/ui/" in out
     assert "dry-run" in out
@@ -548,3 +548,40 @@ def test_relative_links_resolve(doc):
         if not path.exists():
             missing.append(target)
     assert not missing, missing
+
+
+@pytest.mark.skipif(REAL_GIT is None, reason="git not available")
+def test_docker_available_lets_init_start_postgres_and_ollama(tmp_path):
+    """No Postgres, no Ollama, Docker running: the script runs neither compose nor exit 4;
+    `onto init` starts both containers (and the services), the demo step builds."""
+    env, log = _fake_path(tmp_path, docker=True, pg_env=False)
+    _stub(tmp_path / "bin", "curl", f'echo "curl $*" >> "{log}"\nexit 7')  # Ollama down
+    upstream = _fixture_repo(tmp_path)
+    proc = _run(
+        ["--yes", "--repo", str(upstream), "--dir", str(tmp_path / "c")], env=env, cwd=tmp_path
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "onto init starts the bundled Postgres" in proc.stdout
+    assert "onto init starts the bundled Ollama" in proc.stdout
+    calls = log.read_text().splitlines()
+    assert not any(c.startswith("docker compose") for c in calls)
+    init = [c for c in calls if c.startswith("uv run onto init")]
+    assert init and init[0].endswith("--no-demo")
+    assert any(c.startswith("uv run onto demo --set quickstart") for c in calls)
+
+
+def test_ollama_down_without_docker_still_stops_with_exit_4(tmp_path):
+    env, log = _fake_path(tmp_path, docker=False)
+    _stub(tmp_path / "bin", "curl", f'echo "curl $*" >> "{log}"\nexit 7')
+    proc = _run(["--yes", "--dir", str(tmp_path / "c")], env=env, cwd=tmp_path)
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "Ollama is installed but not running" in proc.stderr
+    assert "start Docker" in proc.stderr
+
+
+def test_dry_run_with_docker_plans_no_compose(tmp_path):
+    env, log = _fake_path(tmp_path, docker=True, pg_env=False)
+    proc = _run(["--dry-run", "--yes", "--dir", str(tmp_path / "c")], env=env, cwd=tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "docker compose" not in proc.stdout
+    assert "onto init --yes --provider claude --docs --no-demo" in proc.stdout

@@ -10,10 +10,12 @@
 #
 # Steps (each prints one status line, safe to re-run in the same folder):
 #   1 prerequisites  git, uv, Postgres (Docker or POSTGRES_*), Node 20+ (optional, documents),
-#                    the provider's CLI and login, Ollama (local embeddings)
+#                    the provider's CLI and login, Ollama (local embeddings; or Docker)
 #   2 clone/update   git clone --recurse-submodules | git pull --ff-only + submodule update
 #   3 install        uv sync
-#   4 configure      uv run onto init --yes --provider P [--docs|--no-docs]
+#   4 configure      uv run onto init --yes --provider P [--docs|--no-docs] --no-demo
+#                    (init starts the bundled Postgres / Ollama containers when needed,
+#                    then the services; the demo step below builds the sample set)
 #                    (+ ONTOLOGY_PORT / BACKEND_PORT from the shell saved into .env)
 #                    (+ ONTOLOGY_CLAUDE_BIN when claude was found outside PATH)
 #   5 demo           uv run onto demo --set S --no-open --replace   (unless --no-demo)
@@ -44,7 +46,7 @@ Usage: bootstrap.sh [options]
                        when run inside one, else ./ontology)
   --provider NAME      chat provider: claude (default) | codex | ollama | openai
   --set NAME           sample set for the demo: quickstart (default) | hanbit
-  --no-demo            stop after `onto init` (no services, no build)
+  --no-demo            stop after `onto init` (services up, no sample build)
   --yes                non-interactive: install uv if missing, accept init's defaults,
                        replace sample sources of the same name (required without a terminal)
   --dry-run            print the plan and the prerequisite checks; change nothing
@@ -295,7 +297,10 @@ main() {
       "or re-run this script with --yes to install it automatically"
   fi
 
-  local PG_HOST PG_PORT USE_COMPOSE=0 pg_from_env=0
+  local PG_HOST PG_PORT pg_from_env=0 DOCKER_READY=0
+  if have docker && docker info >/dev/null 2>&1; then
+    DOCKER_READY=1
+  fi
   PG_HOST=$(config_value POSTGRES_HOST localhost)
   PG_PORT=$(config_value POSTGRES_PORT 5432)
   if [ -n "${POSTGRES_HOST:-}" ] || { [ -f "$DIR/.env" ] && grep -q '^[[:space:]]*POSTGRES_HOST=' "$DIR/.env" \
@@ -306,9 +311,8 @@ main() {
     ok "Postgres reachable at $PG_HOST:$PG_PORT"
   elif [ "$pg_from_env" -eq 1 ]; then
     note "Postgres at $PG_HOST:$PG_PORT (from POSTGRES_*) is not reachable yet; init checks it again"
-  elif have docker && docker info >/dev/null 2>&1; then
-    USE_COMPOSE=1
-    ok "Docker daemon reachable (Postgres 17 + pgvector via docker compose up -d)"
+  elif [ "$DOCKER_READY" -eq 1 ]; then
+    ok "Docker daemon reachable (onto init starts the bundled Postgres 17 + pgvector)"
   else
     stop 4 "no Postgres: Docker is not running and POSTGRES_* is not set" \
       "start Docker Desktop (or the docker service) and run this script again, or" \
@@ -402,12 +406,19 @@ main() {
     ok "Ollama reachable at $OLLAMA_URL (local embeddings)"
   elif [ "$PROVIDER" = "openai" ]; then
     note "Ollama not reachable: fine if ONTOLOGY_EMBED_PROVIDER=openai is set in .env"
+  elif [ "$DOCKER_READY" -eq 1 ]; then
+    ok "Ollama not running: onto init starts the bundled Ollama in Docker"
+    if [ "$(uname -s)" = "Darwin" ]; then
+      note "Ollama in Docker runs on the CPU on macOS; native Ollama (https://ollama.com/download) is faster"
+    fi
   elif have ollama; then
     stop 4 "Ollama is installed but not running at $OLLAMA_URL (needed for embeddings)" \
-      "start it: open the Ollama app, or run 'ollama serve' in another terminal; then run this script again"
+      "start it: open the Ollama app, or run 'ollama serve' in another terminal; then run this script again" \
+      "(or start Docker: onto init then runs Ollama in a container)"
   else
     stop 4 "Ollama is not installed (needed for the local embeddings, even with $PROVIDER chat)" \
-      "install it: https://ollama.com/download  (macOS: brew install ollama), start it, run this script again"
+      "install it: https://ollama.com/download  (macOS: brew install ollama), start it, run this script again" \
+      "(or install and start Docker: onto init then runs Ollama in a container)"
   fi
 
   # --- 2. Clone or update -----------------------------------------------------------------
@@ -461,17 +472,14 @@ main() {
 
   # --- 3. Install -------------------------------------------------------------------------
   step 3 "install (uv sync)"
-  if [ "$USE_COMPOSE" -eq 1 ]; then
-    run_in_dir "Postgres started (docker compose up -d)" docker compose up -d --wait
-  fi
   run_in_dir "dependencies installed" uv sync
 
   # --- 4. Configure -----------------------------------------------------------------------
   step 4 "configure (onto init)"
   if [ "$YES" -eq 1 ]; then
-    run_in_dir "configured: .env written, setup done" uv run onto init --yes --provider "$PROVIDER" "$DOCS_FLAG"
+    run_in_dir "configured: .env written, setup done, services up" uv run onto init --yes --provider "$PROVIDER" "$DOCS_FLAG" --no-demo
   else
-    run_in_dir "configured: .env written, setup done" uv run onto init --provider "$PROVIDER" "$DOCS_FLAG"
+    run_in_dir "configured: .env written, setup done, services up" uv run onto init --provider "$PROVIDER" "$DOCS_FLAG" --no-demo
   fi
   # A claude CLI that only this script found must be found by init, the service and the
   # CLI too: keep its absolute path in .env (init's own .env editor, with a backup).
