@@ -169,7 +169,7 @@ function ActionForm({ target, onClose, onOpenRun }: {
           </>
         )}
       {submitError && (
-        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        <div role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive"
              id="action-submit-error">
           <p>{errorMessage(submitError)}</p>
           {failures.length > 1 && <ul className="mt-1 list-disc pl-5">{failures.map((f, i) => <li key={i}>{f.message}</li>)}</ul>}

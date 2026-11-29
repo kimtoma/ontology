@@ -229,11 +229,11 @@ export default function ObjectDetailPage() {
         : (
           <>
             <div className="mb-6 flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight" id="object-title">{obj.title || obj.key}</h1>
+              <h1 className="text-heading-24" id="object-title">{obj.title || obj.key}</h1>
               <Badge variant="secondary" className="font-normal">{obj.type.label}</Badge>
               <code className="text-sm text-muted-foreground">{obj.type.key} = {obj.key}</code>
               {obj.conflicts?.length > 0 && (
-                <Badge variant="outline" className="border-destructive/30 bg-destructive/10 font-normal text-destructive" id="object-conflicts">
+                <Badge variant="outline" className="border-red-400 bg-red-100 font-normal text-destructive" id="object-conflicts">
                   <AlertTriangle aria-hidden /> {t("objects.conflicts", { n: obj.conflicts.length })}
                 </Badge>
               )}

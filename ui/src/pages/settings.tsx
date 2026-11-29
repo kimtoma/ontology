@@ -47,7 +47,7 @@ const STATE_TONE: Record<ProviderState, "ok" | "warn" | "error"> = {
 function Locked({ s, name }: { s: SettingsState; name: string }) {
   const t = useT()
   if (!isLocked(s, name)) return null
-  return <p className="text-xs text-amber-700 dark:text-amber-300" data-locked={name}>
+  return <p className="text-xs text-amber-900" data-locked={name}>
     {t("settings.locked", { key: name })}
   </p>
 }
@@ -122,13 +122,13 @@ function ChatDetails({ s, form, setForm }: { s: SettingsState; form: SettingsFor
     return (
       <div className="grid gap-3" id="settings-chat-details" data-provider={name}>
         {!cli.found && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs" data-hint="install">
+          <div className="rounded-md border border-red-400 bg-red-100 p-3 text-xs" data-hint="install">
             <p>{t("settings.install", { name })}</p>
             {cli.remedy && <p className="mt-1"><Code>{cli.remedy}</Code></p>}
           </div>
         )}
         {cli.found && !cli.logged_in && (
-          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs" data-hint="login">
+          <div className="rounded-md border border-amber-400 bg-amber-100 p-3 text-xs" data-hint="login">
             <p>{t("settings.login")}</p>
             <p className="mt-1"><Code>{cli.login_command}</Code></p>
           </div>
@@ -146,7 +146,7 @@ function ChatDetails({ s, form, setForm }: { s: SettingsState; form: SettingsFor
     return (
       <div className="grid gap-3" id="settings-chat-details" data-provider={name}>
         {!s.ollama.reachable && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs" data-hint="ollama">
+          <div className="rounded-md border border-red-400 bg-red-100 p-3 text-xs" data-hint="ollama">
             <p>{t("settings.ollama.start", { endpoint: s.ollama.endpoint })}</p>
             <p className="mt-1"><Code>ollama serve</Code> · <Code>uv run onto setup</Code></p>
           </div>
@@ -189,7 +189,7 @@ function OpenaiEndpoint({ s, form, setForm }: { s: SettingsState; form: Settings
         <div className="grid gap-1.5">
           <Label htmlFor="settings-api-key" className="flex flex-wrap items-center gap-2">
             {t("settings.apiKey")}
-            <span className={cn("text-xs font-normal", keySaved ? "text-success" : "text-muted-foreground")}
+            <span className={cn("text-xs font-normal", keySaved ? "text-green-900" : "text-muted-foreground")}
                   id="settings-key-state" data-key-saved={keySaved}>
               {keySaved ? t("settings.apiKey.saved") : form.clearKey ? t("settings.apiKey.willClear") : t("settings.apiKey.none")}
             </span>
@@ -199,7 +199,7 @@ function OpenaiEndpoint({ s, form, setForm }: { s: SettingsState; form: Settings
                  placeholder={keySaved ? "••••••••" : ""}
                  onChange={(e) => setForm({ ...form, apiKey: e.target.value, clearKey: false })} />
           {elsewhere && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs" id="settings-key-elsewhere" role="alert">
+            <p className="rounded-md border border-amber-400 bg-amber-100 p-2 text-xs" id="settings-key-elsewhere" role="alert">
               {t("settings.apiKey.otherEndpoint", { origin: urlOrigin(s.openai.base_url).replace(/:(80|443)$/, "") || "?" })}
             </p>
           )}
@@ -257,7 +257,7 @@ function Embeddings({ s, form, setForm, dimensionWarning }: {
             : t("settings.vectors.none")}
         </p>
         {dimensionWarning && (
-          <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs" id="settings-dimension-warning" role="alert">
+          <p className="rounded-md border border-amber-400 bg-amber-100 p-3 text-xs" id="settings-dimension-warning" role="alert">
             {dimensionWarning}
           </p>
         )}
@@ -271,14 +271,14 @@ function TestResults({ result }: { result: SettingsTest }) {
   const { chat, embed } = result
   return (
     <div className="grid gap-1 text-xs" id="settings-test-result" role="status">
-      <p className={chat.ok ? "text-success" : "break-words text-destructive"} data-test-chat={chat.ok ? "ok" : "error"}>
+      <p className={chat.ok ? "text-green-900" : "break-words text-destructive"} data-test-chat={chat.ok ? "ok" : "error"}>
         {chat.ok
           ? t("settings.test.chatOk", { provider: chat.provider, model: chat.model, time: fmtSeconds(chat.seconds) })
           : t("settings.test.chatFailed", { provider: chat.provider, model: chat.model,
                                             error: chat.error || chat.answer || "?" })}
       </p>
       {!chat.ok && chat.remedy && <p>{t("common.fix")} <Code>{chat.remedy}</Code></p>}
-      <p className={embed.ok ? "text-success" : "break-words text-destructive"} data-test-embed={embed.ok ? "ok" : "error"}>
+      <p className={embed.ok ? "text-green-900" : "break-words text-destructive"} data-test-embed={embed.ok ? "ok" : "error"}>
         {embed.ok
           ? t("settings.test.embedOk", { model: embed.model, dimension: embed.dimension, time: fmtSeconds(embed.seconds) })
           : t("settings.test.embedFailed", { model: embed.model, error: embed.error || "?" })}
@@ -415,7 +415,7 @@ function SettingsBody() {
                                    embed: s.running.embed_provider, embedModel: s.running.embed_model || "-" })}
         </p>
         {pending && (
-          <div className="grid gap-2 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm" id="settings-pending" role="status">
+          <div className="grid gap-2 rounded-lg border border-amber-400 bg-amber-100 p-4 text-sm" id="settings-pending" role="status">
             <p className="font-medium">{t("settings.pending.title")}</p>
             <p className="text-xs">{t("settings.pending.body", { chat: s.chat.provider, model: s.chat.model || "-" })}</p>
             {s.supervised ? (
@@ -495,7 +495,7 @@ function SettingsBody() {
             </div>
           )}
           {(phase.kind === "confirm" || phase.kind === "saving") && dimension && (
-            <div className="grid gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs">
+            <div className="grid gap-2 rounded-md border border-amber-400 bg-amber-100 p-3 text-xs">
               <p role="alert">{dimensionWarning}</p>
               <div className="flex items-center gap-2">
                 <Switch id="confirm-reingest" checked={confirmReingest} onCheckedChange={setConfirmReingest} />

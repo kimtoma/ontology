@@ -24,7 +24,7 @@ export function PasswordInput({ id, label, describedBy, className, ...props }: {
         <button type="button" onClick={() => setShown((s) => !s)} aria-pressed={shown}
                 aria-label={t(shown ? "auth.password.hide" : "auth.password.show")} aria-controls={id}
                 className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground
-                           outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                           outline-none hover:text-foreground focus-visible:focus-ring">
           {shown ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
         </button>
       </div>
@@ -32,7 +32,7 @@ export function PasswordInput({ id, label, describedBy, className, ...props }: {
   )
 }
 
-const BAR = ["bg-destructive", "bg-warning", "bg-sky-500", "bg-success"]
+const BAR = ["bg-destructive", "bg-warning", "bg-blue-700", "bg-success"]
 
 /** New password + confirmation. *showErrors*: after a submit attempt. */
 export function NewPasswordFields({ idPrefix, value, confirm, onValue, onConfirm, showErrors, labels }: {

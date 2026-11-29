@@ -313,8 +313,8 @@ function RunSheetBody({ runId }: { runId: string }) {
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         {(error || streamError) && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30
-                                       bg-destructive/5 px-3 py-2 text-sm">
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-400
+                                       bg-red-100 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1 break-words text-destructive">
               {error ? t("runSheet.loadError", { error }) : streamError}
             </span>
@@ -340,7 +340,7 @@ function RunSheetBody({ runId }: { runId: string }) {
              tabIndex={0}
              className="min-h-48 flex-1 overflow-auto rounded-md border bg-muted/40 p-3 font-mono
                         text-xs leading-relaxed whitespace-pre-wrap break-all outline-none
-                        focus-visible:ring-[3px] focus-visible:ring-ring/50" />
+                        focus-visible:focus-ring" />
       </div>
       {canCancel && (
         <SheetFooter className="border-t">

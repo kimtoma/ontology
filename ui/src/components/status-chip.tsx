@@ -6,10 +6,10 @@ import { STATUS_LABEL } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 
 const TONE: Record<string, string> = {
-  succeeded: "border-success/30 bg-success/10 text-success",
-  failed: "border-destructive/30 bg-destructive/10 text-destructive",
-  running: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  cancelled: "border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300",
+  succeeded: "border-green-400 bg-green-100 text-green-900",
+  failed: "border-red-400 bg-red-100 text-destructive",
+  running: "border-blue-400 bg-blue-100 text-blue-900",
+  cancelled: "border-amber-400 bg-amber-100 text-amber-900",
   pending: "border-border bg-muted text-muted-foreground",
   skipped: "border-border bg-muted text-muted-foreground",
 }

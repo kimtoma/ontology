@@ -74,7 +74,7 @@ function OntologyCard({ o, now, className }: { o: OntologySummary; now: number; 
         {stats.map(([k, v]) => (
           <div key={k} className="rounded-lg border px-3 py-2">
             <dt className="text-xs text-muted-foreground">{t(k)}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{fmtNumber(v)}</dd>
+            <dd className="text-heading-20 tabular-nums">{fmtNumber(v)}</dd>
           </div>
         ))}
       </dl>
@@ -88,7 +88,7 @@ function OntologyCard({ o, now, className }: { o: OntologySummary; now: number; 
               {d.added + d.removed + d.changed === 0 ? <span>{t("overview.delta.none", { from: diff.data.from })}</span> : (
                 <>
                   <span>{t("overview.delta", { from: diff.data.from })}</span>
-                  {d.added > 0 && <span className="font-medium text-success tabular-nums" data-delta="added">{tn("overview.delta.added", d.added)}</span>}
+                  {d.added > 0 && <span className="font-medium text-green-900 tabular-nums" data-delta="added">{tn("overview.delta.added", d.added)}</span>}
                   {d.removed > 0 && <span className="font-medium text-destructive tabular-nums" data-delta="removed">{tn("overview.delta.removed", d.removed)}</span>}
                   {d.changed > 0 && <span className="font-medium tabular-nums" data-delta="changed">{tn("overview.delta.changed", d.changed)}</span>}
                 </>
@@ -171,9 +171,9 @@ function SourcesCard({ onBuild, building, now, className }: {
               {fresh.data.sources.map((s) => (
                 <li key={s.name} data-source={s.name} data-state={s.state}
                     className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                  {s.state === "fresh" ? <CheckCircle2 className="size-4 text-success" aria-hidden />
+                  {s.state === "fresh" ? <CheckCircle2 className="size-4 text-green-900" aria-hidden />
                     : s.state === "unknown" ? <Info className="size-4 text-muted-foreground" aria-hidden />
-                    : <AlertTriangle className="size-4 text-warning" aria-hidden />}
+                    : <AlertTriangle className="size-4 text-amber-900" aria-hidden />}
                   <span className="font-medium break-all">{s.name}</span>
                   <span className="text-muted-foreground">{t(`fresh.state.${s.state}` as MessageKey)}</span>
                   {s.state !== "fresh" && freshnessText(s) && <span className="text-xs" data-reasons>{freshnessText(s)}</span>}
@@ -253,7 +253,7 @@ function NoticesCard({ notices, onAction, busy, className }: {
       <div id="ops-notices" data-empty className={className}>
         <ApplyBanner />
         <p className="flex items-center gap-2 text-sm text-muted-foreground" id="ops-notices-none">
-          <CheckCircle2 className="size-4 text-success" aria-hidden /> {t("overview.notices.none")}
+          <CheckCircle2 className="size-4 text-green-900" aria-hidden /> {t("overview.notices.none")}
         </p>
       </div>
     )
@@ -268,7 +268,7 @@ function NoticesCard({ notices, onAction, busy, className }: {
             return (
               <li key={n.id} data-notice={n.id} data-tone={n.tone}
                   className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                <Icon className={cn("size-4 shrink-0", n.tone === "error" ? "text-destructive" : n.tone === "warn" ? "text-warning" : "text-muted-foreground")} aria-hidden />
+                <Icon className={cn("size-4 shrink-0", n.tone === "error" ? "text-destructive" : n.tone === "warn" ? "text-amber-900" : "text-muted-foreground")} aria-hidden />
                 <span className="min-w-0 flex-1">{n.text}</span>
                 {n.action === "open-build" ? (
                   <Button size="sm" variant="outline" asChild data-notice-action={n.action}>

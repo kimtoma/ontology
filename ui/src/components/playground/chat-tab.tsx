@@ -126,7 +126,7 @@ export function ChatTab() {
           <MessageSquarePlus aria-hidden /> {t("playground.chat.newChat")}
         </Button>
       </div>
-      {index.data?.warnings.map((w) => <p key={w} className="text-xs text-amber-700 dark:text-amber-300">{w}</p>)}
+      {index.data?.warnings.map((w) => <p key={w} className="text-xs text-amber-900">{w}</p>)}
 
       <div className="grid gap-3" aria-live="polite" id="chat-messages">
         {!messages.length && (
@@ -161,7 +161,7 @@ export function ChatTab() {
                       : <Badge variant="outline" className="font-normal">{t("playground.chat.noCitations")}</Badge>}
                     {Object.entries(m.citations).map(([ref, chip]) => <ChipLink key={ref} chip={chip} refName={ref} />)}
                     {!!m.unknown?.length && (
-                      <span className="text-amber-700 dark:text-amber-300">{t("playground.chat.unknownCitations", { list: m.unknown.join(", ") })}</span>
+                      <span className="text-amber-900">{t("playground.chat.unknownCitations", { list: m.unknown.join(", ") })}</span>
                     )}
                   </div>
                 )}

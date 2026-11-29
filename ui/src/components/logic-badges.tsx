@@ -5,22 +5,22 @@ import { useT, type MessageKey } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const TONE: Record<string, string> = {
-  active: "border-success/30 bg-success/10 text-success",
-  applied: "border-success/30 bg-success/10 text-success",
-  succeeded: "border-success/30 bg-success/10 text-success",
-  approved: "border-success/30 bg-success/10 text-success",
+  active: "border-green-400 bg-green-100 text-green-900",
+  applied: "border-green-400 bg-green-100 text-green-900",
+  succeeded: "border-green-400 bg-green-100 text-green-900",
+  approved: "border-green-400 bg-green-100 text-green-900",
   draft: "border-border bg-muted text-muted-foreground",
-  proposed: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  running: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  pending_approval: "border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300",
-  paused: "border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300",
+  proposed: "border-blue-400 bg-blue-100 text-blue-900",
+  running: "border-blue-400 bg-blue-100 text-blue-900",
+  pending_approval: "border-amber-400 bg-amber-100 text-amber-900",
+  paused: "border-amber-400 bg-amber-100 text-amber-900",
   retired: "border-border bg-muted text-muted-foreground",
   reverted: "border-border bg-muted text-muted-foreground",
   cancelled: "border-border bg-muted text-muted-foreground",
   previewed: "border-border bg-muted text-muted-foreground",
-  broken: "border-destructive/30 bg-destructive/10 text-destructive",
-  failed: "border-destructive/30 bg-destructive/10 text-destructive",
-  rejected: "border-destructive/30 bg-destructive/10 text-destructive",
+  broken: "border-red-400 bg-red-100 text-destructive",
+  failed: "border-red-400 bg-red-100 text-destructive",
+  rejected: "border-red-400 bg-red-100 text-destructive",
 }
 
 /** The status of a definition, an object type, an action run or a workflow run. */

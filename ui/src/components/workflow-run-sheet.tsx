@@ -87,11 +87,11 @@ function Body({ runId, onOpenActionRun }: { runId: string; onOpenActionRun: (id:
                 {COUNTERS.filter((c) => typeof s[c] === "number").map((c) => (
                   <div key={c} className="rounded-lg border p-2" data-counter={c}>
                     <dt className="text-xs text-muted-foreground">{t(`logic.workflow.count.${c}`)}</dt>
-                    <dd className="text-lg font-semibold tabular-nums">{fmtNumber(Number(s[c]))}</dd>
+                    <dd className="text-heading-20 tabular-nums">{fmtNumber(Number(s[c]))}</dd>
                   </div>
                 ))}
               </dl>
-              {s.truncated && <p className="text-sm text-amber-700 dark:text-amber-300" id="workflow-truncated">{t("logic.workflow.truncated")}</p>}
+              {s.truncated && <p className="text-sm text-amber-900" id="workflow-truncated">{t("logic.workflow.truncated")}</p>}
               {(run.objects ?? []).length > 0 && (
                 <section className="grid gap-1.5" aria-labelledby="wf-objects">
                   <h3 id="wf-objects" className="text-sm font-medium">{t("logic.workflow.objects")}</h3>

@@ -72,7 +72,7 @@ export function FilePreview({ checks }: { checks: FileCheck[] }) {
         )}
       </div>
       {(needsKordoc || needsOcr) && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs" role="note" id="preview-install">
+        <p className="rounded-md border border-amber-400 bg-amber-100 p-2 text-xs" role="note" id="preview-install">
           {tx("preview.install.body", {
             what: t(needsKordoc ? "preview.install.kordoc" : "preview.install.ocr"),
             cmd: <Code key="cmd">{KORDOC_INSTALL}</Code>,

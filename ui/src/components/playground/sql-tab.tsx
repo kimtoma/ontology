@@ -142,7 +142,7 @@ export function SqlTab({ source }: { source: string | null }) {
           </div>
         </div>
       </form>
-      {notices.map((n) => <p key={n} className="text-xs text-amber-700 dark:text-amber-300">{n}</p>)}
+      {notices.map((n) => <p key={n} className="text-xs text-amber-900">{n}</p>)}
       {(steps.length > 0 || busy) && (
         <Card className="gap-2 py-4">
           <CardHeader><CardTitle className="text-sm break-words">{t("playground.sql.steps", { q: asked })}</CardTitle></CardHeader>
@@ -150,7 +150,7 @@ export function SqlTab({ source }: { source: string | null }) {
             <ol className="grid gap-1 text-sm" id="sql-steps">
               {steps.map((s, i) => (
                 <li key={i} className="flex items-center gap-2" data-done={s.done}>
-                  {s.done ? <CheckCircle2 className="size-4 text-success" aria-hidden />
+                  {s.done ? <CheckCircle2 className="size-4 text-green-900" aria-hidden />
                     : <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />}
                   {s.label}
                   {busy && s === running && (
@@ -171,12 +171,12 @@ export function SqlTab({ source }: { source: string | null }) {
           </CardContent>
         </Card>
       )}
-      {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive break-words">{error}</p>}
+      {error && <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive break-words">{error}</p>}
       {answer?.response && (
-        <Card className={kind === "unconstructable" ? "gap-2 border-amber-500/40 py-4" : "gap-2 py-4"} id="sql-answer" data-kind={kind}>
+        <Card className={kind === "unconstructable" ? "gap-2 border-amber-400 py-4" : "gap-2 py-4"} id="sql-answer" data-kind={kind}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              {kind === "unconstructable" && <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" aria-hidden />}
+              {kind === "unconstructable" && <AlertTriangle className="size-4 text-amber-900" aria-hidden />}
               {kind === "unconstructable" ? t("playground.sql.unconstructable") : t("playground.sql.answer")}
             </CardTitle>
           </CardHeader>

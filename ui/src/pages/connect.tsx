@@ -59,7 +59,7 @@ function SnippetTabs({ ep, token, idPrefix }: { ep: Endpoints; token: string; id
               <p className="text-xs text-muted-foreground">{t(`connect.snippet.${id}.hint` as MessageKey)}</p>
               <CopyButton text={text} what={title} />
             </div>
-            <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed
+            <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-label-12-mono leading-relaxed
                             whitespace-pre-wrap break-all" data-snippet={id} id={`${idPrefix}-${id}`}>{text}</pre>
           </TabsContent>
         )
@@ -71,9 +71,9 @@ function SnippetTabs({ ep, token, idPrefix }: { ep: Endpoints; token: string; id
 /* --- tokens ------------------------------------------------------------------------------- */
 
 const STATUS_TONE: Record<string, string> = {
-  active: "border-success/30 bg-success/10 text-success",
-  revoked: "border-destructive/30 bg-destructive/10 text-destructive",
-  expired: "border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300",
+  active: "border-green-400 bg-green-100 text-green-900",
+  revoked: "border-red-400 bg-red-100 text-destructive",
+  expired: "border-amber-400 bg-amber-100 text-amber-900",
 }
 
 function TokenStatus({ status }: { status: string }) {
@@ -91,8 +91,8 @@ type Confirm = { kind: "rotate" | "revoke"; token: AgentToken } | null
 
 const SCOPE_TONE: Record<TokenScope, string> = {
   read: "border-border bg-muted text-muted-foreground",
-  propose: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  execute: "border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300",
+  propose: "border-blue-400 bg-blue-100 text-blue-900",
+  execute: "border-amber-400 bg-amber-100 text-amber-900",
 }
 
 function ScopeBadges({ token }: { token: AgentToken }) {
@@ -350,8 +350,8 @@ function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null;
         <DialogTitle>{issued.rotated ? t("connect.once.rotatedTitle", { name }) : t("connect.once.title", { name })}</DialogTitle>
         <DialogDescription>{t("connect.once.description")}</DialogDescription>
       </DialogHeader>
-      <p role="alert" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden />
+      <p role="alert" className="flex items-start gap-2 rounded-md border border-amber-400 bg-amber-100 p-3 text-sm">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-900" aria-hidden />
         {t("connect.once.warning")}
       </p>
       <CopyField label={t("connect.once.token")} value={issued.token} id="token-raw" />
@@ -392,7 +392,7 @@ function ToolsCard({ tools, protocol, writeTools }: { tools: AgentTool[]; protoc
                 <span className="flex flex-wrap items-center gap-1.5">
                   <code className="font-mono text-sm font-semibold break-all">{tool.name}</code>
                   {writeTools.includes(tool.name) && (
-                    <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal text-amber-700 dark:text-amber-300"
+                    <Badge variant="outline" className="border-amber-400 bg-amber-100 font-normal text-amber-900"
                            data-write-tool title={t("connect.tools.write.hint")}>{t("connect.tools.write")}</Badge>
                   )}
                 </span>
@@ -427,11 +427,11 @@ function UsageCard({ usage }: { usage: AgentUsage }) {
         <dl className="grid grid-cols-2 gap-3">
           <div className="rounded-lg border p-3">
             <dt className="text-xs text-muted-foreground">{t("connect.usage.total")}</dt>
-            <dd className="text-2xl font-semibold tabular-nums" id="usage-total">{fmtNumber(usage.total)}</dd>
+            <dd className="text-heading-24 tabular-nums" id="usage-total">{fmtNumber(usage.total)}</dd>
           </div>
           <div className="rounded-lg border p-3">
             <dt className="text-xs text-muted-foreground">{t("connect.usage.ok")}</dt>
-            <dd className="text-2xl font-semibold tabular-nums" id="usage-ok">{fmtNumber(usage.ok)}</dd>
+            <dd className="text-heading-24 tabular-nums" id="usage-ok">{fmtNumber(usage.ok)}</dd>
           </div>
         </dl>
         {!usage.total ? <p className="text-sm text-muted-foreground">{t("connect.usage.none")}</p> : (

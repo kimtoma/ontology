@@ -19,8 +19,8 @@ import type { ReviewCardProps } from "@/components/review-card"
 /** The decision on an object type or logic item (no apply step: they take effect at once). */
 function LogicDecision({ decision, kind }: { decision: Decision; kind: "objects" | "logic" }) {
   const t = useT()
-  const tone = decision.decision === "reject" ? "border-destructive/30 bg-destructive/10 text-destructive"
-    : "border-success/30 bg-success/10 text-success"
+  const tone = decision.decision === "reject" ? "border-red-400 bg-red-100 text-destructive"
+    : "border-green-400 bg-green-100 text-green-900"
   const version = decision.payload?.version
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-decision={decision.decision}>
@@ -46,7 +46,7 @@ function Evidence({ item }: { item: ReviewCardProps["item"] }) {
         <li key={i} className="rounded-md border-l-2 border-primary/40 bg-muted/40 px-3 py-1.5" data-verified={e.verified ? true : undefined}>
           <blockquote className="text-sm">“{e.quote.replace(/^["“”]+|["“”]+$/g, "")}”</blockquote>
           <p className="flex flex-wrap items-center gap-1 text-xs break-all text-muted-foreground">
-            {e.verified ? <ShieldCheck className="size-3.5 text-success" aria-hidden /> : <ShieldQuestion className="size-3.5 text-amber-600" aria-hidden />}
+            {e.verified ? <ShieldCheck className="size-3.5 text-green-900" aria-hidden /> : <ShieldQuestion className="size-3.5 text-amber-900" aria-hidden />}
             <span>{e.verified ? t("review.logic.verified") : t("review.logic.unverified")}</span>
             <span>· {e.document || e.path}{e.page ? ` · ${t("review.page.n", { n: e.page })}` : ""}</span>
           </p>
@@ -82,11 +82,11 @@ export const LogicReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(functi
         <span className="font-medium break-words">{itemName(item)}</span>
         {logic.label && logic.label !== logic.name && <code className="text-xs text-muted-foreground">{logic.name}</code>}
         {logic.ready ? (
-          <Badge variant="outline" className="border-success/30 bg-success/10 font-normal text-success" data-ready-badge="ready">
+          <Badge variant="outline" className="border-green-400 bg-green-100 font-normal text-green-900" data-ready-badge="ready">
             <CheckCircle2 aria-hidden /> {t("review.logic.ready")}
           </Badge>
         ) : (
-          <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal text-amber-700 dark:text-amber-300" data-ready-badge="edit">
+          <Badge variant="outline" className="border-amber-400 bg-amber-100 font-normal text-amber-900" data-ready-badge="edit">
             <Pencil aria-hidden /> {t("review.logic.needsEdit")}
           </Badge>
         )}
@@ -110,7 +110,7 @@ export const LogicReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(functi
             {showYaml ? t("review.logic.hideYaml") : t("review.logic.showYaml")}
           </button>
           {showYaml && (
-            <pre className="mt-1.5 max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre" data-yaml>
+            <pre className="mt-1.5 max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 text-label-12-mono whitespace-pre" data-yaml>
               {logic.spec_yaml}
             </pre>
           )}

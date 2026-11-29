@@ -32,7 +32,7 @@ export function PreviewSummary({ preview, compact }: { preview: ActionPreview; c
             {preview.preconditions.map((p) => (
               <li key={p.index} className={cn("flex items-start gap-2", !p.ok && "text-destructive")}
                   data-precondition={p.ok ? "ok" : "failed"}>
-                {p.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-label={t("logic.preview.ok")} />
+                {p.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green-900" aria-label={t("logic.preview.ok")} />
                   : <XCircle className="mt-0.5 size-4 shrink-0" aria-label={t("logic.preview.failed")} />}
                 <span className="min-w-0 break-words">{p.ok ? t("logic.preview.passes", { message: p.message }) : p.error || p.message}</span>
               </li>
@@ -120,7 +120,7 @@ export function ApprovalCard({ run, onOpen, decisions }: {
       <ParamList params={run.params} />
       {run.preview && <PreviewSummary preview={run.preview} compact />}
       {err && (
-        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive"
            data-error={err.code}>{err.message}</p>
       )}
       {rejecting && (
@@ -231,7 +231,7 @@ function ActionRunBody({ runId }: { runId: string }) {
                 )}
               </dl>
               <ParamList params={run.params} />
-              {run.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{run.error}</p>}
+              {run.error && <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive">{run.error}</p>}
               {run.preview && <PreviewSummary preview={run.preview} />}
               {q.data && q.data.edits.length > 0 && (
                 <section className="grid gap-1" aria-label={t("logic.run.edits")}>
@@ -248,7 +248,7 @@ function ActionRunBody({ runId }: { runId: string }) {
                 </section>
               )}
               {err && (
-                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive"
                    data-error={err.code}>{err.message}</p>
               )}
               {run.status === "pending_approval" && run.can_approve && (

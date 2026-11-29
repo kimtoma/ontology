@@ -40,7 +40,7 @@ export function AuthLayout({ children, id }: { children: ReactNode; id: string }
 export function FormError({ id, message }: { id: string; message: string | null }) {
   if (!message) return null
   return (
-    <p id={id} role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+    <p id={id} role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive">
       {message}
     </p>
   )
@@ -129,7 +129,7 @@ export default function LoginPage() {
       </CardHeader>
       <CardContent className="grid gap-4 px-6">
         {linkError && (
-          <p role="status" id="login-link-error" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <p role="status" id="login-link-error" className="rounded-md border border-amber-400 bg-amber-100 px-3 py-2 text-sm">
             {t("auth.login.linkError")}
           </p>
         )}

@@ -36,7 +36,7 @@ export function SpecErrors({ errors, id }: { errors: SpecError[]; id?: string })
         <li key={i} className="flex items-start gap-1.5 text-destructive" data-spec-error={e.path}>
           <XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">
-            <code className="rounded bg-destructive/10 px-1 font-mono text-xs">{e.path || "spec"}</code>
+            <code className="rounded bg-red-100 px-1 text-label-12-mono">{e.path || "spec"}</code>
             {e.pos != null && <span className="text-xs"> · {t("logic.editor.pos", { n: e.pos })}</span>}
             {" "}{e.message}
           </span>
@@ -64,7 +64,7 @@ export function YamlArea({ value, onChange, readOnly, id, label, rows = 16 }: {
                 onChange?.(next)
                 requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = a + 2 })
               }}
-              className="min-h-64 font-mono text-xs leading-relaxed whitespace-pre" />
+              className="min-h-64 text-label-12-mono leading-relaxed whitespace-pre" />
   )
 }
 
@@ -74,7 +74,7 @@ export function ValidationLine({ v }: { v: SpecValidation }) {
     <div aria-live="polite" id="spec-validation" data-valid={v.result ? v.result.valid : undefined}>
       {v.pending ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden />{t("logic.editor.checking")}</p>
         : v.error ? <p className="text-sm text-destructive">{errorMessage(v.error)}</p>
-        : v.result?.valid ? <p className="flex items-center gap-1.5 text-sm text-success"><CheckCircle2 className="size-4" aria-hidden />{t("logic.editor.valid")}</p>
+        : v.result?.valid ? <p className="flex items-center gap-1.5 text-sm text-green-900"><CheckCircle2 className="size-4" aria-hidden />{t("logic.editor.valid")}</p>
         : v.result ? <SpecErrors errors={v.result.errors} />
         : null}
     </div>
@@ -255,7 +255,7 @@ function EditorBody({ target, onSaved }: { target: EditorTarget; onSaved?: (kind
           : (
             <>
               {loaded?.broken_reason && (
-                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" id="broken-reason">
+                <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive" id="broken-reason">
                   {t(loaded.needs_reactivation ? "logic.editor.needsReactivation" : "logic.editor.broken",
                      { reason: loaded.broken_reason })}
                 </p>

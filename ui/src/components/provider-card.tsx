@@ -17,7 +17,7 @@ const SERVICE_NAME = { backend: "provider.service.backend", postgres: "provider.
 
 export function Code({ children, className }: { children: string; className?: string }) {
   return (
-    <code className={cn("inline-block max-w-full rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all",
+    <code className={cn("inline-block max-w-full rounded bg-muted px-1.5 py-0.5 text-label-12-mono break-all",
                         className)}>{children}</code>
   )
 }
@@ -27,7 +27,7 @@ function TestResult({ result, fresh }: { result: ProviderTest; fresh: boolean })
   const when = !fresh && result.at ? ` · ${fmtTime(result.at)}` : ""
   if (result.ok) {
     return (
-      <p className="text-xs text-success" data-test-result="ok" role="status">
+      <p className="text-xs text-green-900" data-test-result="ok" role="status">
         {result.seconds != null
           ? t(fresh ? "provider.test.passedIn" : "provider.test.lastPassedIn", { time: fmtSeconds(result.seconds) })
           : t(fresh ? "provider.test.passed" : "provider.test.lastPassed")}{when}
@@ -102,7 +102,7 @@ export function ProviderCard({ status, services = false }: { status: ServiceStat
         </div>
       </dl>
       {!ready && (
-        <div className="grid gap-1 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs" id="provider-fix">
+        <div className="grid gap-1 rounded-md border border-red-400 bg-red-100 p-3 text-xs" id="provider-fix">
           {login && <p>{login.label}: <Code>{login.command}</Code></p>}
           {chat?.remedy && !login?.command.includes(chat.remedy) && <p>{t("provider.or")} <Code>{chat.remedy}</Code></p>}
           <p>{t("provider.restart")} <Code>{RESTART_COMMAND}</Code></p>

@@ -73,7 +73,7 @@ function SetCard({ set, provider, pending, others, otherSamples, onLoad, onRemov
         {others.length > 0 && time && t("samples.alone")}
       </p>
       {others.length > 0 && !set.registered && (
-        <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs" data-other-sources={set.set}>
+        <p className="rounded-md border border-amber-400 bg-amber-100 p-2 text-xs" data-other-sources={set.set}>
           {tn("samples.others", others.length, { names: names(others) })}
           {otherSamples.length > 0 && t("samples.others.removeHint", { set: set.set })}
         </p>
@@ -112,7 +112,7 @@ function RemovePanel({ set, remove, pending, onConfirm, onCancel }: {
   const t = useT()
   return (
     <div role="alertdialog" aria-labelledby="sample-remove-title" id="sample-remove"
-         className="grid gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+         className="grid gap-2 rounded-md border border-destructive/40 bg-red-100 p-3 text-sm">
       <p id="sample-remove-title" className="font-medium">
         {t("samples.remove.title", { names: remove.map((s) => s.name).join(", ") })}
       </p>
@@ -143,7 +143,7 @@ function ConflictPanel({ set, conflicts, pending, onReplace, onCancel }: {
   const t = useT()
   return (
     <div role="alertdialog" aria-labelledby="sample-conflict-title" id="sample-conflict"
-         className="grid gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+         className="grid gap-2 rounded-md border border-destructive/40 bg-red-100 p-3 text-sm">
       <p id="sample-conflict-title" className="font-medium">{t("samples.conflict.title")}</p>
       <ul className="grid gap-0.5 text-xs">
         {conflicts.map((c) => (
@@ -247,7 +247,7 @@ export function SamplesDialog({ open, onOpenChange, onLoaded }: {
         )}
         {showError && <p role="alert" className="text-sm break-words text-destructive">{errorMessage(load.error)}</p>}
         {result && (
-          <div className="grid gap-1 rounded-md border border-success/30 bg-success/5 p-3 text-sm" id="samples-result" role="status">
+          <div className="grid gap-1 rounded-md border border-green-400 bg-green-100 p-3 text-sm" id="samples-result" role="status">
             <p className="font-medium">{t("samples.result")}</p>
             <ul className="grid gap-0.5 text-xs">
               {result.sources.map((s) => (

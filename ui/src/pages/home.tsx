@@ -59,7 +59,7 @@ function StateBadge({ state }: { state: StepState }) {
   const Icon = state === "done" ? CheckCircle2 : state === "checking" ? Loader2 : CircleDashed
   return (
     <Badge variant="outline" data-state={state}
-           className={cn("font-normal", state === "done" && "border-success/30 bg-success/10 text-success",
+           className={cn("font-normal", state === "done" && "border-green-400 bg-green-100 text-green-900",
                          state === "active" && "border-primary/40 bg-primary/10 text-foreground")}>
       <Icon className={cn(state === "checking" && "animate-spin")} aria-hidden /> {t(`home.state.${state}`)}
     </Badge>
@@ -76,7 +76,7 @@ function StepCard({ id, n, state, children }: { id: StepId; n: number; state: St
                       state === "pending" && "opacity-80")}>
       <div className="flex min-w-0 items-start gap-3">
         <span aria-hidden className={cn("flex size-7 shrink-0 items-center justify-center rounded-full border text-sm font-semibold",
-                                        state === "done" ? "border-success bg-success text-white" : "bg-muted")}>
+                                        state === "done" ? "border-success bg-success text-success-foreground" : "bg-muted")}>
           {state === "done" ? "✓" : n}
         </span>
         <div className="grid min-w-0 flex-1 gap-1">

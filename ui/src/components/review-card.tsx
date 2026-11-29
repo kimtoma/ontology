@@ -18,8 +18,8 @@ import { LogicReviewCard, ObjectReviewCard } from "@/components/review-card-logi
 
 export function DecisionBadge({ decision }: { decision: Decision }) {
   const t = useT()
-  const tone = decision.decision === "reject" ? "border-destructive/30 bg-destructive/10 text-destructive"
-    : "border-success/30 bg-success/10 text-success"
+  const tone = decision.decision === "reject" ? "border-red-400 bg-red-100 text-destructive"
+    : "border-green-400 bg-green-100 text-green-900"
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-decision={decision.decision}>
       <Badge variant="outline" className={cn("font-normal", tone)}>

@@ -118,7 +118,7 @@ export function RevisionChanges({ from, to, onOpen }: {
               ? <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => onOpen(a.subject)}>{a.subject_name || a.subject}</button>
               : <span className="font-medium">{a.subject_name || a.subject}</span>}
             <RelationChip relation={a.kind} term={a.object_name || a.object} />
-            {a.accepted && <Badge variant="outline" className="border-success/30 bg-success/10 font-normal text-success">{t("ontology.changed.accepted")}</Badge>}
+            {a.accepted && <Badge variant="outline" className="border-green-400 bg-green-100 font-normal text-green-900">{t("ontology.changed.accepted")}</Badge>}
           </li>
         ))}
       </Group>

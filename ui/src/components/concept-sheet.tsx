@@ -22,17 +22,17 @@ import { CKIND_LABEL, ORIGIN_LABEL, REL_LABEL } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 
 const REL_TONE: Record<string, string> = {
-  same: "border-success/30 bg-success/10 text-success",
-  broader: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  narrower: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  related: "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  same: "border-green-400 bg-green-100 text-green-900",
+  broader: "border-blue-400 bg-blue-100 text-blue-900",
+  narrower: "border-blue-400 bg-blue-100 text-blue-900",
+  related: "border-purple-400 bg-purple-100 text-purple-900",
 }
 
 /** Same hues as the graph's origin colours (graph-data ORIGIN_COLORS). */
 const ORIGIN_TONE: Record<string, string> = {
-  structured: "border-blue-600/30 bg-blue-600/10 text-blue-700 dark:text-blue-300",
-  document: "border-violet-600/30 bg-violet-600/10 text-violet-700 dark:text-violet-300",
-  aligned: "border-amber-500/50 bg-amber-500/15 text-amber-800 ring-1 ring-amber-500/40 dark:text-amber-300",
+  structured: "border-blue-400 bg-blue-100 text-blue-900",
+  document: "border-purple-400 bg-purple-100 text-purple-900",
+  aligned: "border-amber-400 bg-amber-200 text-amber-900 ring-1 ring-amber-500",
 }
 
 export function OriginBadge({ origin }: { origin: Origin | string }) {
@@ -131,8 +131,8 @@ export function ConceptBody({ c, omitBasics = false, onOpen, hideDecisions = fal
                   {c.attributes.map((a) => (
                     <TableRow key={a.id}>
                       <TableCell className="text-xs whitespace-normal">{a.label}</TableCell>
-                      <TableCell className="font-mono text-xs whitespace-normal break-all">{a.column || a.range}</TableCell>
-                      <TableCell className="font-mono text-xs">{a.datatype || a.range.replace(/^xsd:/, "")}</TableCell>
+                      <TableCell className="text-label-12-mono whitespace-normal break-all">{a.column || a.range}</TableCell>
+                      <TableCell className="text-label-12-mono">{a.datatype || a.range.replace(/^xsd:/, "")}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -218,7 +218,7 @@ function DecisionLine({ d }: { d: ConceptDecision }) {
     <li className="grid gap-0.5 text-sm" data-decision={d.decision}>
       <span className="flex flex-wrap items-center gap-1.5">
         <Badge variant="outline" className={cn("font-normal", d.decision === "reject"
-          ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-success/30 bg-success/10 text-success")}>
+          ? "border-red-400 bg-red-100 text-destructive" : "border-green-400 bg-green-100 text-green-900")}>
           {t(`concept.decision.${DECISION_WORD[d.decision]}`)}
         </Badge>
         {d.alias && <span>“{d.alias}”</span>}

@@ -63,14 +63,14 @@ function ProjectRow({ p, onEdit, onArchive }: {
             {projectName(p)}
           </Link>
           {p.default && <Badge variant="secondary">{t("projects.default")}</Badge>}
-          {p.active && <Badge variant="outline" className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300" data-badge="active">
+          {p.active && <Badge variant="outline" className="border-blue-400 bg-blue-100 text-blue-900" data-badge="active">
             <Loader2 className="animate-spin" aria-hidden /> {t("projects.active")}
           </Badge>}
-          {p.archived && <Badge variant="outline" className="border-warning/40 bg-warning/10 text-amber-700 dark:text-amber-300" data-badge="archived">
+          {p.archived && <Badge variant="outline" className="border-amber-400 bg-amber-100 text-amber-900" data-badge="archived">
             <Archive aria-hidden /> {t("projects.archived")}
           </Badge>}
         </div>
-        <span className="truncate font-mono text-xs text-muted-foreground">{p.slug}</span>
+        <span className="truncate text-label-12-mono text-muted-foreground">{p.slug}</span>
         {p.description && <p className="line-clamp-2 text-sm text-muted-foreground">{p.description}</p>}
       </div>
       <div className={cn("grid gap-3", accounts ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>

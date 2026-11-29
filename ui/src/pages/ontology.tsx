@@ -47,13 +47,13 @@ function Summary({ o }: { o: OntologySummary }) {
         <Badge variant="secondary" className="font-normal tabular-nums">{t("ontology.revision", { n: o.revision })}</Badge>
         <Badge variant="outline" className="font-normal">{t("ontology.workspace", { name: o.workspace })}</Badge>
         <span className="text-xs text-muted-foreground">{t("ontology.built", { date: fmtDate(o.created_at) })}</span>
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={o.base_iri}>{o.base_iri}</span>
+        <span className="min-w-0 truncate text-label-12-mono text-muted-foreground" title={o.base_iri}>{o.base_iri}</span>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(([k, v]) => (
           <div key={k} className="rounded-lg border px-3 py-2">
             <dt className="text-xs text-muted-foreground">{k}</dt>
-            <dd className="text-lg font-semibold tabular-nums">{fmtNumber(v)}</dd>
+            <dd className="text-heading-20 tabular-nums">{fmtNumber(v)}</dd>
           </div>
         ))}
       </dl>
@@ -162,7 +162,7 @@ export default function OntologyPage() {
             </div>
           </div>
           {revision && (
-            <p className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" id="old-revision">
+            <p className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-400 bg-amber-100 px-3 py-2 text-sm" id="old-revision">
               {t("ontology.oldRevision", { n: revision })}
               <Button size="sm" variant="link" className="h-auto px-0" onClick={() => update({ revision: null, concept: null })}>{t("ontology.toLatest")}</Button>
             </p>
@@ -215,7 +215,7 @@ export default function OntologyPage() {
                                 onClick={() => update({ concept: c.id })}
                                 className="w-full rounded-xl border bg-card px-4 py-3 text-left text-card-foreground
                                            shadow-xs transition-colors outline-none hover:bg-accent/50
-                                           focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                                           focus-visible:focus-ring">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium">{c.name}</span>
                             <OriginBadge origin={c.origin} />
