@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+#: The docker-compose.yml services ONTOLOGY_COMPOSE_SERVICES may name.
+COMPOSE_SERVICES = ("db", "ollama")
 VENDOR_DIR = REPO_ROOT / "vendor" / "auto-ontology"
 
 #: Chat providers. All go through the service's /v1 router (web/providers/router.py):
@@ -686,6 +688,9 @@ class Settings:
     #: The zone workflow schedules are read in (ONTOLOGY_TZ, an IANA name such as
     #: ``Asia/Seoul``; empty = the system's local time).
     tz: str = ""
+    #: Containers of docker-compose.yml that ``onto init`` started and ``onto up``
+    #: starts again (ONTOLOGY_COMPOSE_SERVICES: ``db``, ``ollama``; empty = none).
+    compose_services: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         validate_catalog_database_name(self.postgres_database)
@@ -761,6 +766,11 @@ class Settings:
             ),
             workflows=_choice_env(env, "ONTOLOGY_WORKFLOWS", WORKFLOW_MODES),
             tz=env.get("ONTOLOGY_TZ", "").strip(),
+            compose_services=tuple(
+                s
+                for s in _csv_env(env.get("ONTOLOGY_COMPOSE_SERVICES", ""))
+                if s in COMPOSE_SERVICES
+            ),
         )
 
     @property

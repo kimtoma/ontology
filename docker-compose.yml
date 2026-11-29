@@ -1,3 +1,7 @@
+# `docker compose up -d` starts only Postgres (db). `onto init` also starts Ollama in a
+# container (`--profile ollama`) when no Ollama answers on the host, and records what it
+# started in ONTOLOGY_COMPOSE_SERVICES; `onto up` starts those again.
+name: ontology
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -14,5 +18,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  ollama:
+    # `latest` on purpose: the HTTP API Ontology uses (/api/tags, /api/pull, /api/show,
+    # /api/create with structured fields, /v1/chat/completions) is stable across recent
+    # releases, and newer releases track new model templates (qwen3). Pin a tag here if
+    # you need reproducible images. CPU only on macOS (no Metal GPU in containers):
+    # native Ollama is much faster there.
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    ports:
+      - "127.0.0.1:${ONTOLOGY_OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ontology-ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 volumes:
   ontology-pgdata:
+  ontology-ollama:
