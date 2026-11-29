@@ -204,7 +204,7 @@ export default function BuildPage() {
       </section>
 
       <section aria-labelledby="h-history">
-        <h2 id="h-history" className="mb-3 text-lg font-semibold">{t("build.runs")}</h2>
+        <h2 id="h-history" className="mb-3 text-heading-20">{t("build.runs")}</h2>
         {runs.error ? <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
           : runs.isPending ? <Skeleton className="h-64" />
           : !runs.data.length ? <EmptyState icon={History} title={t("build.runs.empty")}

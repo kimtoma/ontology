@@ -9,9 +9,9 @@ export function NativeSelect({ className, ...props }: ComponentProps<"select">) 
   return (
     <select
       className={cn(
-        "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-sm shadow-xs outline-none",
-        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        "disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground",
+        "h-10 w-full min-w-0 rounded-md border border-gray-400 bg-background-100 px-2.5 py-1 text-copy-14 outline-none hover:border-gray-500",
+        "focus-visible:focus-ring",
+        "disabled:cursor-not-allowed disabled:opacity-50 [&>option]:bg-popover [&>option]:text-popover-foreground",
         className)}
       {...props}
     />

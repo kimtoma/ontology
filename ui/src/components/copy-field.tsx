@@ -36,7 +36,7 @@ export function CopyField({ label, value, note, id }: { label: string; value: st
         {label}{note && <span className="font-normal"> · {note}</span>}
       </p>
       <div className="flex min-w-0 items-start gap-2">
-        <code className="min-w-0 flex-1 rounded-md border bg-muted/40 px-2 py-1.5 font-mono text-xs break-all"
+        <code className="min-w-0 flex-1 rounded-md border bg-muted/40 px-2 py-1.5 text-label-12-mono break-all"
               id={id}>{value}</code>
         <CopyButton text={value} what={label} />
       </div>

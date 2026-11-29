@@ -36,7 +36,7 @@ function EntryRow({ e, showProject }: { e: AuditEntry; showProject: boolean }) {
       <span className="truncate text-muted-foreground" title={e.target}>
         <span className="sr-only">{t("audit.col.target")}: </span>{e.target || "—"}
       </span>
-      {showProject && <span className="truncate font-mono text-xs text-muted-foreground">{e.project ?? "—"}</span>}
+      {showProject && <span className="truncate text-label-12-mono text-muted-foreground">{e.project ?? "—"}</span>}
       <span className="min-w-0 break-words text-xs text-muted-foreground" title={detail}>{detail || "—"}</span>
     </li>
   )

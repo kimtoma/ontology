@@ -35,7 +35,7 @@ export function UsersTabs({ current }: { current: "users" | "audit" }) {
   const t = useT()
   const tab = (to: string, id: "users" | "audit", label: string) => (
     <NavLink to={to} end aria-current={current === id ? "page" : undefined} data-tab={id}
-             className={cn("rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+             className={cn("rounded-md px-3 py-1.5 text-sm font-medium outline-none focus-visible:focus-ring",
                            current === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
       {label}
     </NavLink>

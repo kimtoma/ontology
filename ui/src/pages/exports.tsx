@@ -43,7 +43,7 @@ function FileRow({ entry, path, label, bytes, onPreview, loading }: {
     <li className="flex min-w-0 items-center gap-1" data-file={path}>
       <a href={api.exportFileUrl(entry.dir, path)} download
          className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs outline-none
-                    hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    hover:bg-accent focus-visible:focus-ring"
          title={t("exports.downloadFile", { path })}>
         <Download className="size-3.5 shrink-0" aria-hidden />
         <span className="truncate font-mono">{label}</span>
@@ -100,7 +100,7 @@ function DirGroup({ entry, dir, sizes, onPreview, loading, validation }: {
   return (
     <details className="group rounded-lg border" data-dir={dir.name}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-sm
-                          outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                          outline-none focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
         <span className="font-mono font-medium">{dir.name}/</span>
         <span className="text-xs text-muted-foreground">{t("exports.filesSize", { n: dir.files.length, size: fmtBytes(dir.bytes) })}</span>
@@ -220,7 +220,7 @@ export default function ExportsPage() {
             <DialogDescription className="break-all">exports/{preview?.dir}/{preview?.file}</DialogDescription>
           </DialogHeader>
           <ScrollArea className="min-h-0 flex-1 rounded-md border bg-muted/40">
-            <pre id="file-preview" className="p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+            <pre id="file-preview" className="p-3 text-label-12-mono leading-relaxed whitespace-pre-wrap break-all">
               {preview?.text}
             </pre>
           </ScrollArea>

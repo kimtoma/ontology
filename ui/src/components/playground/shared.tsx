@@ -16,7 +16,7 @@ import { t, tn } from "@/i18n"
 import { cell, ELEMENT_LABEL, toCsv } from "@/lib/playground"
 import { cn } from "@/lib/utils"
 
-const CHIP_CLASS = "inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/60 px-1.5 py-0.5 text-xs font-medium hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none"
+const CHIP_CLASS = "inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/60 px-1.5 py-0.5 text-xs font-medium hover:bg-accent focus-visible:focus-ring outline-none"
 
 export function ChipLink({ chip, refName, className }: {
   chip: ElementChip; refName?: string; className?: string
@@ -41,7 +41,7 @@ export function ChipLink({ chip, refName, className }: {
       )}
       {chip.graph_link && (
         <Link to={chip.graph_link} aria-label={t("playground.showInGraphOf", { label: chip.label })} title={t("concept.showInGraph")}
-              className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none">
+              className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:focus-ring outline-none">
           <Network className="size-3" aria-hidden />
         </Link>
       )}

@@ -95,7 +95,7 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onClose }: {
             {neighbours.slice(0, 40).map((n) => (
               <button key={n.id} type="button" onClick={() => onSelect(n.id)}
                       className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5
-                                 text-xs hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none">
+                                 text-xs hover:bg-accent focus-visible:focus-ring outline-none">
                 <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} aria-hidden />
                 <span className="truncate">{n.label}</span>
               </button>

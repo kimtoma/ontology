@@ -39,8 +39,8 @@ function StatusBadge() {
     <Link to="/status" id="status-badge" data-status={tone}
           title={t("shell.status.title")}
           aria-label={t("shell.status.aria", { label })}
-          className="inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium
-                     outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          className="inline-flex h-8 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
+                     outline-none hover:bg-gray-100 focus-visible:focus-ring">
       <span className={cn("size-2 rounded-full", dot[tone])} aria-hidden />
       <span>{label}</span>
       {data?.providers && <span className="hidden text-muted-foreground sm:inline">· {data.providers.chat_provider}</span>}
@@ -79,7 +79,7 @@ function ReviewBadge({ sr = false }: { sr?: boolean }) {
   }
   return (
     <SidebarMenuBadge id="review-badge" data-count={n} aria-hidden
-                      className="rounded-full bg-primary/10 text-primary">
+                      className="rounded-full bg-blue-200 text-blue-900">
       {n > 99 ? "99+" : n}
     </SidebarMenuBadge>
   )
@@ -105,7 +105,7 @@ function AppSidebar() {
                   <BrandMark size={28} />
                 </span>
                 <span className="grid flex-1 text-left leading-tight">
-                  <span className="font-semibold">Ontology</span>
+                  <span className="text-heading-14">Ontology</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {t("shell.tagline")}
                   </span>
@@ -189,8 +189,8 @@ export function AppShell() {
     <SidebarProvider defaultOpen={wide}>
       <AppSidebar />
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b
-                           bg-background/95 px-4 backdrop-blur">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-gray-400
+                           bg-background-100/95 px-4 backdrop-blur">
           <SidebarTrigger className="-ml-1" aria-label={t("shell.toggleMenu")} />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           <Crumbs />
