@@ -173,6 +173,7 @@ def setup(
             setup_ollama,
         )
 
+        ollama_http = _ollama_http(settings)
         if (
             settings.chat_provider != "ollama"
             or settings.ollama_chat_model != OLLAMA_DEFAULT_CHAT_MODEL
@@ -183,7 +184,9 @@ def setup(
                 *([settings.ollama_chat_model] if settings.chat_provider == "ollama" else []),
             ]
             try:
-                pulled = pull_models(settings.ollama_endpoint, wanted, echo=typer.echo)
+                pulled = pull_models(
+                    settings.ollama_endpoint, wanted, echo=typer.echo, http=ollama_http
+                )
             except OllamaSetupError as exc:
                 _fail(f"models: {exc}")
             typer.echo(
@@ -198,6 +201,7 @@ def setup(
                     embed=settings.ollama_embed_model,
                     force=force_alias,
                     echo=typer.echo,
+                    http=ollama_http,
                 )
             except (OllamaSetupError, TemplatePatchError) as exc:
                 _fail(f"models: {exc}")
@@ -214,7 +218,12 @@ def setup(
         from ontology.engine.ollama import OllamaSetupError, pull_models
 
         try:
-            pulled = pull_models(settings.ollama_endpoint, [settings.vision_model], echo=typer.echo)
+            pulled = pull_models(
+                settings.ollama_endpoint,
+                [settings.vision_model],
+                echo=typer.echo,
+                http=_ollama_http(settings),
+            )
         except OllamaSetupError as exc:
             _fail(f"vision model: {exc}")
         typer.echo(
@@ -237,6 +246,12 @@ def setup(
         typer.echo(msg("setup.kordoc_skipped"))
     if not in_init:
         typer.echo(msg("setup.next"))
+
+
+def _ollama_http(settings) -> bool | None:
+    """True when Ollama runs in the bundled container (manage its models over HTTP; a
+    host ``ollama`` CLI would talk to another server); None = decide by the PATH."""
+    return True if "ollama" in settings.compose_services else None
 
 
 def _install_kordoc(
@@ -367,24 +382,81 @@ def ui(
         webbrowser.open(url)
 
 
+def _docker_hint(status: str) -> str:
+    from ontology import containers
+
+    return msg(containers.docker_hint(status))
+
+
+def _up_containers(settings) -> None:
+    """Start the docker-compose.yml services ``onto init`` recorded (no-op when they
+    already run: ``up -d --wait`` returns at once)."""
+    from ontology import containers
+
+    services = list(settings.compose_services)
+    status = containers.docker_status()
+    if status != "ready":
+        _fail(
+            msg("up.docker_needed", services=", ".join(services))
+            + "\n"
+            + msg("init.fix", remedy=_docker_hint(status))
+        )
+    try:
+        containers.compose_up(services, env=containers.compose_env(settings))
+    except containers.ContainerError as exc:
+        _fail(msg("up.containers_failed", error=exc))
+    typer.echo(msg("up.containers_ok", services=", ".join(services)))
+
+
 @app.command()
 def up() -> None:
-    """Start the upstream backend and the Ontology service in the background."""
+    """Start the upstream backend and the Ontology service in the background (and first
+    the containers `onto init` started, from ONTOLOGY_COMPOSE_SERVICES)."""
     from ontology.engine.supervisor import Supervisor, SupervisorError
 
     settings = _settings()
+    if settings.compose_services:
+        _up_containers(settings)
     try:
         Supervisor.from_settings(settings, echo=typer.echo).up()
     except SupervisorError as exc:
         _fail(str(exc))
 
 
-@app.command()
-def down() -> None:
-    """Stop the upstream backend and the Ontology service."""
+@app.command(help=msg("help.down"))
+def down(
+    containers: bool = typer.Option(False, "--containers", help=msg("help.down.containers")),
+) -> None:
+    """Stop the upstream backend and the Ontology service (with --containers also the
+    containers `onto init` started; their volumes are kept)."""
     from ontology.engine.supervisor import Supervisor
 
-    Supervisor.from_settings(_settings(), echo=typer.echo).down()
+    settings = _settings()
+    Supervisor.from_settings(settings, echo=typer.echo).down()
+    if not containers:
+        return
+    from ontology import containers as compose
+
+    services = list(settings.compose_services)
+    if not services:
+        typer.echo(msg("down.no_containers"))
+        return
+    if compose.docker_status() != "ready":
+        typer.echo(msg("down.docker_down", services=", ".join(services)))
+        return
+    try:
+        compose.compose_down(services, env=compose.compose_env(settings))
+    except compose.ContainerError as exc:
+        _fail(msg("down.containers_failed", error=exc))
+    typer.echo(msg("down.containers_ok", services=", ".join(services)))
+
+
+@app.command("stop", help=msg("help.stop"))
+def stop(
+    containers: bool = typer.Option(False, "--containers", help=msg("help.down.containers")),
+) -> None:
+    """Same as `down`."""
+    down(containers=containers)
 
 
 @app.command()
@@ -1067,8 +1139,10 @@ def export(
 provider_app = typer.Typer(help=msg("help.provider_app"), no_args_is_help=True)
 app.add_typer(provider_app, name="provider")
 
-INIT_STEPS = 7
+INIT_STEPS = 9
 POSTGRES_RETRIES = 3
+#: Tries (one per second) until a freshly started bundled Postgres accepts TCP logins.
+PG_START_ATTEMPTS = 30
 LOGIN_RETRIES = 3
 
 
@@ -1097,17 +1171,112 @@ def _shell_override_warnings(keys) -> list[str]:
     return out
 
 
-def _init_postgres(yes: bool, docker: bool, env_path) -> str:
+def _sleep(seconds: float) -> None:
+    import time
+
+    time.sleep(seconds)
+
+
+def _init_record(env_path, updates: dict[str, str]) -> None:
+    """Write *updates* into the .env right away (a container started by init must be
+    remembered even when a later step stops)."""
+    from ontology import onboarding
+    from ontology.config import REPO_ROOT, unload_env
+
+    env_file = onboarding.EnvFile.load(env_path, template=REPO_ROOT / ".env.example")
+    created = not env_file.existed
+    for key, value in updates.items():
+        env_file.set(key, value)
+    changed = [c for c in env_file.changes() if c[0] in updates]
+    if not changed and not created:
+        return
+    overrides = _shell_override_warnings(updates.items())
+    backup = env_file.write(env_path)
+    if created:
+        typer.echo(msg("init.env_created", path=env_path))
+    for key, old, new in changed:
+        typer.echo(msg("init.env_set", change=onboarding.describe_change(key, old, new)))
+    if backup:
+        typer.echo(msg("init.env_backup", path=backup))
+    for warning in overrides:
+        typer.echo(msg("init.warn", warning=warning))
+    unload_env()
+
+
+def _init_bundled_db(settings, yes: bool, env_path) -> str | None:
+    """Postgres setup failed: start the bundled one (docker compose ``db``) when that can
+    help, then retry. Returns the setup detail, or None (the caller prints the fixes)."""
+    from ontology import containers
+    from ontology.engine import pg
+
+    if not containers.is_local_host(settings.postgres_host):
+        return None  # the user's own server elsewhere: nothing to start here
+    status = containers.docker_status()
+    if status != "ready":
+        typer.echo(msg("init.pg_no_docker_" + status))
+        typer.echo(msg("init.fix", remedy=_docker_hint(status)))
+        return None
+    if not containers.compose_available():
+        typer.echo(msg("init.fix", remedy=msg("containers.compose_missing")))
+        return None
+    port = settings.postgres_port
+    updates: dict[str, str] = {}
+    if containers.port_listening(port):
+        if "db" in settings.compose_services:
+            return None  # our own container answers; starting it again does not help
+        # another Postgres (another user's, another app's) owns the port: leave it alone
+        port = containers.free_port(containers.PG_FALLBACK_PORT)
+        updates = {
+            "POSTGRES_PORT": str(port),
+            "POSTGRES_USER": "ontology",
+            "POSTGRES_PASSWORD": "ontology",
+            "POSTGRES_DATABASE": "ontology",
+        }
+        typer.echo(msg("init.pg_port_taken", port=settings.postgres_port, new=port))
+    question = msg("init.pg_start_bundled", port=port)
+    if not yes and not _confirm_or_no(question):
+        typer.echo(msg("init.pg_fix_docker"))
+        return None
+    typer.echo(msg("init.pg_starting", port=port))
+    try:
+        containers.compose_up(["db"], env=containers.compose_env(settings, **updates))
+    except containers.ContainerError as exc:
+        typer.echo(f"  FAIL  {exc}")
+        return None
+    updates["ONTOLOGY_COMPOSE_SERVICES"] = containers.merge_services(
+        settings.compose_services, "db"
+    )
+    _init_record(env_path, updates)
+    settings = _settings()
+    error = None
+    for attempt in range(PG_START_ATTEMPTS):
+        try:
+            return pg.setup_database(settings)
+        except pg.SetupError as exc:  # healthy on the socket, not yet on TCP
+            error = exc
+            if attempt + 1 < PG_START_ATTEMPTS:
+                _sleep(1.0)
+    typer.echo(f"  FAIL  {error}")
+    return None
+
+
+def _init_postgres(yes: bool, env_path) -> str:
     from ontology.engine import pg
 
     tries = 0
+    bundled_tried = False
     while True:
         settings = _settings()
         try:
             return pg.setup_database(settings)
         except pg.SetupError as exc:
             typer.echo(f"  FAIL  {exc}")
-        typer.echo(msg("init.pg_fix_docker" if docker else "init.pg_fix_install"))
+        if not bundled_tried:
+            bundled_tried = True
+            detail = _init_bundled_db(settings, yes, env_path)
+            if detail is not None:
+                return detail
+            settings = _settings()
         typer.echo(msg("init.pg_fix_own", env_path=env_path))
         tries += 1
         where = f"{settings.postgres_host}:{settings.postgres_port}"
@@ -1121,6 +1290,108 @@ def _init_postgres(yes: bool, docker: bool, env_path) -> str:
             from ontology.config import unload_env
 
             unload_env()  # the user may have edited POSTGRES_* in .env meanwhile
+
+
+def _init_ollama(settings, det, yes: bool, env_path, *, chat_ollama: bool) -> bool:
+    """Embeddings (and an ollama chat) need an Ollama server: the one at the configured
+    endpoint (native Ollama, or the bundled container already running), else the
+    bundled container started now. Returns True when the container is used."""
+    from urllib.parse import urlsplit
+
+    from ontology import containers
+
+    if det.ollama_reachable:
+        return "ollama" in settings.compose_services
+    root = settings.ollama_root_url
+    if not containers.is_local_host(urlsplit(root).hostname):
+        typer.echo(msg("init.ollama_remote_down", url=root))
+        _fail(msg("init.ollama_stopped"), code=2)
+    status = containers.docker_status()
+    if status != "ready":
+        typer.echo(msg("init.ollama_none", url=root))
+        typer.echo(msg("init.fix", remedy=msg("init.ollama_install")))
+        typer.echo(msg("init.fix_or", remedy=_docker_hint(status)))
+        _fail(msg("init.ollama_stopped"), code=2)
+    port = containers.ollama_port(settings.ollama_endpoint)
+    updates: dict[str, str] = {}
+    if containers.port_listening(port):
+        # something that is not Ollama (it did not answer /api/tags) owns the port
+        port = containers.free_port(containers.OLLAMA_FALLBACK_PORT)
+        updates["ONTOLOGY_OLLAMA_ENDPOINT"] = containers.ollama_endpoint_for(port)
+        typer.echo(msg("init.ollama_port_taken", url=root, port=port))
+    if not yes and not _confirm_or_no(msg("init.ollama_start", port=port)):
+        typer.echo(msg("init.fix", remedy=msg("init.ollama_install")))
+        _fail(msg("init.ollama_stopped"), code=2)
+    typer.echo(msg("init.ollama_starting", port=port))
+    try:
+        containers.compose_up(
+            ["ollama"],
+            profiles=["ollama"],
+            env=containers.compose_env(settings, ONTOLOGY_OLLAMA_PORT=str(port)),
+        )
+    except containers.ContainerError as exc:
+        typer.echo(f"  FAIL  {exc}")
+        _fail(msg("init.ollama_stopped"), code=2)
+    updates["ONTOLOGY_COMPOSE_SERVICES"] = containers.merge_services(
+        _settings().compose_services, "ollama"
+    )
+    _init_record(env_path, updates)
+    if containers.system() == "Darwin":
+        typer.echo(msg("init.ollama_cpu_chat" if chat_ollama else "init.ollama_cpu"))
+    return True
+
+
+def _confirm_or_no(question: str) -> bool:
+    """A yes/no question, default yes; no stdin (a script) counts as no."""
+    import click
+
+    try:
+        return typer.confirm(question, default=True)
+    except (typer.Abort, click.exceptions.Abort):
+        return False
+
+
+def _init_services():
+    """Step 7: ``up`` (containers, backend, service), then the doctor checks that matter
+    for a first build."""
+    from ontology import doctor
+
+    up()
+    settings = _settings()
+    checks = [doctor._guard("postgres", lambda: doctor.check_postgres(settings)[0])]
+    if "ollama" in (settings.chat_provider, settings.embed_provider):
+        checks.append(doctor._guard("ollama", lambda: doctor.check_ollama(settings)))
+    else:
+        checks.append(
+            doctor._guard("embed provider", lambda: doctor.check_embed_provider(settings))
+        )
+    if settings.chat_provider == "ollama":
+        checks.append(doctor._guard("chat route", lambda: doctor.check_chat_route(settings)))
+    else:
+        checks.append(doctor._guard("chat provider", lambda: doctor.check_chat_provider(settings)))
+    return checks
+
+
+def _init_sample_built() -> bool:
+    """The quickstart sources exist and the latest build succeeded (re-running init does
+    not rebuild them)."""
+    from ontology import onboarding
+
+    try:
+        settings = _settings()
+        samples = onboarding.sample_sources(settings, "quickstart")
+        store = _store(settings)
+        if not samples or any(store.get_source(s.name) is None for s in samples):
+            return False
+        run = store.latest_project_run("build")
+        return run is not None and run.status == "succeeded"
+    except Exception:  # noqa: BLE001 - only a shortcut; when unsure, offer the demo
+        return False
+
+
+def _init_demo(replace: bool) -> None:
+    """Step 8: the quickstart sample set through the demo code (no browser)."""
+    demo(set_name="quickstart", no_open=True, resume=False, replace=replace)
 
 
 def _init_login(settings, name: str, info, yes: bool):
@@ -1155,9 +1426,10 @@ def init(
     vision_model: str = typer.Option(None, "--vision-model", help=msg("help.init.vision_model")),
     yes: bool = typer.Option(False, "--yes", "-y", help=msg("help.init.yes")),
     env: str = typer.Option(None, "--env", help=msg("help.init.env")),
+    run_demo: bool = typer.Option(None, "--demo/--no-demo", help=msg("help.init.demo")),
 ) -> None:
     """Set everything up step by step: Postgres, chat provider, embeddings, documents,
-    .env, then `setup`. Safe to run again."""
+    .env, `setup`, the services and the quickstart sample. Safe to run again."""
     import os
     from pathlib import Path
 
@@ -1185,10 +1457,9 @@ def init(
         os.environ["ONTOLOGY_ENV_FILE"] = str(Path(env).expanduser().resolve())
         unload_env()
     env_path = env_file_path()
-    import shutil
 
     _step(1, INIT_STEPS, msg("init.step.postgres"))
-    typer.echo(f"  ok    {_init_postgres(yes, shutil.which('docker') is not None, env_path)}")
+    typer.echo(f"  ok    {_init_postgres(yes, env_path)}")
     settings = _settings()
     det = onboarding.detect_environment(settings, env_path)
 
@@ -1321,14 +1592,13 @@ def init(
             )
         )
     else:
-        state = msg(
-            "init.embed_present"
-            if det.ollama_models
-            else "init.embed_pulled_by_setup"
-            if det.ollama_reachable
-            else "init.embed_needs_ollama"
+        container = _init_ollama(settings, det, yes, env_path, chat_ollama=choice == "ollama")
+        state = msg("init.embed_present" if det.ollama_models else "init.embed_pulled_by_setup") + (
+            msg("init.embed_container") if container else ""
         )
         typer.echo(msg("init.embed_ollama", model=settings.ollama_embed_model, state=state))
+    if embed != "ollama" and choice == "ollama":
+        _init_ollama(settings, det, yes, env_path, chat_ollama=True)
 
     # 4. documents
     _step(4, INIT_STEPS, msg("init.step.documents"))
@@ -1379,8 +1649,35 @@ def init(
             typer.echo(msg("init.setup_stopped"), err=True)
         raise
 
-    # 7. summary
-    _step(7, INIT_STEPS, msg("init.step.summary"))
+    # 7. services
+    from ontology.doctor import format_checks
+
+    _step(7, INIT_STEPS, msg("init.step.services"))
+    checks = _init_services()
+    typer.echo("\n".join("  " + line for line in format_checks(checks).splitlines()))
+    if any(c.status == "FAIL" for c in checks):
+        _fail(msg("init.services_failed"), code=1)
+
+    # 8. the quickstart sample
+    _step(8, INIT_STEPS, msg("init.step.sample"))
+    built = _init_sample_built()
+    if run_demo is False:
+        typer.echo(msg("init.demo_skipped"))
+    elif built and run_demo is None:
+        typer.echo(msg("init.demo_already"))
+    elif run_demo or yes or _confirm_or_no(msg("init.prompt_demo")):
+        try:
+            _init_demo(replace=yes)
+        except typer.Exit as exc:
+            if exc.exit_code:
+                typer.echo(msg("init.demo_stopped"), err=True)
+            raise
+        built = True
+    else:
+        typer.echo(msg("init.demo_skipped"))
+
+    # 9. summary
+    _step(9, INIT_STEPS, msg("init.step.summary"))
     settings = _settings()
     summary = [
         (
@@ -1394,12 +1691,14 @@ def init(
             msg("init.sum.documents_kordoc" if want_docs else "init.sum.documents_native"),
         ),
         ("vision", settings.vision_model or msg("init.sum.vision_off")),
+        ("containers", ", ".join(settings.compose_services) or msg("init.sum.containers_none")),
+        ("ui", f"{settings.service_url}/ui/"),
         (".env", str(env_path)),
     ]
     header = (msg("init.col.item"), msg("init.col.value"))
     typer.echo("\n".join("  " + line for line in _table(header, summary).splitlines()))
-    nxt = "uv run onto demo" + (" --set hanbit" if choice != "ollama" else "")
-    typer.echo(msg("init.next", command=nxt))
+    typer.echo(msg("init.byod", sources_url=f"{settings.service_url}/ui/sources"))
+    typer.echo(msg("init.next", command="uv run onto ui" if built else "uv run onto demo"))
 
 
 def _demo_prune_orphans(settings, store) -> None:

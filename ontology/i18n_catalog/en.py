@@ -23,6 +23,10 @@ MESSAGES: dict[str, str] = {
     "help.init.vision_model": "Optional Ollama vision model that describes images.",
     "help.init.yes": "Ask nothing: take the detected defaults (scripts, CI).",
     "help.init.env": "The .env file to write (default: <repo>/.env).",
+    "help.init.demo": "Build the quickstart sample at the end (default: ask; yes with --yes).",
+    "help.down": "Stop the upstream backend and the Ontology service.",
+    "help.down.containers": "Also stop the containers `onto init` started (volumes are kept).",
+    "help.stop": "Same as `down`: stop the services (--containers: the containers too).",
     "help.demo": (
         "Run the whole pipeline on a sample set: start the services, register the sample "
         "sources, build, export and open the web UI."
@@ -151,17 +155,12 @@ MESSAGES: dict[str, str] = {
     "init.bad_provider": "--provider must be one of {choices}, got {value!r}",
     "init.bad_model": "{flag} {value!r} is not a valid model name",
     "init.pg_fix_docker": "  fix:  start the bundled Postgres in this folder: `docker compose up -d`",
-    "init.pg_fix_install": (
-        "  fix:  install Docker (https://docs.docker.com/get-docker/) and run "
-        "`docker compose up -d` in this folder"
-    ),
     "init.pg_fix_own": (
         "        or set POSTGRES_HOST / POSTGRES_PORT / POSTGRES_USER / POSTGRES_PASSWORD in "
         "{env_path} to your own Postgres 17 with pgvector"
     ),
     "init.pg_retry": (
-        "  Postgres is not reachable at {where}. Start it (docker compose up -d) and "
-        "press Enter to retry, or n to stop"
+        "  Postgres is not reachable at {where}. Start it and press Enter to retry, or n to stop"
     ),
     "init.pg_stopped": (
         "init stopped: Postgres is not reachable. Apply the fix above, then run "
@@ -191,8 +190,8 @@ MESSAGES: dict[str, str] = {
         "  Chat provider (current: {current}; recommended: {recommended})"
     ),
     "init.ollama_missing": (
-        "  warn  Ollama is not answering ({note}): install it from https://ollama.com "
-        "and start it (`ollama serve`); setup pulls the models"
+        "  note  Ollama is not answering ({note}): the next step starts it in Docker or "
+        "tells you how to install it"
     ),
     "init.prompt_base_url": "  Base URL (including /v1)",
     "init.openai_base_needed": (
@@ -221,7 +220,6 @@ MESSAGES: dict[str, str] = {
     "init.embed_openai": "  ok    embeddings: openai {model} at {base}",
     "init.embed_present": "present",
     "init.embed_pulled_by_setup": "pulled by setup",
-    "init.embed_needs_ollama": "needs Ollama running (https://ollama.com, `ollama serve`)",
     "init.embed_ollama": "  ok    embeddings: ollama {model} ({state})",
     "init.docs_need_node": "  warn  --docs needs Node.js 20 or newer",
     "init.node_not_found": "Node.js 20+ not found",
@@ -252,6 +250,45 @@ MESSAGES: dict[str, str] = {
     "init.sum.documents_native": "native formats only",
     "init.sum.vision_off": "off (images: OCR text only)",
     "init.next": "\nnext: {command}",
+    "containers.install_mac": "install Docker: Docker Desktop (https://docs.docker.com/desktop/setup/install/mac-install/), OrbStack (https://orbstack.dev), or `brew install colima docker docker-compose && colima start`",
+    "containers.install_linux": "install Docker Engine and the compose plugin (https://docs.docker.com/engine/install/), then `sudo systemctl start docker`",
+    "containers.install_other": "install Docker (https://docs.docker.com/get-docker/)",
+    "containers.start_mac": "start Docker: open Docker Desktop or OrbStack, or run `colima start`",
+    "containers.start_linux": "start Docker: `sudo systemctl start docker` (and add yourself to the docker group)",
+    "containers.start_other": "start the Docker daemon",
+    "containers.compose_missing": "install the Docker Compose plugin (https://docs.docker.com/compose/install/; colima: `brew install docker-compose`)",
+    "up.docker_needed": "containers {services} (ONTOLOGY_COMPOSE_SERVICES) need Docker, which is not running",
+    "up.containers_failed": "containers: {error}",
+    "up.containers_ok": "containers: {services} running",
+    "down.no_containers": "containers: none recorded (ONTOLOGY_COMPOSE_SERVICES is empty)",
+    "down.docker_down": "containers: Docker is not running, so {services} are already stopped",
+    "down.containers_failed": "containers: {error}",
+    "down.containers_ok": "containers: {services} stopped (volumes kept; `uv run onto up` starts them)",
+    "init.pg_no_docker_missing": "  note  Docker is not installed, so init cannot start the bundled Postgres",
+    "init.pg_no_docker_daemon_down": "  note  Docker is installed but not running, so init cannot start the bundled Postgres",
+    "init.pg_port_taken": "  note  another Postgres answers on port {port} and refuses this login: it is left alone; the bundled one goes on port {new}",
+    "init.pg_start_bundled": "  Start the bundled Postgres 17 + pgvector in Docker on port {port}?",
+    "init.pg_starting": "  ...   starting the bundled Postgres (docker compose, port {port}; the first run downloads the image)",
+    "init.ollama_remote_down": "  FAIL  Ollama is not answering at {url} (ONTOLOGY_OLLAMA_ENDPOINT): start it there, or remove ONTOLOGY_OLLAMA_ENDPOINT from .env to use a local one",
+    "init.ollama_stopped": "init stopped: embeddings need Ollama. Apply the fix above, then run `uv run onto init` again.",
+    "init.ollama_none": "  FAIL  no Ollama answers at {url}, and Docker is not available to start one",
+    "init.ollama_install": "install Ollama (https://ollama.com/download; macOS: `brew install ollama`) and start it",
+    "init.fix_or": "  or:   {remedy}",
+    "init.ollama_port_taken": "  note  {url} is taken by something that is not Ollama: the bundled Ollama goes on port {port}",
+    "init.ollama_start": "  No Ollama is running. Start the bundled Ollama in Docker on port {port}?",
+    "init.ollama_starting": "  ...   starting the bundled Ollama (docker compose, port {port}; the first run downloads the image)",
+    "init.ollama_cpu": "  warn  Ollama in Docker runs on the CPU on macOS (no Metal GPU): fine for embeddings; native Ollama (https://ollama.com/download) is faster",
+    "init.ollama_cpu_chat": "  warn  Ollama in Docker runs on the CPU on macOS (no Metal GPU): an ollama chat model is very slow there (builds take many times longer). Install native Ollama (https://ollama.com/download) or choose the claude/codex provider",
+    "init.embed_container": ", bundled Ollama in Docker",
+    "init.step.services": "Services (containers, backend, web service)",
+    "init.services_failed": "init stopped: a service check failed (see the table above). Apply its remedy, then run `uv run onto init` again (it is safe to repeat)",
+    "init.step.sample": "Quickstart sample",
+    "init.prompt_demo": "  Build the quickstart sample now (a few minutes) to try the UI?",
+    "init.demo_skipped": "  skip  quickstart sample (later: `uv run onto demo`)",
+    "init.demo_already": "  ok    quickstart sample already built (rebuild: `uv run onto demo`)",
+    "init.demo_stopped": "init stopped while building the quickstart sample (see above): fix it, then run `uv run onto demo --resume` or `uv run onto init` again",
+    "init.sum.containers_none": "none (your own Postgres/Ollama)",
+    "init.byod": "\nBring your own data (then build):\n  uv run onto source add ~/company/docs --name docs --kind documents   # a folder of documents\n  uv run onto source add sales.xlsx --name sales                       # CSV/Excel/Parquet\n  uv run onto source add postgresql://user@host:5432/erp --name erp    # a Postgres database\n  uv run onto build\n  or in the web UI: {sources_url}",
     # --- demo ---------------------------------------------------------------------------
     "demo.bad_set": "demo: {error}",
     "demo.step.services": "Services",

@@ -199,8 +199,9 @@ def test_doctor_stays_english_by_default(isolated_env, monkeypatch):
 def test_init_yes_prints_korean(isolated_env, monkeypatch):
     from ontology import cli
     from ontology.engine import pg
-    from tests.test_cli_onboarding import _det
+    from tests.test_cli_onboarding import _det, fake_init_tail
 
+    fake_init_tail(monkeypatch, {})
     monkeypatch.setenv("ONTOLOGY_LANG", "ko")
     monkeypatch.setattr(pg, "setup_database", lambda s: "database ontology exists")
     monkeypatch.setattr(
@@ -211,24 +212,25 @@ def test_init_yes_prints_korean(isolated_env, monkeypatch):
     res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
     assert res.exit_code == 0, res.output
     assert res.output.splitlines()[0] == "English: ONTOLOGY_LANG=en"
-    for text in ("[2/7] 채팅 제공자", "제공자", "로그인", "[7/7] 요약", "항목", "값"):
+    for text in ("[2/9] 채팅 제공자", "제공자", "로그인", "[9/9] 요약", "항목", "값"):
         assert text in res.output, text
-    assert "다음: uv run onto demo --set hanbit" in res.output
+    assert "내 데이터 가져오기" in res.output and "다음: uv run onto ui" in res.output
     assert "ONTOLOGY_CHAT_PROVIDER=claude" in env.read_text(encoding="utf-8")
 
 
 def test_init_english_hint_points_to_korean(isolated_env, monkeypatch):
     from ontology import cli
     from ontology.engine import pg
-    from tests.test_cli_onboarding import _det
+    from tests.test_cli_onboarding import _det, fake_init_tail
 
+    fake_init_tail(monkeypatch, {})
     monkeypatch.setattr(pg, "setup_database", lambda s: "ok")
     monkeypatch.setattr(onboarding, "detect_environment", lambda s, env_path=None: _det(env_path))
     monkeypatch.setattr(cli, "_init_setup", lambda docs: None)
     res = runner.invoke(app, ["init", "--yes", "--env", str(Path(isolated_env) / ".env")])
     assert res.exit_code == 0, res.output
     assert res.output.splitlines()[0] == "한국어: ONTOLOGY_LANG=ko"
-    assert "[2/7] Chat provider" in res.output
+    assert "[2/9] Chat provider" in res.output
 
 
 def test_provider_status_in_korean(isolated_env, monkeypatch):

@@ -42,6 +42,48 @@ def _det(env_path, *, claude=False, codex=False, ollama=True, node=True) -> Dete
     )
 
 
+def fake_init_tail(monkeypatch, calls: dict, state: dict | None = None) -> None:
+    """Steps 7-8 of init and every docker call, faked (never starts services, containers
+    or a build). *state*: ``docker`` status, ``listening`` ports, ``built``, ``checks``."""
+    from ontology import containers
+    from ontology.doctor import Check
+
+    state = state if state is not None else {}
+    state.setdefault("docker", "missing")
+    state.setdefault("listening", set())
+    state.setdefault("built", False)
+    calls.setdefault("compose", [])
+    calls.setdefault("services", 0)
+    calls.setdefault("demo", [])
+
+    def services():
+        calls["services"] += 1
+        return state.get("checks") or [
+            Check("postgres", "OK", "ontology@localhost:5432"),
+            Check("ollama", "OK", "has bge-m3"),
+            Check("chat route", "OK", "service up"),
+        ]
+
+    def compose_up(services, *, profiles=(), env=None, **kw):
+        calls["compose"].append((list(services), list(profiles), dict(env or {})))
+        if state.get("compose_fails"):
+            raise containers.ContainerError("`docker compose up db` failed: boom")
+        for hook in state.get("on_compose", []):
+            hook(list(services), dict(env or {}))
+
+    monkeypatch.setattr(cli, "_init_services", services)
+    monkeypatch.setattr(cli, "_init_demo", lambda replace: calls["demo"].append(replace))
+    monkeypatch.setattr(cli, "_init_sample_built", lambda: state["built"])
+    monkeypatch.setattr(cli, "_sleep", lambda s: None)
+    monkeypatch.setattr(containers, "docker_status", lambda **kw: state["docker"])
+    monkeypatch.setattr(containers, "compose_available", lambda **kw: True)
+    monkeypatch.setattr(
+        containers, "port_listening", lambda port, *a, **k: port in state["listening"]
+    )
+    monkeypatch.setattr(containers, "compose_up", compose_up)
+    monkeypatch.setattr(containers, "system", lambda: state.get("os", "Linux"))
+
+
 @pytest.fixture
 def fakes(isolated_env, monkeypatch):
     calls: dict = {"setup": [], "pg": 0}
@@ -49,8 +91,14 @@ def fakes(isolated_env, monkeypatch):
 
     def setup_database(settings):
         calls["pg"] += 1
-        if not state["pg_ok"]:
-            raise pg.SetupError("cannot prepare database ontology on localhost:5432")
+        calls.setdefault("pg_ports", []).append(settings.postgres_port)
+        ok = state["pg_ok"]
+        if callable(ok):
+            ok = ok(settings)
+        if not ok:
+            raise pg.SetupError(
+                f"cannot prepare database ontology on localhost:{settings.postgres_port}"
+            )
         return "database ontology exists; extensions vector, pg_trgm"
 
     monkeypatch.setattr(pg, "setup_database", setup_database)
@@ -60,6 +108,7 @@ def fakes(isolated_env, monkeypatch):
         lambda settings, env_path=None: _det(env_path, **state["det"]),
     )
     monkeypatch.setattr(cli, "_init_setup", lambda docs: calls["setup"].append(docs))
+    fake_init_tail(monkeypatch, calls, state)
     env = Path(isolated_env) / "conf" / ".env"
     return calls, state, env
 
@@ -74,10 +123,12 @@ def test_init_yes_happy_path_writes_env_from_the_template(fakes):
     assert "ONTOLOGY_CLAUDE_MODEL=claude-sonnet-5-5\n" in text
     assert "ONTOLOGY_EMBED_PROVIDER=ollama\n" in text
     assert "# --- Postgres 17 + pgvector" in text  # the template's comments are kept
-    for n in range(1, 8):
-        assert f"[{n}/7]" in res.output
+    for n in range(1, 10):
+        assert f"[{n}/9]" in res.output
     assert calls["setup"] == [True]  # node >= 20 -> documents by default
-    assert "created" in res.output and "next: uv run onto demo --set hanbit" in res.output
+    assert calls["services"] == 1 and calls["demo"] == [True]  # --yes builds the sample
+    assert calls["compose"] == []  # Postgres and Ollama answered: nothing started
+    assert "created" in res.output and "next: uv run onto ui" in res.output
     assert "LOGGED IN" in res.output
 
 
@@ -88,16 +139,18 @@ def test_init_yes_defaults_to_ollama_and_no_docs_without_node(fakes):
     assert res.exit_code == 0, res.output
     assert "ONTOLOGY_CHAT_PROVIDER=ollama" in env.read_text(encoding="utf-8")
     assert calls["setup"] == [False] and "install Node.js 20+" in res.output
-    assert res.output.rstrip().endswith("next: uv run onto demo")
+    assert res.output.rstrip().endswith("next: uv run onto ui")
 
 
 def test_init_postgres_down_with_yes_exits_2_with_the_remedy(fakes):
     calls, state, env = fakes
-    state["pg_ok"] = False
+    state["pg_ok"] = False  # and no docker (the fixture's default)
     res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
     assert res.exit_code == 2
-    assert "docker compose up -d" in res.output and "POSTGRES_HOST" in res.output
+    assert "Docker is not installed" in res.output and "install Docker" in res.output
+    assert "POSTGRES_HOST" in res.output
     assert calls["setup"] == [] and calls["pg"] == 1 and not env.exists()
+    assert calls["compose"] == []
 
 
 def test_init_postgres_retry_interactively(fakes):
@@ -760,3 +813,319 @@ def test_provider_use_leaves_a_private_env(isolated_env, monkeypatch):
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     (backup,) = Path(isolated_env).glob(".env.bak-*")
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600 and "sk-x1234567" not in backup.read_text()
+
+
+# --- init starts what is missing: bundled Postgres / Ollama, services, the sample -------
+
+
+def _start_on_compose(state):
+    started: dict = {}
+
+    def hook(services, env):
+        for s in services:
+            started[s] = env
+
+    state["on_compose"] = [hook]
+    return started
+
+
+def test_init_starts_the_bundled_postgres_when_nothing_listens(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    started = _start_on_compose(state)
+    state["pg_ok"] = lambda settings: "db" in started
+    state["det"] = {"claude": True}
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert [c[0] for c in calls["compose"]] == [["db"]]
+    assert started["db"]["POSTGRES_PORT"] == "5432"
+    assert "starting the bundled Postgres" in res.output
+    text = env.read_text(encoding="utf-8")
+    assert "ONTOLOGY_COMPOSE_SERVICES=db\n" in text
+    assert "\nPOSTGRES_PORT=5432\n" in text  # unchanged (the template's value)
+    # running init again: Postgres answers, nothing is started twice
+    calls["compose"].clear()
+    again = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert again.exit_code == 0, again.output
+    assert calls["compose"] == [] and "ONTOLOGY_COMPOSE_SERVICES=db\n" in env.read_text()
+
+
+def test_init_asks_before_starting_the_bundled_postgres(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["pg_ok"] = False
+    # no -> the manual fixes, retry -> no
+    res = runner.invoke(app, ["init", "--env", str(env)], input="n\nn\n")
+    assert res.exit_code == 2
+    assert "Start the bundled Postgres 17 + pgvector in Docker on port 5432? [Y/n]" in res.output
+    assert calls["compose"] == [] and "docker compose up -d" in res.output
+
+
+def test_init_leaves_another_postgres_alone_and_uses_a_free_port(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["listening"] = {5432, 55432}  # someone's Postgres, and something on 55432
+    started = _start_on_compose(state)
+    # the other server refuses our login; ours answers once started
+    state["pg_ok"] = lambda settings: settings.postgres_port == 55433 and "db" in started
+    state["det"] = {"claude": True}
+    env.parent.mkdir(parents=True)
+    env.write_text("POSTGRES_USER=me\nPOSTGRES_PASSWORD=theirs\n", encoding="utf-8")
+    res = runner.invoke(app, ["init", "--yes", "--no-demo", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert "another Postgres answers on port 5432" in res.output
+    assert started["db"]["POSTGRES_PORT"] == "55433"
+    assert started["db"]["POSTGRES_USER"] == "ontology"
+    text = env.read_text(encoding="utf-8")
+    assert "POSTGRES_PORT=55433\n" in text and "POSTGRES_USER=ontology\n" in text
+    assert "ONTOLOGY_COMPOSE_SERVICES=db\n" in text
+    assert "theirs" not in res.output  # passwords are never shown
+    assert calls["pg_ports"][0] == 5432 and calls["pg_ports"][-1] == 55433
+
+
+def test_init_docker_down_names_how_to_start_it(fakes):
+    calls, state, env = fakes
+    state["docker"] = "daemon_down"
+    state["pg_ok"] = False
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 2
+    assert "Docker is installed but not running" in res.output
+    assert "sudo systemctl start docker" in res.output  # the fixture's OS is Linux
+    assert calls["compose"] == []
+
+
+def test_init_compose_failure_falls_back_to_the_fixes(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["compose_fails"] = True
+    state["pg_ok"] = False
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 2
+    assert "boom" in res.output and "POSTGRES_HOST" in res.output
+    assert not env.exists()  # nothing recorded for a container that did not start
+
+
+def test_init_remote_postgres_is_never_replaced(fakes, monkeypatch):
+    calls, state, env = fakes
+    monkeypatch.setenv("POSTGRES_HOST", "db.example.com")
+    state["docker"] = "ready"
+    state["pg_ok"] = False
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 2 and calls["compose"] == []
+
+
+def test_init_prefers_the_host_ollama_over_a_container(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["det"] = {"ollama": True}
+    res = runner.invoke(app, ["init", "--yes", "--no-demo", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert calls["compose"] == []
+    assert "ONTOLOGY_COMPOSE_SERVICES" not in env.read_text().replace(
+        "# ONTOLOGY_COMPOSE_SERVICES=", ""
+    )
+
+
+def test_init_starts_the_bundled_ollama_on_a_free_port(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["os"] = "Darwin"
+    state["listening"] = {11434}  # something that is not Ollama
+    state["det"] = {"ollama": False}  # nothing answers /api/tags
+    res = runner.invoke(app, ["init", "--yes", "--provider", "ollama", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert calls["compose"][0][:2] == (["ollama"], ["ollama"])
+    assert calls["compose"][0][2]["ONTOLOGY_OLLAMA_PORT"] == "11435"
+    text = env.read_text(encoding="utf-8")
+    assert "ONTOLOGY_OLLAMA_ENDPOINT=http://localhost:11435/v1\n" in text
+    assert "ONTOLOGY_COMPOSE_SERVICES=ollama\n" in text
+    assert "runs on the CPU on macOS" in res.output and "very slow" in res.output
+    assert "bundled Ollama in Docker" in res.output
+
+
+def test_init_container_ollama_warning_is_milder_for_embeddings_only(fakes):
+    calls, state, env = fakes
+    state["docker"] = "ready"
+    state["os"] = "Darwin"
+    state["det"] = {"ollama": False, "claude": True}
+    res = runner.invoke(app, ["init", "--yes", "--no-demo", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert calls["compose"][0][2]["ONTOLOGY_OLLAMA_PORT"] == "11434"
+    assert "fine for embeddings" in res.output and "very slow" not in res.output
+    assert "ONTOLOGY_OLLAMA_ENDPOINT=" not in env.read_text().replace(
+        "# ONTOLOGY_OLLAMA_ENDPOINT=", ""
+    )
+
+
+def test_init_without_ollama_or_docker_stops_with_both_hints(fakes):
+    calls, state, env = fakes
+    state["det"] = {"ollama": False, "claude": True}
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 2
+    assert "install Ollama" in res.output and "install Docker" in res.output
+    assert calls["setup"] == []
+
+
+def test_init_no_demo_skips_the_sample(fakes):
+    calls, state, env = fakes
+    res = runner.invoke(app, ["init", "--yes", "--no-demo", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    assert calls["demo"] == [] and "skip  quickstart sample" in res.output
+    assert res.output.rstrip().endswith("next: uv run onto demo")
+
+
+def test_init_skips_an_already_built_sample_unless_asked(fakes):
+    calls, state, env = fakes
+    state["built"] = True
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 0 and calls["demo"] == []
+    assert "already built" in res.output
+    res = runner.invoke(app, ["init", "--yes", "--demo", "--env", str(env)])
+    assert res.exit_code == 0 and calls["demo"] == [True]
+
+
+def test_init_interactive_demo_question_defaults_to_yes(fakes):
+    calls, state, env = fakes
+    state["det"] = {"claude": True}
+    # provider default, model default, no docs, demo: Enter
+    res = runner.invoke(app, ["init", "--env", str(env)], input="\n\nn\n\n")
+    assert res.exit_code == 0, res.output
+    assert "Build the quickstart sample now" in res.output
+    assert calls["demo"] == [False]  # interactive: demo asks before replacing sources
+
+
+def test_init_service_check_failure_stops_before_the_sample(fakes):
+    from ontology.doctor import Check
+
+    calls, state, env = fakes
+    state["checks"] = [
+        Check("postgres", "OK", "x"),
+        Check("ollama", "FAIL", "models missing: bge-m3", "uv run onto setup"),
+    ]
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 1
+    assert "models missing: bge-m3" in res.output and "a service check failed" in res.output
+    assert calls["demo"] == []
+
+
+def test_init_summary_shows_the_ui_and_how_to_bring_your_own_data(fakes):
+    calls, state, env = fakes
+    res = runner.invoke(app, ["init", "--yes", "--env", str(env)])
+    assert res.exit_code == 0, res.output
+    for text in (
+        "http://127.0.0.1:7800/ui/",
+        "uv run onto source add ~/company/docs --name docs --kind documents",
+        "uv run onto source add sales.xlsx --name sales",
+        "uv run onto source add postgresql://user@host:5432/erp --name erp",
+        "uv run onto build",
+        "http://127.0.0.1:7800/ui/sources",
+    ):
+        assert text in res.output, text
+
+
+def test_init_services_runs_up_then_the_checks(isolated_env, monkeypatch):
+    from ontology import doctor
+    from ontology.doctor import Check
+
+    order = []
+    monkeypatch.setattr(cli, "up", lambda: order.append("up"))
+    monkeypatch.setattr(
+        doctor, "check_postgres", lambda s: [Check("postgres", "OK", "pg"), Check("db", "OK")]
+    )
+    monkeypatch.setattr(doctor, "check_ollama", lambda s: Check("ollama", "OK", "ol"))
+    monkeypatch.setattr(doctor, "check_chat_route", lambda s: Check("chat route", "OK", "r"))
+    checks = cli._init_services()
+    assert order == ["up"]
+    assert [c.name for c in checks] == ["postgres", "ollama", "chat route"]
+
+
+# --- up / down with recorded containers ---------------------------------------------------
+
+
+class _FakeSupervisor:
+    events: list = []
+
+    @classmethod
+    def from_settings(cls, settings, echo=None):
+        return cls()
+
+    def up(self):
+        self.events.append("supervisor up")
+
+    def down(self):
+        self.events.append("supervisor down")
+
+
+@pytest.fixture
+def compose_fakes(isolated_env, monkeypatch):
+    from ontology import containers
+    from ontology.engine import supervisor
+
+    events: list = []
+    _FakeSupervisor.events = events
+    state = {"docker": "ready"}
+    monkeypatch.setattr(supervisor, "Supervisor", _FakeSupervisor)
+    monkeypatch.setattr(containers, "docker_status", lambda **kw: state["docker"])
+    monkeypatch.setattr(
+        containers,
+        "compose_up",
+        lambda services, **kw: events.append(("compose up", list(services), kw.get("env"))),
+    )
+    monkeypatch.setattr(
+        containers,
+        "compose_down",
+        lambda services, **kw: events.append(("compose stop", list(services))),
+    )
+    return events, state
+
+
+def test_up_starts_recorded_containers_first(compose_fakes, monkeypatch):
+    events, _state = compose_fakes
+    monkeypatch.setenv("ONTOLOGY_COMPOSE_SERVICES", "db,ollama")
+    monkeypatch.setenv("POSTGRES_PORT", "55432")
+    res = runner.invoke(app, ["up"])
+    assert res.exit_code == 0, res.output
+    assert events[0][:2] == ("compose up", ["db", "ollama"])
+    assert events[0][2]["POSTGRES_PORT"] == "55432"
+    assert events[1] == "supervisor up"
+    assert "containers: db, ollama running" in res.output
+
+
+def test_up_without_recorded_containers_never_calls_docker(compose_fakes):
+    events, state = compose_fakes
+    state["docker"] = "missing"
+    res = runner.invoke(app, ["up"])
+    assert res.exit_code == 0, res.output
+    assert events == ["supervisor up"]
+
+
+def test_up_fails_clearly_when_docker_is_down(compose_fakes, monkeypatch):
+    events, state = compose_fakes
+    state["docker"] = "daemon_down"
+    monkeypatch.setenv("ONTOLOGY_COMPOSE_SERVICES", "db")
+    res = runner.invoke(app, ["up"])
+    assert res.exit_code == 1
+    assert "need Docker, which is not running" in res.output and "start Docker" in res.output
+    assert events == []
+
+
+def test_stop_leaves_containers_unless_asked(compose_fakes, monkeypatch):
+    events, _state = compose_fakes
+    monkeypatch.setenv("ONTOLOGY_COMPOSE_SERVICES", "db")
+    res = runner.invoke(app, ["stop"])
+    assert res.exit_code == 0 and events == ["supervisor down"]
+    events.clear()
+    res = runner.invoke(app, ["stop", "--containers"])
+    assert res.exit_code == 0, res.output
+    assert events == ["supervisor down", ("compose stop", ["db"])]
+    assert "volumes kept" in res.output
+    events.clear()
+    res = runner.invoke(app, ["down", "--containers"])
+    assert res.exit_code == 0 and events[-1] == ("compose stop", ["db"])
+
+
+def test_down_containers_with_nothing_recorded(compose_fakes):
+    events, _state = compose_fakes
+    res = runner.invoke(app, ["down", "--containers"])
+    assert res.exit_code == 0 and events == ["supervisor down"]
+    assert "none recorded" in res.output

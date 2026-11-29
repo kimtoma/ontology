@@ -19,6 +19,10 @@ MESSAGES: dict[str, str] = {
     "help.init.vision_model": "이미지 설명용 Ollama 비전 모델 (선택).",
     "help.init.yes": "묻지 않고 감지된 기본값으로 진행 (스크립트, CI용).",
     "help.init.env": "작성할 .env 파일 (기본값: <repo>/.env).",
+    "help.init.demo": "마지막에 quickstart 샘플 빌드 (기본값: 물어봄, --yes면 실행).",
+    "help.down": "업스트림 백엔드와 Ontology 서비스를 중지합니다.",
+    "help.down.containers": "`onto init`이 시작한 컨테이너도 중지 (볼륨은 유지).",
+    "help.stop": "`down`과 같음: 서비스 중지 (--containers: 컨테이너도 중지).",
     "help.demo": ("샘플 세트로 전체 실행: 서비스 시작, 소스 등록, 빌드, 내보내기, 웹 UI 열기."),
     "help.demo.set": "샘플 세트: quickstart (소형) | hanbit (가상 회사 전체).",
     "help.demo.no_open": "웹 UI를 열지 않음.",
@@ -133,17 +137,13 @@ MESSAGES: dict[str, str] = {
     "init.bad_provider": "--provider는 {choices} 중 하나여야 합니다 (입력값: {value!r})",
     "init.bad_model": "{flag} {value!r}은(는) 올바른 모델 이름이 아닙니다",
     "init.pg_fix_docker": "  조치: 이 폴더에서 동봉된 Postgres 시작: `docker compose up -d`",
-    "init.pg_fix_install": (
-        "  조치: Docker 설치 (https://docs.docker.com/get-docker/) 후 이 폴더에서 "
-        "`docker compose up -d` 실행"
-    ),
     "init.pg_fix_own": (
         "        또는 {env_path}에 POSTGRES_HOST / POSTGRES_PORT / POSTGRES_USER / "
         "POSTGRES_PASSWORD를 pgvector가 있는 자체 Postgres 17로 설정"
     ),
     "init.pg_retry": (
-        "  {where}의 Postgres에 연결할 수 없습니다. 시작(docker compose up -d)한 뒤 Enter를 "
-        "누르면 다시 시도하고, n을 누르면 중단합니다"
+        "  {where}의 Postgres에 연결할 수 없습니다. 시작한 뒤 Enter를 누르면 다시 시도하고, "
+        "n을 누르면 중단합니다"
     ),
     "init.pg_stopped": (
         "init 중단: Postgres에 연결할 수 없습니다. 위의 조치를 적용한 뒤 "
@@ -171,8 +171,8 @@ MESSAGES: dict[str, str] = {
     "init.prompt_provider": "  채팅 제공자",
     "init.prompt_provider_current": "  채팅 제공자 (현재: {current}; 권장: {recommended})",
     "init.ollama_missing": (
-        "  warn  Ollama가 응답하지 않습니다 ({note}): https://ollama.com에서 설치하고 "
-        "시작하세요 (`ollama serve`). 모델은 setup이 내려받습니다"
+        "  note  Ollama가 응답하지 않습니다 ({note}): 다음 단계에서 Docker로 시작하거나 "
+        "설치 방법을 알려 드립니다"
     ),
     "init.prompt_base_url": "  Base URL (/v1 포함)",
     "init.openai_base_needed": (
@@ -200,7 +200,6 @@ MESSAGES: dict[str, str] = {
     "init.embed_openai": "  ok    임베딩: openai {model} ({base})",
     "init.embed_present": "준비됨",
     "init.embed_pulled_by_setup": "setup이 내려받음",
-    "init.embed_needs_ollama": "Ollama 실행 필요 (https://ollama.com, `ollama serve`)",
     "init.embed_ollama": "  ok    임베딩: ollama {model} ({state})",
     "init.docs_need_node": "  warn  --docs에는 Node.js 20 이상이 필요합니다",
     "init.node_not_found": "Node.js 20+를 찾을 수 없음",
@@ -231,6 +230,45 @@ MESSAGES: dict[str, str] = {
     "init.sum.documents_native": "기본 형식만",
     "init.sum.vision_off": "꺼짐 (이미지: OCR 텍스트만)",
     "init.next": "\n다음: {command}",
+    "containers.install_mac": "Docker 설치: Docker Desktop (https://docs.docker.com/desktop/setup/install/mac-install/), OrbStack (https://orbstack.dev), 또는 `brew install colima docker docker-compose && colima start`",
+    "containers.install_linux": "Docker Engine과 compose 플러그인 설치 (https://docs.docker.com/engine/install/) 후 `sudo systemctl start docker`",
+    "containers.install_other": "Docker 설치 (https://docs.docker.com/get-docker/)",
+    "containers.start_mac": "Docker 시작: Docker Desktop이나 OrbStack을 열거나 `colima start` 실행",
+    "containers.start_linux": "Docker 시작: `sudo systemctl start docker` (docker 그룹에 사용자 추가)",
+    "containers.start_other": "Docker 데몬을 시작하세요",
+    "containers.compose_missing": "Docker Compose 플러그인 설치 (https://docs.docker.com/compose/install/; colima: `brew install docker-compose`)",
+    "up.docker_needed": "컨테이너 {services}(ONTOLOGY_COMPOSE_SERVICES)에는 Docker가 필요한데 실행 중이 아닙니다",
+    "up.containers_failed": "컨테이너: {error}",
+    "up.containers_ok": "컨테이너: {services} 실행 중",
+    "down.no_containers": "컨테이너: 기록된 것 없음 (ONTOLOGY_COMPOSE_SERVICES가 비어 있음)",
+    "down.docker_down": "컨테이너: Docker가 실행 중이 아니므로 {services}은(는) 이미 멈춰 있습니다",
+    "down.containers_failed": "컨테이너: {error}",
+    "down.containers_ok": "컨테이너: {services} 중지 (볼륨 유지, `uv run onto up`으로 다시 시작)",
+    "init.pg_no_docker_missing": "  note  Docker가 설치되어 있지 않아 동봉된 Postgres를 시작할 수 없습니다",
+    "init.pg_no_docker_daemon_down": "  note  Docker가 설치되어 있지만 실행 중이 아니어서 동봉된 Postgres를 시작할 수 없습니다",
+    "init.pg_port_taken": "  note  포트 {port}에서 다른 Postgres가 응답하지만 이 로그인을 거부합니다: 그 서버는 건드리지 않고 동봉된 Postgres를 포트 {new}에 띄웁니다",
+    "init.pg_start_bundled": "  동봉된 Postgres 17 + pgvector를 Docker로 포트 {port}에서 시작할까요?",
+    "init.pg_starting": "  ...   동봉된 Postgres 시작 중 (docker compose, 포트 {port}; 처음에는 이미지를 내려받습니다)",
+    "init.ollama_remote_down": "  FAIL  {url}(ONTOLOGY_OLLAMA_ENDPOINT)에서 Ollama가 응답하지 않습니다: 그쪽에서 시작하거나, 로컬 Ollama를 쓰려면 .env에서 ONTOLOGY_OLLAMA_ENDPOINT를 지우세요",
+    "init.ollama_stopped": "init 중단: 임베딩에는 Ollama가 필요합니다. 위의 조치를 적용한 뒤 `uv run onto init`을 다시 실행하세요.",
+    "init.ollama_none": "  FAIL  {url}에서 응답하는 Ollama가 없고, 대신 띄울 Docker도 없습니다",
+    "init.ollama_install": "Ollama 설치 (https://ollama.com/download; macOS: `brew install ollama`) 후 시작",
+    "init.fix_or": "  또는: {remedy}",
+    "init.ollama_port_taken": "  note  {url}을(를) Ollama가 아닌 다른 프로그램이 쓰고 있어 동봉된 Ollama를 포트 {port}에 띄웁니다",
+    "init.ollama_start": "  실행 중인 Ollama가 없습니다. 동봉된 Ollama를 Docker로 포트 {port}에서 시작할까요?",
+    "init.ollama_starting": "  ...   동봉된 Ollama 시작 중 (docker compose, 포트 {port}; 처음에는 이미지를 내려받습니다)",
+    "init.ollama_cpu": "  warn  macOS에서 Docker 안의 Ollama는 CPU로만 돕니다 (Metal GPU 없음): 임베딩에는 충분하지만 네이티브 Ollama(https://ollama.com/download)가 더 빠릅니다",
+    "init.ollama_cpu_chat": "  warn  macOS에서 Docker 안의 Ollama는 CPU로만 돕니다 (Metal GPU 없음): ollama 채팅 모델은 매우 느려 빌드가 몇 배 오래 걸립니다. 네이티브 Ollama(https://ollama.com/download)를 설치하거나 claude/codex 제공자를 고르세요",
+    "init.embed_container": ", Docker의 동봉 Ollama",
+    "init.step.services": "서비스 (컨테이너, 백엔드, 웹 서비스)",
+    "init.services_failed": "init 중단: 서비스 점검이 실패했습니다 (위 표 참고). 조치를 적용한 뒤 `uv run onto init`을 다시 실행하세요 (반복 실행해도 안전합니다)",
+    "init.step.sample": "quickstart 샘플",
+    "init.prompt_demo": "  UI를 바로 써 볼 수 있게 quickstart 샘플을 지금 빌드할까요 (몇 분 걸림)?",
+    "init.demo_skipped": "  skip  quickstart 샘플 (나중에: `uv run onto demo`)",
+    "init.demo_already": "  ok    quickstart 샘플이 이미 빌드되어 있습니다 (다시 빌드: `uv run onto demo`)",
+    "init.demo_stopped": "quickstart 샘플 빌드 중 init 중단 (위 참고): 문제를 해결한 뒤 `uv run onto demo --resume` 또는 `uv run onto init`을 다시 실행하세요",
+    "init.sum.containers_none": "없음 (자체 Postgres/Ollama 사용)",
+    "init.byod": "\n내 데이터 가져오기 (추가한 뒤 빌드):\n  uv run onto source add ~/company/docs --name docs --kind documents   # 문서 폴더\n  uv run onto source add sales.xlsx --name sales                       # CSV/Excel/Parquet\n  uv run onto source add postgresql://user@host:5432/erp --name erp    # Postgres 데이터베이스\n  uv run onto build\n  웹 UI에서도 가능: {sources_url}",
     # --- demo ---------------------------------------------------------------------------
     "demo.bad_set": "demo: {error}",
     "demo.step.services": "서비스",

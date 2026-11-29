@@ -27,13 +27,13 @@ CLI messages in Korean.
 
 ```bash
 uv sync                                              # Python 3.12 deps (uv)
-docker compose up -d                                 # Postgres 17 + pgvector (or POSTGRES_* in .env)
-uv run onto init --yes --provider claude             # writes .env, runs setup (add --docs for kordoc)
+uv run onto init --yes --provider claude             # .env, setup, starts Postgres/Ollama in Docker
+#   if missing (ONTOLOGY_COMPOSE_SERVICES), services, quickstart sample (--no-demo skips it)
 uv run onto demo --set quickstart --no-open          # up, register samples, build, export
 uv run onto ui                                       # http://127.0.0.1:7800/ui/ (ONTOLOGY_PORT)
 uv run onto doctor                                   # every check with a remedy
 uv run ontology doctor                               # `onto` is a short alias of `ontology`
-uv run onto down                                     # stop the services
+uv run onto down                                     # stop the services (--containers: also Docker)
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
 #   ontology revisions|diff|concept|graph, runs show|logs|cancel, source freshness,
 #   samples list|load, exports list|show|get|zip, playground chat|sql|sparql|index,
