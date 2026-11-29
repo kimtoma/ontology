@@ -156,6 +156,10 @@ def _commented_re(key: str) -> re.Pattern[str]:
 def _format_value(value: str) -> str:
     if "\n" in value or "\r" in value:
         raise ValueError("a .env value must be a single line")
+    if "${" in value:
+        # python-dotenv expands ${NAME} in every value, quoted or not, and has no escape:
+        # the value would read back changed (``${HOME}`` -> the home directory)
+        raise ValueError("a .env value cannot contain '${' (it would be read as a variable)")
     if _BARE_VALUE_RE.fullmatch(value):
         return value
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -163,6 +167,16 @@ def _format_value(value: str) -> str:
 
 def _parse(text: str) -> dict[str, str]:
     return {k: v for k, v in dotenv_values(stream=io.StringIO(text)).items() if v is not None}
+
+
+_LINE_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
+
+
+def env_lines(text: str) -> list[str]:
+    """*text* split into lines with their endings, at ``\n``, ``\r\n`` and ``\r`` only:
+    ``str.splitlines`` also breaks at U+2028, ``\x1e``, ``\x0c`` ... which a quoted value
+    may hold, and a value cut there would be rewritten (or scrubbed) only in part."""
+    return _LINE_RE.findall(text)
 
 
 def _newline(line: str) -> str:
@@ -178,7 +192,7 @@ class EnvFile:
         self.path = path
         self.existed = existed
         self.original = text
-        self.lines: list[str] = text.splitlines(keepends=True)
+        self.lines: list[str] = env_lines(text)
         #: Values ``changes()`` compares against: the file's own (none for a new file).
         self.baseline: dict[str, str] = _parse(text) if existed else {}
 
@@ -311,7 +325,7 @@ def scrub_secrets(text: str) -> str:
     KEY, PASSWORD, TOKEN or SECRET), commented-out ``# KEY=value`` lines included, replaced
     by ``***``; every other line unchanged."""
     out = []
-    for line in text.splitlines(keepends=True):
+    for line in env_lines(text):
         m = _ASSIGN_RE.match(line)
         if m and SECRET_KEY_RE.search(m.group(2)) and m.group(4).strip() not in ("", '""', "''"):
             line = f"{m.group(1)}{m.group(2)}{m.group(3)}***{m.group(5)}"
