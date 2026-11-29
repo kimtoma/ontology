@@ -208,9 +208,12 @@ export function AppShell() {
   const slug = useProject()?.slug
   const fullBleed = pathname.startsWith("/graph")  // the graph canvas fills the area under the header
   const wide = typeof window === "undefined" || window.innerWidth >= 1024
+  // the language switch remounts the tree: keep the user's collapsed/expanded choice (sidebar cookie)
+  const saved = typeof document === "undefined" ? undefined
+    : document.cookie.match(/(?:^|;\s*)sidebar_state=(true|false)/)?.[1]
   const t = useT()
   return (
-    <SidebarProvider defaultOpen={wide}>
+    <SidebarProvider defaultOpen={wide && saved !== "false"}>
       <AppSidebar />
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-gray-400

@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router"
 
 import App from "@/App"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { LangProvider } from "@/i18n"
 import { setCurrentProject, setImplicitProject, type Project } from "@/lib/api"
 import type { Me } from "@/lib/auth"
 import FORMATS from "@/test/fixtures/formats.json"
@@ -75,7 +76,7 @@ function renderApp(path: string) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <TooltipProvider><App /></TooltipProvider>
+        <TooltipProvider><LangProvider><App /></LangProvider></TooltipProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -142,5 +143,22 @@ describe("sidebar footer controls", () => {
     expect(footer()).toContainElement(screen.getByRole("button", { name: "Language: English" }))
     expect(within(footer()).getByRole("button", { name: "Change theme" })).toBeInTheDocument()
     expect(footer().dataset.state).toBe("collapsed")
+  })
+
+  it("stays collapsed after a language switch remounts the tree", async () => {
+    document.cookie = "sidebar_state=; path=/; max-age=0"
+    mockFetch(routes(true))
+    renderApp("/p/main/sources")
+    await screen.findByRole("button", { name: "Account: Kim" })
+    const user = userEvent.setup()
+    await user.click(within(header()).getByRole("button", { name: "Toggle menu" }))
+    await waitFor(() =>
+      expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull())
+    await user.click(screen.getByRole("button", { name: "Language: English" }))
+    await user.click(await screen.findByRole("menuitemradio", { name: "한국어" }))
+    await screen.findByRole("button", { name: "언어: 한국어" })
+    expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull()
+    document.cookie = "sidebar_state=; path=/; max-age=0"
+    localStorage.clear()
   })
 })
