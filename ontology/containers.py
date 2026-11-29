@@ -96,12 +96,14 @@ def port_listening(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> 
 def free_port(
     start: int, *, limit: int = 100, listening: Callable[[int], bool] | None = None
 ) -> int:
-    """The first port from *start* on which nothing listens."""
+    """The first port from *start* on which nothing listens, never above 65535 (the
+    real probe raises OverflowError, not OSError, for a port out of range)."""
     listening = listening or port_listening
-    for port in range(start, start + limit):
+    end = min(start + limit, 65536)
+    for port in range(start, end):
         if not listening(port):
             return port
-    raise ContainerError(f"no free port in {start}-{start + limit - 1}")
+    raise ContainerError(f"no free port in {start}-{max(start, end - 1)}")
 
 
 def ollama_port(endpoint: str) -> int:

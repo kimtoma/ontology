@@ -65,8 +65,10 @@ def slug(text: str, fallback: str = "x") -> str:
     """A file-name slug: NFC, lower case, letters/digits/``._-`` only, starting with a
     letter or digit (Hangul kept)."""
     s = unicodedata.normalize("NFC", str(text or "")).lower()
+    s = unicodedata.normalize("NFC", s)  # lower() can undo NFC (e.g. U+0130)
     s = re.sub(r"[^\w.-]+", "-", s)
-    s = re.sub(r"^[^\w]+|[^\w]+$", "", s).lstrip("_")
+    # strip leading "_", "-" and "." together: "_-a" must not leave "-a"
+    s = re.sub(r"^[\W_]+|[^\w]+$", "", s)
     return s[:120].rstrip("-._") or fallback
 
 
@@ -83,14 +85,18 @@ def _one_line(text: str, limit: int = 240) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-#: a line start that Markdown reads as a heading, list item, block quote or rule
-_BLOCK_START = re.compile(r"^(#|>|[-+*](?=\s|$)|[-*_]{3}|\d+(?=[.)](?:\s|$))|=+\s*$)")
+#: a line start that Markdown reads as a heading, list item, block quote, rule
+#: (``___``, ``_ _ _``) or code fence (`````` ``` ``````/``~~~`` with an info string)
+_BLOCK_START = re.compile(
+    r"^(#|>|[-+*](?=\s|$)|[-*_]{3}|_(?:\s*_){2}|`{3}|~{3}|\d+(?=[.)](?:\s|$))|=+\s*$)"
+)
 
 
 def _escape(text: str) -> str:
     """Inline text (definitions, quotes, labels come from documents and the LLM) that
     cannot open a link, footnote, table cell, raw HTML or a block: ``<`` becomes ``&lt;``
-    and a leading ``#``/``>``/list marker/ordered-list number is backslash-escaped."""
+    and a leading ``#``/``>``/list marker/ordered-list number/rule/code fence is
+    backslash-escaped."""
     text = " ".join(str(text or "").split())
     text = (
         text.replace("\\", "\\\\")
