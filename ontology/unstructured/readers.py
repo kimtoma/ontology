@@ -227,7 +227,7 @@ def gfm_table(
     more_columns: int = 0,
 ) -> str:
     """*rows* (first = header) as a GFM table, keeping *max_rows* body rows and a closing
-    "… N more rows (M total)" line when it cut some (*total* = body rows in the source
+    "… N more rows (M total)" line (after a blank line) when it cut some (*total* = body rows in the source
     when *rows* holds only the first ones). Body rows are padded or cut to the header
     width; *more_columns* > 0 adds a last "… N more columns" header cell. The text is cut
     at :data:`DOC_MAX_CHARS` with a closing note."""
@@ -243,11 +243,13 @@ def gfm_table(
         cells = [_cell(c) for c in row[:width]] + [""] * (width - len(row)) + pad
         lines.append("| " + " | ".join(cells) + " |")
     if total > max_rows:
-        lines.append(f"… {total - max_rows} more rows ({total} total)")
+        # the blank line ends the table: without it Markdown reads the note as a row
+        lines += ["", f"… {total - max_rows} more rows ({total} total)"]
     text = "\n".join(lines)
     if len(text) > DOC_MAX_CHARS:
-        note = f"\n… table truncated at {DOC_MAX_CHARS:,} characters"
-        text = text[: max(0, DOC_MAX_CHARS - len(note))].rsplit("\n", 1)[0] + note
+        note = f"\n\n… table truncated at {DOC_MAX_CHARS:,} characters"
+        kept = text[: max(0, DOC_MAX_CHARS - len(note))].rsplit("\n", 1)[0]
+        text = kept.rstrip("\n") + note
     return text
 
 

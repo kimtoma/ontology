@@ -129,6 +129,11 @@ def _ocr_ready(ctx: _ExtractCtx, engine: Any) -> bool:
 #: Bump when a reader produces other output for the same bytes and settings: every cached
 #: read is then redone once (documents whose chunks come out the same keep them).
 READER_VERSION = "1"
+#: The CSV/TSV table layout (:func:`ontology.unstructured.readers.gfm_table`). Part of the
+#: fingerprint of CSV/TSV reads only, so a layout change re-reads those documents and
+#: leaves every other cached read alone. "2": a blank line before the closing notes.
+TABLE_FORMAT = "2"
+TABLE_SUFFIXES = (".csv", ".tsv")
 
 
 def reader_settings(settings: Settings) -> str:
@@ -142,14 +147,17 @@ def reader_settings(settings: Settings) -> str:
 
 def reader_fingerprint(settings: Settings, path: Path, ocr: Callable[[], str]) -> str:
     """What reading *path* depends on besides its bytes: the reader version, the byte cap
-    (native readers), the table limits (CSV/TSV), OCR readiness (PDFs and images: *ocr*
+    (native readers), the table limits and layout (CSV/TSV), OCR readiness (PDFs and images: *ocr*
     is called only for those) and the vision model (images)."""
     ext = path.suffix.lower()
     parts = [f"reader={READER_VERSION}"]
     if ext in readers.NATIVE_EXTENSIONS:
         parts.append(f"bytes={settings.doc_max_bytes}")
-    if ext in (".csv", ".tsv"):
-        parts.append(f"rows={settings.doc_table_max_rows};cols={readers.DOC_TABLE_MAX_COLS}")
+    if ext in TABLE_SUFFIXES:
+        parts.append(
+            f"rows={settings.doc_table_max_rows};cols={readers.DOC_TABLE_MAX_COLS};"
+            f"table_format={TABLE_FORMAT}"
+        )
     if ext == ".pdf" or ext in formats.IMAGE_SUFFIXES:
         parts.append(f"ocr={ocr()}")
     if ext in formats.IMAGE_SUFFIXES and settings.vision_model:

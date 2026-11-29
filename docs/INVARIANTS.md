@@ -286,8 +286,14 @@ Commits are on branch `quality`; fixes reference the property that found them.
   Fixed in dee04f9.
 - `cli_ops.api_path("/runs", "..")` built `/api/projects/../runs`, which httpx resolves to
   `/api/runs`: `onto -p ..` addressed the default project. Fixed in 1e486bb.
-- Documented, not fixed: `readers.gfm_table` puts its closing `… N more rows` note right
-  after the last row, so Markdown reads it as one more table row. Changing it would change
-  the stored text of every truncated table document and re-run extraction for it.
+- `readers.gfm_table` put its closing `… N more rows` note (and the `… table truncated`
+  note) right after the last row, so Markdown read it as one more table row. Fixed: a
+  blank line now precedes both notes (`test_gfm_table_parses_back_to_its_shape`). Cached
+  reads pick it up without a `READER_VERSION` bump: `ontology/engine/extract.py`
+  `TABLE_FORMAT` is part of `reader_fingerprint` for `.csv`/`.tsv` only, and
+  `ontology/engine/build.py` `input_fingerprint` adds it only for documents sources that
+  hold CSV/TSV, so only those sources show as stale (`reader_changed`) and re-read their
+  table documents; every other cached read is kept
+  (`test_table_format_marks_only_csv_and_tsv_reads`).
 - Documented, intended: `config.host_name` is idempotent only on valid Host headers; an
   unbracketed multi-colon value (`a:b:c`) loses one `:part` per call.

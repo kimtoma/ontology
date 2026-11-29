@@ -208,8 +208,9 @@ def test_tsv_cp949_and_row_cap(tmp_path, monkeypatch):
     lines = doc.sections[0].text.split("\n")
     assert lines[0] == "| 코드 | 품명 | 단가 |"
     assert lines[2] == "| P001 | 품목, 1 | 100 |"
-    assert len(lines) == 2 + 5 + 1
-    assert lines[-1] == "… 2 more rows (7 total)"
+    # a blank line ends the table, so Markdown does not read the note as a row
+    assert len(lines) == 2 + 5 + 2
+    assert lines[-2:] == ["", "… 2 more rows (7 total)"]
     monkeypatch.setenv("ONTOLOGY_DOC_TABLE_MAX_ROWS", "3")
     assert readers.read_document(path).sections[0].text.endswith("… 4 more rows (7 total)")
 
@@ -243,8 +244,8 @@ def test_large_csv_is_streamed_with_bounded_memory(tmp_path):
     finally:
         tracemalloc.stop()
     lines = doc.sections[0].text.split("\n")
-    assert len(lines) == 2 + 50 + 1
-    assert lines[-1] == f"… {count - 50} more rows ({count} total)"
+    assert len(lines) == 2 + 50 + 2
+    assert lines[-2:] == ["", f"… {count - 50} more rows ({count} total)"]
     assert peak < 100 * 1024 * 1024, peak
 
 
@@ -253,7 +254,7 @@ def test_csv_falls_back_to_cp949_past_the_kept_rows(tmp_path):
     rows = ["code,name"] + [f"A{i},ascii" for i in range(300)] + ["B1,품목"]
     path.write_bytes(("\n".join(rows) + "\n").encode("cp949"))
     lines = readers.read_document(path, max_table_rows=2).sections[0].text.split("\n")
-    assert lines[2] == "| A0 | ascii |" and lines[-1] == "… 299 more rows (301 total)"
+    assert lines[2] == "| A0 | ascii |" and lines[-2:] == ["", "… 299 more rows (301 total)"]
 
 
 @pytest.mark.parametrize(
@@ -323,4 +324,4 @@ def test_csv_section_text_is_capped(tmp_path, monkeypatch):
     monkeypatch.setattr(readers, "DOC_MAX_CHARS", 2_000)
     text = readers.read_document(path).sections[0].text
     assert len(text) <= 2_000
-    assert text.endswith("… table truncated at 2,000 characters")
+    assert text.endswith("|\n\n… table truncated at 2,000 characters")

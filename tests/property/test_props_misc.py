@@ -257,9 +257,10 @@ def test_gfm_table_parses_back_to_its_shape(header, body, max_rows, more):
     assert types[0] == "table_open" and types.count("table_open") == 1
     width = len(header) + (1 if more else 0)
     rows = types.count("tr_open")
-    # Documented counterexample (docs/INVARIANTS.md): the closing "… N more rows" line
-    # follows the last row without a blank line, so Markdown reads it as one more row.
-    note = 1 if len(body) > max_rows else 0
-    assert rows == 1 + min(len(body), max_rows) + note
+    # The closing "… N more rows" note follows a blank line, so it is not a table row
+    # (formerly a documented counterexample, docs/INVARIANTS.md).
+    assert rows == 1 + min(len(body), max_rows)
+    if len(body) > max_rows:
+        assert types[-1] == "paragraph_close" and "more rows" in text.rsplit("\n", 1)[-1]
     cells = types.count("th_open") + types.count("td_open")
     assert cells == width * rows

@@ -186,7 +186,8 @@ def input_fingerprint(
     holding images the OCR readiness and the vision model that captions them; for database
     sources, the live schema (:func:`ontology.structured.pipeline.schema_fingerprint`).
     *reader* (:func:`ontology.engine.extract.reader_settings`) adds the reader settings
-    of documents sources (table limits, byte cap), so changing one re-reads on ``--resume``.
+    of documents sources (table limits, byte cap), so changing one re-reads on ``--resume``;
+    documents sources holding CSV/TSV also add the table layout (``TABLE_FORMAT``).
     "" when the inputs cannot be listed or the database cannot be reached -- never equal
     to a recorded fingerprint, so the steps run again."""
     digest = hashlib.sha256(f"{source.kind}\0{source.locator}\0".encode())
@@ -198,6 +199,8 @@ def input_fingerprint(
             files = extract_job.readers.discover_documents(target, recursive=recursive)
             if reader:
                 digest.update(f"reader\0{reader}\0".encode())
+            if any(p.suffix.lower() in extract_job.TABLE_SUFFIXES for p in files):
+                digest.update(f"table\0{extract_job.TABLE_FORMAT}\0".encode())
             if home is not None and any(
                 p.suffix.lower() in extract_job.readers.kordoc.EXTENSIONS for p in files
             ):

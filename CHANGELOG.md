@@ -78,6 +78,10 @@ behaviour).
   changed project slug may not contain `--` or end with `-` (`ontology_src_<slug_>__<name>`
   is now unambiguous). Existing sources and projects keep their names, and resending a
   project's unchanged slug still works.
+- **A cut CSV/TSV table no longer reads its closing note as a row.** The "… N more rows
+  (M total)" and "… table truncated" notes now follow a blank line. Documents sources
+  holding CSV/TSV files show as stale once and re-read only those files on the next build;
+  other cached documents are kept.
 
 ### Deprecated
 

@@ -1839,3 +1839,28 @@ def test_build_writes_the_align_report_with_rejected_column_names(env):
     assert "| Contract | 계약ID | column_name | 계약 |" in text
     step = next(s for s in env["store"].get_steps(result.run_id) if s.name == "align:hanbit-docs")
     assert step.detail["report"] == str(report)
+
+
+def test_table_format_marks_only_csv_and_tsv_reads(env, monkeypatch):
+    """The table layout (blank line before the "… N more rows" note) is part of the
+    fingerprint of CSV/TSV reads only: their cached documents are read again, and a
+    documents source without CSV/TSV keeps its build fingerprint."""
+    settings = env["settings"]
+    docs = env["docs"]
+    no_ocr = lambda: "x"  # noqa: E731
+    for name in ("t.csv", "t.tsv"):
+        assert f"table_format={ex.TABLE_FORMAT}" in ex.reader_fingerprint(
+            settings, docs / name, no_ocr
+        )
+    assert "table_format" not in ex.reader_fingerprint(settings, docs / "계약.md", no_ocr)
+    assert "table_format" not in ex.reader_settings(settings)
+    add_documents(env)
+    source = env["store"].get_source("hanbit-docs")
+    reader = ex.reader_settings(settings)
+    md_only = bj.input_fingerprint(source, reader=reader)
+    monkeypatch.setattr(ex, "TABLE_FORMAT", "test")
+    assert bj.input_fingerprint(source, reader=reader) == md_only
+    (docs / "t.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    with_csv = bj.input_fingerprint(source, reader=reader)
+    monkeypatch.setattr(ex, "TABLE_FORMAT", "other")
+    assert bj.input_fingerprint(source, reader=reader) not in ("", with_csv)
