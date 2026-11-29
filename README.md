@@ -32,26 +32,70 @@ five-step **Get started** checklist; afterwards the checklist stays under
 
 ```
 git clone --recurse-submodules https://github.com/kimtoma/ontology.git && cd ontology
-docker compose up -d            # or point POSTGRES_* in .env at your own Postgres 17 + pgvector
 uv sync
-uv run onto init        # checks what is installed, picks a model, writes .env, runs setup
-uv run onto demo        # builds the quickstart sample set, exports it and opens the web UI
+uv run onto init        # starts Postgres/Ollama in Docker when needed, picks a model, writes
+                        # .env, runs setup, starts the services and builds the quickstart sample
 ```
 
-You need Python 3.12 with [uv](https://docs.astral.sh/uv/), Docker or your own Postgres 17
-with [pgvector](https://github.com/pgvector/pgvector), [Ollama](https://ollama.com) (for
-embeddings, and for chat unless you use a subscription or an API) and, for HWP/PDF/Office
-documents and images, Node.js 20 or newer. The [guide](docs/GUIDE.md#3-before-you-start)
-has a checklist with "how to check" commands.
+You need:
 
-- `init` goes through seven numbered steps (Postgres, chat provider, embeddings,
-  documents, `.env`, `setup`, summary). It detects which chat providers you can use and
-  suggests the first ready one (claude, codex, ollama). It writes only the keys it needs
-  into `.env` and backs up an existing file to `.env.bak-<timestamp>`. It never asks for an
-  API key. `--yes` takes the detected defaults; `--provider`, `--chat-model`,
-  `--docs/--no-docs` and `--vision-model` preset the answers. Running it again is safe and
-  keeps the provider already in `.env`.
-- `demo` starts the services, registers the sample set (`quick`, `quick-docs`; with
+- Python 3.12 with [uv](https://docs.astral.sh/uv/);
+- **either** Docker (Docker Desktop, [OrbStack](https://orbstack.dev) or
+  [colima](https://github.com/abiosoft/colima)), **or** your own Postgres 17 with
+  [pgvector](https://github.com/pgvector/pgvector) (set `POSTGRES_*` in `.env`);
+- [Ollama](https://ollama.com) is optional: `init` uses a native Ollama when one answers,
+  and otherwise starts one in Docker for the embeddings. On macOS a native Ollama is
+  recommended, because Docker there has no GPU (fine for embeddings, very slow as a chat
+  model);
+- for HWP/PDF/Office documents and images, Node.js 20 or newer.
+
+The [guide](docs/GUIDE.md#3-before-you-start) has a checklist with "how to check" commands.
+
+- `init` goes through nine numbered steps:
+  1. **Postgres**: uses the server in `POSTGRES_*` (default `localhost:5432`). When none
+     answers on this machine and Docker is running, it starts the bundled `db` service of
+     `docker-compose.yml` (Postgres 17 + pgvector). When another Postgres on that port
+     refuses the login, it is left alone: the bundled one goes on the first free port from
+     55432 and `init` writes `POSTGRES_*` into `.env`. Without Docker it prints how to
+     install or start it on your OS and stops (exit 2; without `--yes` it
+     first offers to retry).
+  2. **Chat provider**: detects which ones you can use and suggests the first ready one
+     (claude, codex, ollama).
+  3. **Embeddings**: `bge-m3` on the Ollama that answers; otherwise it starts the bundled
+     `ollama` service (compose profile `ollama`), and `setup` pulls `bge-m3` into it over
+     HTTP. On macOS it warns that Ollama in a container runs on the CPU only.
+  4. **Documents**: kordoc and its OCR models when Node.js 20+ is present.
+  5. **`.env`**: writes only the keys it needs and backs up an existing file to
+     `.env.bak-<timestamp>`. It never asks for an API key.
+  6. **Setup**: database, migrations and models (`onto setup`).
+  7. **Services**: the containers, the engine backend and the service (`onto up`), then a
+     table of the postgres, ollama and chat checks; a FAIL stops `init` with its remedy.
+  8. **Quickstart sample**: builds the quickstart sample set (`onto demo` without the
+     browser). It asks first; `--yes` or `--demo` builds without asking, `--no-demo` skips
+     it, and a sample that is already built is not rebuilt.
+  9. **Summary**: Postgres, chat, embeddings, documents, vision, the containers, the UI URL
+     and the `.env` path, then a "Bring your own data" block with the `onto source add`
+     commands for a documents folder, a spreadsheet and a Postgres database.
+
+  `--yes` takes the detected defaults (and starts containers without asking);
+  `--provider`, `--chat-model`, `--docs/--no-docs`, `--vision-model` and
+  `--demo/--no-demo` preset the answers. Running it again is safe: it keeps the provider
+  already in `.env`, reuses the running containers and skips a built sample.
+- The containers `init` started are recorded in `ONTOLOGY_COMPOSE_SERVICES` (`db`,
+  `ollama`). `onto up` starts them again before the services (after a reboot, for
+  example); `onto down` stops only the services, and `onto down --containers` also stops
+  the containers. `onto stop` is the same command as `down`. Stopping keeps the volumes
+  (`ontology-pgdata` with the database, `ontology-ollama` with the models).
+- A first run takes longer than the build itself: on macOS with colima and the claude
+  provider, `uv run onto init --yes` took about 16 minutes (2026-11-29), with the image
+  downloads, pulling `bge-m3` (1.2 GB) into the container and the quickstart build (about
+  9 minutes of it). Port 5432 belonged to another Postgres there, so the bundled one went
+  to 55432.
+- You can still start the database yourself: `docker compose up -d` starts only `db`, as
+  before, or point `POSTGRES_*` at your own server. `init` then uses it and does not record
+  it, so you start and stop it yourself.
+- Open the result with `uv run onto ui` (the last line of `init` says so).
+- `demo` (step 8 runs it without the browser) starts the services, registers the sample set (`quick`, `quick-docs`; with
   `--set hanbit`: `hanbit`, `hanbit-docs`, `hanbit-images`), prints the expected build
   time per provider, builds with the time of every step, exports and opens the web UI.
   `--resume` continues an interrupted build, `--replace` replaces sources of the same name
@@ -62,6 +106,7 @@ has a checklist with "how to check" commands.
 <summary>Manual steps (what init/demo do)</summary>
 
 ```
+docker compose up -d            # Postgres (`--profile ollama up -d` adds Ollama), or your own server
 cp .env.example .env            # then edit the provider settings
 uv run onto setup       # add --docs for HWP/PDF/DOCX/PPTX/XLSX and image OCR via kordoc
 uv run onto up
@@ -136,8 +181,10 @@ and `--lang ko` change the defaults. The script is safe to run again in the same
 Postgres replaces the first one's sample databases, `ontology_src_quick*`). Ports
 given as `ONTOLOGY_PORT`/`BACKEND_PORT` in the shell are saved into `.env`. Its exit code
 says what to do next: 3 means the provider CLI is not logged in, 4 names a missing
-prerequisite (Docker or your own Postgres via `POSTGRES_*`, Ollama for the embeddings, uv,
-git) with its install hint.
+prerequisite (Docker or your own Postgres via `POSTGRES_*`; Ollama or Docker for the
+embeddings; uv, git) with its install hint. With Docker running, `onto init` starts
+the bundled Postgres and Ollama containers itself; a first run that downloads their images
+and `bge-m3` takes longer (about 16 minutes in our measured run, see [Quickstart](#quickstart)).
 
 **Claude Enterprise (and Team, Pro, Max).** No API key is needed: Ontology calls the
 `claude` CLI you are logged in to. Only the claude.ai login is supported; Claude Code set
@@ -647,12 +694,12 @@ default project. `doctor` and `status` are installation-wide and list the projec
 
 | Command | What it does |
 |---|---|
-| `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--yes] [--env PATH]` | Step-by-step setup: checks Postgres (retry after `docker compose up -d`), detects and picks the chat provider, embeddings and documents, writes `.env` (other lines kept, previous file backed up) and runs `setup`. A provider and embeddings choice already in `.env` is kept (the recommendation is shown as a hint). `--yes` asks nothing; exits 2 with the fix when Postgres is down or the chosen CLI is not logged in. |
+| `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--demo/--no-demo] [--yes] [--env PATH]` | Step-by-step setup in nine steps: Postgres (starts the bundled `db` container when none answers locally and Docker runs; on the first free port from 55432 when another Postgres holds the port and refuses the login), chat provider, embeddings (starts the bundled `ollama` container when no Ollama answers), documents, `.env` (other lines kept, previous file backed up), `setup`, the services with a check table, the quickstart sample (`--demo` builds, `--no-demo` skips; default: ask, build with `--yes`, skip when already built) and a summary with the UI URL and the commands to add your own data. Started containers are recorded in `ONTOLOGY_COMPOSE_SERVICES`. A provider and embeddings choice already in `.env` is kept (the recommendation is shown as a hint). `--yes` asks nothing; exits 2 with the fix when Postgres or Ollama is missing and Docker cannot start it, or the chosen CLI is not logged in. |
 | `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace]` | Starts the services (and prunes upstream connections whose `ontology_src_*` database is gone; live ones no source here owns are only reported, since another checkout may share the catalog), registers the sample set's sources (already registered ones are kept; a source with the same name but other data is replaced only after you confirm, or with `--replace`, because its database and extracted concepts are deleted), prints the expected build time per provider, builds with per-step times, exports and opens the web UI. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | Shows every chat provider (available, logged in, model, last test, remedy), runs one test call, or switches the providers in `.env` (warns when a shell variable overrides the file; the API key is never taken on the command line). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | Idempotent preparation: creates the catalog database and the `vector` and `pg_trgm` extensions, runs the migrations, pulls the Ollama models (and `ONTOLOGY_VISION_MODEL` when set) and builds the `openai/qwen3:8b` alias, and with `--docs` installs kordoc and its OCR models (`--skip-ocr-models` leaves the models out). |
 | `onto doctor [--skip-models]` | Checks Postgres, pgvector, migrations, model endpoints, the vector tables, the ports and (with the services up) orphaned upstream connections. |
-| `onto up` / `down` / `status` | Starts, stops or shows the engine backend and the service. |
+| `onto up` / `down [--containers]` / `stop [--containers]` / `status` | Starts, stops or shows the engine backend and the service. `up` first starts the containers in `ONTOLOGY_COMPOSE_SERVICES`; `down --containers` also stops them (volumes are kept, `up` brings them back). `stop` is the same command as `down`. |
 | `onto restart [--only backend]` | Restarts the service and the backend so both load the current `.env` (what the Settings page does after a save). Like `down` + `up`, it does not wait for a running build (the Settings page refuses then). |
 | `onto ui [--no-browser]` | Prints the web UI URL and opens it. |
 | `onto source add <path\|db-url> --name N [--kind structured\|documents] [--recursive]` | Registers a source. Structured sources are loaded into `ontology_src_<name>`. |
@@ -939,12 +986,13 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_DEBUG` | `0` | `1` prints full tracebacks for unexpected CLI errors. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | Maximum wait for the Postgres advisory lock around vector-table setup. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | Maximum total wait for a SQLite store lock. |
-| `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres server. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres server. `init` sets the port (55432 or the next free one) when it starts the bundled Postgres beside another server. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres credentials; this user needs permission to create databases. |
 | `POSTGRES_DATABASE` | `ontology` | Catalog database. Source databases are `ontology_src_<source>`; Ontology refuses any other name. The catalog name may not start with `ontology_src_` (reserved for source databases); such a value is refused when settings load. |
+| `ONTOLOGY_COMPOSE_SERVICES` | unset | The `docker-compose.yml` services `init` started (`db`, `ollama`; comma list). `up` starts them again, `down --containers` stops them. Empty: you run Postgres and Ollama yourself. |
 | `ONTOLOGY_CHAT_PROVIDER` | `ollama` | `ollama`, `openai` (any OpenAI-compatible endpoint), `claude` or `codex` (your logged-in CLI, see above). |
 | `ONTOLOGY_EMBED_PROVIDER` | `ollama` | `ollama` or `openai`. |
-| `ONTOLOGY_OLLAMA_ENDPOINT` | `http://localhost:11434/v1` | Ollama's OpenAI-compatible endpoint. |
+| `ONTOLOGY_OLLAMA_ENDPOINT` | `http://localhost:11434/v1` | Ollama's OpenAI-compatible endpoint. The bundled Ollama container is published on this port; `init` moves it to 11435 or the next free port when something that is not Ollama holds 11434. |
 | `ONTOLOGY_OLLAMA_CHAT_MODEL` | `openai/qwen3:8b` | Chat model: an alias of `qwen3:8b` with `num_ctx` 16384 and thinking off, built by `setup`. The `openai/` prefix is part of the alias name. |
 | `ONTOLOGY_OLLAMA_EMBED_MODEL` | `bge-m3` | Embedding model (1024 dimensions). |
 | `ONTOLOGY_OLLAMA_NO_THINK` | `1` | The router adds `reasoning_effort: none`, so Ollama enforces JSON schemas. |
@@ -1055,12 +1103,19 @@ are overridden.
 - API keys are masked in logs, status responses and error bodies relayed from upstream.
 - Database names are restricted to `ontology` and `ontology_src_*`, so
   Ontology never touches other databases on a shared Postgres server.
-- `docker-compose.yml` publishes Postgres on `127.0.0.1` only, and its default
-  credentials (`ontology` / `ontology`) are for local use. To change them, set
-  `POSTGRES_USER` and `POSTGRES_PASSWORD` in `.env` before the first `docker compose up -d`
-  (Compose reads the same `.env`). The password is fixed when the data volume is first
-  created: on an existing volume, run `ALTER USER ... PASSWORD ...` in `psql`, or recreate
-  the volume with `docker compose down -v` (this deletes the data).
+- `docker-compose.yml` publishes Postgres and Ollama on `127.0.0.1` only, and the default
+  Postgres credentials (`ontology` / `ontology`) are for local use. To change them, set
+  `POSTGRES_USER` and `POSTGRES_PASSWORD` in `.env` before the first `uv run onto init` (or
+  `docker compose up -d`). When `init` moves the bundled Postgres beside another server it
+  writes the defaults. The password is fixed when the data volume is first created: on an
+  existing volume, run `ALTER USER ... PASSWORD ...` in `psql`. The bundled Ollama has no
+  authentication, like a native one: any program on this computer can use it.
+- The containers keep their data in two Docker volumes, `ontology_ontology-pgdata` (the
+  catalog and every `ontology_src_*` database, so a copy of your loaded tables) and
+  `ontology_ontology-ollama` (the pulled models). They live in Docker's storage, not in the
+  checkout: `onto down --containers` and deleting the folder keep them. To erase the data,
+  stop the containers and remove them with `docker volume rm ontology_ontology-pgdata
+  ontology_ontology-ollama` (`docker compose down -v` also deletes the database volume).
 
 ### Remote access over Tailscale
 
@@ -1251,8 +1306,11 @@ The [guide's troubleshooting table](docs/GUIDE.md#12-troubleshooting) lists ever
 | Symptom | Fix |
 |---|---|
 | `up` says a port is in use | Set `ONTOLOGY_PORT` and/or `BACKEND_PORT` in `.env` (for example 7820 and 3121), then run `up` again. |
-| `docker compose up -d` fails on port 5432 | A local Postgres already listens there. Either set `POSTGRES_PORT=5433` in `.env` before `docker compose up -d`, or use that Postgres directly. |
-| `setup`: `extension "vector" is not available` | Install pgvector for your Postgres (`brew install pgvector`, or the `postgresql-17-pgvector` package), or use `docker compose`, which ships it. |
+| `init`: "Docker is not installed" / "Docker is installed but not running" | `init` needs Docker to start the bundled Postgres or Ollama. Start it (open Docker Desktop or OrbStack, `colima start`, or `sudo systemctl start docker`) or install it (the `fix:` line names the installer for your OS), then run `init` again. Or set `POSTGRES_*` to your own Postgres and install [Ollama](https://ollama.com/download). |
+| Another Postgres already uses port 5432 | Nothing to do: `init` leaves it alone and starts the bundled one on 55432 (or the next free port) when that server refuses the `ontology` login. To use that server instead, give `init` its `POSTGRES_*` in `.env`. Running `docker compose up -d` by hand: set `POSTGRES_PORT=5433` in `.env` first. |
+| Builds or embeddings are slow with the bundled Ollama on macOS | Docker on macOS has no GPU, so Ollama in a container runs on the CPU. Install [native Ollama](https://ollama.com/download) and start it, run `uv run onto down --containers`, remove `ollama` from `ONTOLOGY_COMPOSE_SERVICES` in `.env`, then `uv run onto setup` (it pulls `bge-m3` into the native one) and `uv run onto up`. |
+| The database is empty after updating (another checkout folder name) | `docker-compose.yml` now names its project `ontology`; before, the volume was named after the checkout folder. See [the database volume after an update](#the-database-volume-after-an-update) below. |
+| `setup`: `extension "vector" is not available` | Install pgvector for your Postgres (`brew install pgvector`, or the `postgresql-17-pgvector` package), or let `init` start the bundled Postgres in Docker, which ships it. |
 | `setup`: permission denied to create database | Give the user `CREATEDB`, or create the `ontology` database yourself. |
 | Chat model `openai/qwen3:8b` not found | Run `uv run onto setup` (or `setup --force-alias`). The `openai/` prefix is part of the Ollama alias name; `ollama list` should show it. |
 | `doctor` FAIL "vector tables": the embedder emits N dimensions | You switched embedding models after ingesting. Restore the old `*_EMBED_MODEL`, or remove every source (`source rm`) so that the vector tables are empty. An empty table is recreated automatically. |
@@ -1263,6 +1321,41 @@ The [guide's troubleshooting table](docs/GUIDE.md#12-troubleshooting) lists ever
 | Build calls fail with 429 `usage_limit` | Your Claude or ChatGPT plan limit is reached. Wait for the reset and run `build --resume`, or switch `ONTOLOGY_CHAT_PROVIDER`. |
 | Ingest fails with `PoolTimeout: couldn't get a connection after 30.00 sec` | An upstream connection points at a dropped `ontology_src_*` database. Run `uv run onto tools prune-connections` with the services up (`doctor` lists them under "upstream connections"). |
 | A build seems stuck | Run `uv run onto runs` and read `data/logs/`. Each chunk takes one to two minutes with `qwen3:8b`. |
+
+### The database volume after an update
+
+`docker-compose.yml` now sets the Compose project name to `ontology`, so the bundled
+containers are `ontology-db-1` / `ontology-ollama-1` and the database volume is
+`ontology_ontology-pgdata`, wherever the checkout lives. Before, Compose named them after
+the checkout folder (lower-cased): a checkout in `~/work/Ontology-dev` used the volume
+`ontology-dev_ontology-pgdata`. If your folder was named `ontology`, nothing changes.
+Otherwise the bundled Postgres now starts on a new, empty volume and your data is still in
+the old one. Find it:
+
+```bash
+docker volume ls --filter name=ontology-pgdata   # e.g. ontology-dev_ontology-pgdata (old), ontology_ontology-pgdata (new)
+docker ps -a --filter name=db-1                  # the old container, e.g. ontology-dev-db-1
+```
+
+- **Keep using the old volume as it is.** Stop the new container if `init` started it
+  (`uv run onto down --containers`), remove `db` from `ONTOLOGY_COMPOSE_SERVICES` in `.env`
+  so that `up` does not start it again, and start the old container yourself (`docker
+  start ontology-dev-db-1`) before `uv run onto up`. `init` and `up` then find it on the
+  configured port.
+- **Move the data to the new name** (once; both containers stopped; keep `POSTGRES_USER` /
+  `POSTGRES_PASSWORD` in `.env` at the values the old volume was created with):
+
+  ```bash
+  uv run onto down --containers                  # stops the new, empty one (if init started it)
+  docker stop ontology-dev-db-1                  # the old container, if it still runs
+  docker compose create db                       # makes sure the new volume exists
+  docker run --rm -v ontology-dev_ontology-pgdata:/from:ro -v ontology_ontology-pgdata:/to \
+    alpine sh -c 'rm -rf /to/* && cp -a /from/. /to/'
+  uv run onto up                                 # or `docker compose up -d` if ONTOLOGY_COMPOSE_SERVICES has no db
+  uv run onto source list                        # your sources are back
+  ```
+
+  Remove the old volume later with `docker volume rm ontology-dev_ontology-pgdata`.
 
 ## Development
 

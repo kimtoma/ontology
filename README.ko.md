@@ -30,25 +30,67 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 
 ```
 git clone --recurse-submodules https://github.com/kimtoma/ontology.git && cd ontology
-docker compose up -d            # or point POSTGRES_* in .env at your own Postgres 17 + pgvector
 uv sync
-uv run onto init        # checks what is installed, picks a model, writes .env, runs setup
-uv run onto demo        # builds the quickstart sample set, exports it and opens the web UI
+uv run onto init        # starts Postgres/Ollama in Docker when needed, picks a model, writes
+                        # .env, runs setup, starts the services and builds the quickstart sample
 ```
 
-필요한 것은 [uv](https://docs.astral.sh/uv/)가 있는 Python 3.12, Docker 또는
-[pgvector](https://github.com/pgvector/pgvector)를 쓸 수 있는 직접 운영하는 Postgres 17,
-[Ollama](https://ollama.com)(임베딩용이며, 구독이나 API를 쓰지 않으면 채팅용으로도 필요),
-그리고 HWP/PDF/Office 문서와 이미지를 읽으려면 Node.js 20 이상입니다.
+필요한 것:
+
+- [uv](https://docs.astral.sh/uv/)가 있는 Python 3.12
+- Docker(Docker Desktop, [OrbStack](https://orbstack.dev), [colima](https://github.com/abiosoft/colima)
+  중 하나) **또는** [pgvector](https://github.com/pgvector/pgvector)를 쓸 수 있는 직접
+  운영하는 Postgres 17(`.env`에 `POSTGRES_*` 설정)
+- [Ollama](https://ollama.com)는 선택입니다. 응답하는 네이티브 Ollama가 있으면 `init`이 그것을
+  쓰고, 없으면 임베딩용 Ollama를 Docker로 띄웁니다. macOS에서는 Docker가 GPU를 쓰지 못하므로
+  (임베딩에는 충분하지만 채팅 모델로는 매우 느림) 네이티브 Ollama를 권장합니다.
+- HWP/PDF/Office 문서와 이미지를 읽으려면 Node.js 20 이상
+
 [가이드](docs/GUIDE.ko.md#3-시작하기-전에)에 "확인 방법" 명령이 붙은 점검 목록이 있습니다.
 
-- `init`은 번호가 붙은 일곱 단계(Postgres, 채팅 제공자, 임베딩, 문서, `.env`, `setup`, 요약)를
-  차례로 진행합니다. 쓸 수 있는 채팅 제공자를 감지해 준비된 첫 번째(claude, codex, ollama 순)를
-  제안합니다. `.env`에는 필요한 키만 쓰고, 기존 파일은 `.env.bak-<시각>`으로 백업합니다. API 키는
-  절대 묻지 않습니다. `--yes`는 감지한 기본값으로 진행하고, `--provider`, `--chat-model`,
-  `--docs/--no-docs`, `--vision-model`로 답을 미리 정할 수 있습니다. 여러 번 실행해도 안전하며,
-  `.env`에 이미 있는 제공자는 유지합니다.
-- `demo`는 서비스를 시작하고, 샘플 세트를 등록하고(`quick`, `quick-docs`; `--set hanbit`이면
+- `init`은 번호가 붙은 아홉 단계를 차례로 진행합니다.
+  1. **Postgres**: `POSTGRES_*`의 서버(기본 `localhost:5432`)를 씁니다. 이 컴퓨터에서 응답하는
+     서버가 없고 Docker가 실행 중이면 `docker-compose.yml`에 동봉된 `db` 서비스(Postgres 17 +
+     pgvector)를 시작합니다. 그 포트의 다른 Postgres가 로그인을 거부하면 그 서버는 건드리지
+     않고, 동봉된 Postgres를 55432부터 비어 있는 첫 포트에 띄운 뒤 `.env`에 `POSTGRES_*`를
+     씁니다. Docker가 없으면 운영체제에 맞는 설치·시작 방법을 출력하고 멈춥니다(종료 코드 2.
+     `--yes`가 없으면 먼저 다시 시도할지 묻습니다).
+  2. **채팅 제공자**: 쓸 수 있는 제공자를 감지해 준비된 첫 번째(claude, codex, ollama 순)를
+     제안합니다.
+  3. **임베딩**: 응답하는 Ollama의 `bge-m3`를 씁니다. 없으면 동봉된 `ollama` 서비스(compose
+     프로필 `ollama`)를 시작하고, `setup`이 HTTP로 `bge-m3`를 받아 넣습니다. macOS에서는
+     컨테이너 안의 Ollama가 CPU로만 돈다고 경고합니다.
+  4. **문서**: Node.js 20 이상이 있으면 kordoc과 OCR 모델을 설치합니다.
+  5. **`.env`**: 필요한 키만 쓰고, 기존 파일은 `.env.bak-<시각>`으로 백업합니다. API 키는
+     절대 묻지 않습니다.
+  6. **설정**: 데이터베이스, 마이그레이션, 모델(`onto setup`).
+  7. **서비스**: 컨테이너, 엔진 백엔드, 서비스를 시작하고(`onto up`) postgres·ollama·채팅
+     점검 표를 보여 줍니다. FAIL이 있으면 해결 방법과 함께 `init`이 멈춥니다.
+  8. **quickstart 샘플**: quickstart 샘플 세트를 빌드합니다(브라우저를 열지 않는 `onto demo`).
+     먼저 묻고, `--yes`나 `--demo`면 묻지 않고 빌드하며, `--no-demo`면 건너뜁니다. 이미 빌드된
+     샘플은 다시 빌드하지 않습니다.
+  9. **요약**: Postgres, 채팅, 임베딩, 문서, 비전, 컨테이너, UI 주소, `.env` 경로를 보여 주고,
+     문서 폴더·스프레드시트·Postgres 데이터베이스를 추가하는 `onto source add` 명령이 담긴
+     "내 데이터 가져오기" 안내를 출력합니다.
+
+  `--yes`는 감지한 기본값으로 진행하고(컨테이너도 묻지 않고 시작), `--provider`,
+  `--chat-model`, `--docs/--no-docs`, `--vision-model`, `--demo/--no-demo`로 답을 미리 정할 수
+  있습니다. 여러 번 실행해도 안전합니다. `.env`에 이미 있는 제공자는 유지하고, 실행 중인
+  컨테이너는 그대로 쓰며, 빌드된 샘플은 건너뜁니다.
+- `init`이 시작한 컨테이너는 `ONTOLOGY_COMPOSE_SERVICES`(`db`, `ollama`)에 기록됩니다.
+  `onto up`은 서비스보다 먼저 이 컨테이너들을 다시 시작하고(예: 재부팅 후), `onto down`은
+  서비스만 멈추며, `onto down --containers`는 컨테이너까지 멈춥니다. `onto stop`은 `down`과
+  같은 명령입니다. 멈춰도 볼륨(데이터베이스가 든 `ontology-pgdata`, 모델이 든
+  `ontology-ollama`)은 남습니다.
+- 첫 실행은 빌드 자체보다 오래 걸립니다. macOS + colima + claude 제공자 환경에서
+  `uv run onto init --yes`는 이미지 다운로드, 컨테이너로 `bge-m3`(1.2 GB) 받기, quickstart
+  빌드(이 중 약 9분)까지 모두 합쳐 약 16분 걸렸습니다(2026-11-29). 그 환경에서는 5432 포트를
+  다른 Postgres가 쓰고 있어서 동봉된 Postgres가 55432로 떴습니다.
+- 데이터베이스를 직접 띄워도 됩니다. `docker compose up -d`는 예전처럼 `db`만 시작하고,
+  아니면 `POSTGRES_*`를 내 서버로 지정하세요. 그러면 `init`은 그 서버를 쓰되 기록하지 않으므로,
+  시작과 중지는 직접 해야 합니다.
+- 결과는 `uv run onto ui`로 엽니다(`init`의 마지막 줄도 이 명령을 알려 줍니다).
+- `demo`(8단계가 브라우저 없이 실행하는 명령)는 서비스를 시작하고, 샘플 세트를 등록하고(`quick`, `quick-docs`; `--set hanbit`이면
   `hanbit`, `hanbit-docs`, `hanbit-images`), 제공자별 예상 빌드 시간을 출력한 뒤, 단계마다
   소요 시간을 보여 주며 빌드하고, 내보내기를 하고 웹 UI를 엽니다. `--resume`은 중단된 빌드를
   이어 가고, `--replace`는 같은 이름에 다른 데이터를 가진 소스를 교체하며, `--no-open`은
@@ -58,6 +100,7 @@ uv run onto demo        # builds the quickstart sample set, exports it and opens
 <summary>수동 단계 (init/demo가 하는 일)</summary>
 
 ```
+docker compose up -d            # Postgres (`--profile ollama up -d` adds Ollama), or your own server
 cp .env.example .env            # then edit the provider settings
 uv run onto setup       # add --docs for HWP/PDF/DOCX/PPTX/XLSX and image OCR via kordoc
 uv run onto up
@@ -130,7 +173,10 @@ Clone https://github.com/kimtoma/ontology into ~/ontology and run `scripts/boots
 체크아웃의 샘플 데이터베이스 `ontology_src_quick*`를 교체합니다). 셸에서
 `ONTOLOGY_PORT`/`BACKEND_PORT`로 준 포트는 `.env`에 저장됩니다. 종료 코드가 다음 할
 일을 알려 줍니다. 3은 제공자 CLI에 로그인되어 있지 않다는 뜻이고, 4는 빠진 사전 조건(Docker
-또는 `POSTGRES_*`로 지정한 내 Postgres, 임베딩용 Ollama, uv, git)과 설치 방법을 출력합니다.
+또는 `POSTGRES_*`로 지정한 내 Postgres, 임베딩용 Ollama 또는 Docker, uv, git)과 설치 방법을
+출력합니다. Docker가 실행 중이면 `onto init`이 동봉된 Postgres와 Ollama 컨테이너를 직접
+띄웁니다. 이미지와 `bge-m3`를 내려받는 첫 실행은 더 오래 걸립니다(측정에서 약 16분,
+[빠른 시작](#빠른-시작) 참고).
 
 **Claude Enterprise(그리고 Team, Pro, Max).** API 키가 필요 없습니다. Ontology는
 로그인되어 있는 `claude` CLI를 호출합니다. claude.ai 로그인만 지원하며, Amazon Bedrock,
@@ -594,12 +640,12 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 
 | 명령 | 하는 일 |
 |---|---|
-| `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--yes] [--env PATH]` | 단계별 설정: Postgres 확인(`docker compose up -d` 후 재시도), 채팅 제공자·임베딩·문서 감지와 선택, `.env` 작성(다른 줄은 유지, 기존 파일은 백업), `setup` 실행. `.env`에 이미 있는 제공자·임베딩 선택은 유지합니다(추천은 힌트로만 표시). `--yes`는 아무것도 묻지 않으며, Postgres가 꺼져 있거나 고른 CLI가 로그인되지 않았으면 해결 방법과 함께 종료 코드 2로 끝납니다. |
+| `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--demo/--no-demo] [--yes] [--env PATH]` | 아홉 단계 설정: Postgres(로컬에서 응답하는 서버가 없고 Docker가 실행 중이면 동봉된 `db` 컨테이너를 시작하고, 다른 Postgres가 포트를 차지한 채 로그인을 거부하면 55432부터 비어 있는 첫 포트에 띄움), 채팅 제공자, 임베딩(응답하는 Ollama가 없으면 동봉된 `ollama` 컨테이너를 시작), 문서, `.env`(다른 줄은 유지, 기존 파일은 백업), `setup`, 서비스 시작과 점검 표, quickstart 샘플(`--demo`는 빌드, `--no-demo`는 건너뜀. 기본은 묻고, `--yes`면 빌드하며, 이미 빌드됐으면 건너뜀), UI 주소와 내 데이터 추가 명령이 담긴 요약. 시작한 컨테이너는 `ONTOLOGY_COMPOSE_SERVICES`에 기록합니다. `.env`에 이미 있는 제공자·임베딩 선택은 유지합니다(추천은 힌트로만 표시). `--yes`는 아무것도 묻지 않으며, Postgres나 Ollama가 없는데 Docker로 띄울 수 없거나 고른 CLI가 로그인되지 않았으면 해결 방법과 함께 종료 코드 2로 끝납니다. |
 | `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace]` | 서비스 시작(`ontology_src_*` 데이터베이스가 사라진 업스트림 연결은 정리하고, 살아 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 다른 체크아웃이 카탈로그를 공유할 수 있으므로 알리기만 함), 샘플 세트 소스 등록(이미 등록된 것은 유지, 같은 이름에 다른 데이터를 가진 소스는 데이터베이스와 추출된 개념이 삭제되므로 확인을 받거나 `--replace`일 때만 교체), 제공자별 예상 빌드 시간 출력, 단계별 시간과 함께 빌드, 내보내기, 웹 UI 열기. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | 모든 채팅 제공자 표시(사용 가능, 로그인, 모델, 마지막 테스트, 해결 방법), 테스트 호출 한 번, 또는 `.env`의 제공자 전환(셸 변수가 파일보다 우선하면 경고, API 키는 명령줄로 받지 않음). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | 멱등 준비 작업: 카탈로그 데이터베이스와 `vector`, `pg_trgm` 확장을 만들고, 마이그레이션을 실행하고, Ollama 모델(설정했다면 `ONTOLOGY_VISION_MODEL`도)을 받아 `openai/qwen3:8b` 별칭을 만들며, `--docs`를 주면 kordoc과 OCR 모델을 설치합니다(`--skip-ocr-models`는 모델을 뺍니다). |
 | `onto doctor [--skip-models]` | Postgres, pgvector, 마이그레이션, 모델 엔드포인트, 벡터 테이블, 포트, (서비스가 켜져 있으면) 고아 업스트림 연결을 점검합니다. |
-| `onto up` / `down` / `status` | 엔진 백엔드와 서비스를 시작, 중지하거나 상태를 보여 줍니다. |
+| `onto up` / `down [--containers]` / `stop [--containers]` / `status` | 엔진 백엔드와 서비스를 시작, 중지하거나 상태를 보여 줍니다. `up`은 먼저 `ONTOLOGY_COMPOSE_SERVICES`의 컨테이너를 시작하고, `down --containers`는 그 컨테이너까지 멈춥니다(볼륨은 유지되며 `up`으로 다시 시작). `stop`은 `down`과 같은 명령입니다. |
 | `onto restart [--only backend]` | 서비스와 백엔드를 재시작해 둘 다 현재 `.env`를 읽게 합니다(설정 페이지가 저장 후 하는 일). `down` + `up`처럼 진행 중인 빌드를 기다리지 않습니다(설정 페이지는 그때 거절). |
 | `onto ui [--no-browser]` | 웹 UI URL을 출력하고 엽니다. |
 | `onto source add <path\|db-url> --name N [--kind structured\|documents] [--recursive]` | 소스를 등록합니다. 정형 소스는 `ontology_src_<name>`에 적재됩니다. |
@@ -872,12 +918,13 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 | `ONTOLOGY_DEBUG` | `0` | `1`이면 예상하지 못한 CLI 오류의 전체 트레이스백을 출력합니다. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | 벡터 테이블 설정을 감싸는 Postgres 권고 잠금(advisory lock)의 최대 대기 시간. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | SQLite 저장소 잠금의 최대 총 대기 시간. |
-| `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres 서버. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres 서버. 다른 서버 옆에 동봉된 Postgres를 띄울 때 `init`이 포트(55432 또는 그다음 빈 포트)를 씁니다. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres 자격 증명. 이 사용자에게 데이터베이스 생성 권한이 있어야 합니다. |
 | `POSTGRES_DATABASE` | `ontology` | 카탈로그 데이터베이스. 소스 데이터베이스 이름은 `ontology_src_<source>`이며, Ontology는 다른 이름을 모두 거부합니다. 카탈로그 이름은 `ontology_src_`로 시작할 수 없으며(소스 데이터베이스용으로 예약), 그런 값은 설정을 읽을 때 거부됩니다. |
+| `ONTOLOGY_COMPOSE_SERVICES` | 없음 | `init`이 시작한 `docker-compose.yml` 서비스(`db`, `ollama`; 쉼표로 구분). `up`이 다시 시작하고 `down --containers`가 멈춥니다. 비어 있으면 Postgres와 Ollama를 직접 운영한다는 뜻입니다. |
 | `ONTOLOGY_CHAT_PROVIDER` | `ollama` | `ollama`, `openai`(임의의 OpenAI 호환 엔드포인트), `claude` 또는 `codex`(로그인된 CLI, 위 참고). |
 | `ONTOLOGY_EMBED_PROVIDER` | `ollama` | `ollama` 또는 `openai`. |
-| `ONTOLOGY_OLLAMA_ENDPOINT` | `http://localhost:11434/v1` | Ollama의 OpenAI 호환 엔드포인트. |
+| `ONTOLOGY_OLLAMA_ENDPOINT` | `http://localhost:11434/v1` | Ollama의 OpenAI 호환 엔드포인트. 동봉된 Ollama 컨테이너도 이 포트로 게시됩니다. Ollama가 아닌 프로그램이 11434를 쓰고 있으면 `init`이 11435 또는 그다음 빈 포트로 옮깁니다. |
 | `ONTOLOGY_OLLAMA_CHAT_MODEL` | `openai/qwen3:8b` | 채팅 모델: `setup`이 만드는 `qwen3:8b`의 별칭(`num_ctx` 16384, 사고 모드 끔). `openai/` 접두사는 별칭 이름의 일부입니다. |
 | `ONTOLOGY_OLLAMA_EMBED_MODEL` | `bge-m3` | 임베딩 모델(1024차원). |
 | `ONTOLOGY_OLLAMA_NO_THINK` | `1` | 라우터가 `reasoning_effort: none`을 추가해 Ollama가 JSON 스키마를 강제하게 합니다. |
@@ -984,12 +1031,19 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 - API 키는 로그, 상태 응답, 업스트림에서 전달되는 오류 본문에서 마스킹됩니다.
 - 데이터베이스 이름은 `ontology`와 `ontology_src_*`로 제한되므로, 공유 Postgres 서버의
   다른 데이터베이스는 절대 건드리지 않습니다.
-- `docker-compose.yml`은 Postgres를 `127.0.0.1`에만 게시하며, 기본 자격 증명
-  (`ontology` / `ontology`)은 로컬 사용용입니다. 바꾸려면 처음 `docker compose up -d`를
-  실행하기 전에 `.env`의 `POSTGRES_USER`와 `POSTGRES_PASSWORD`를 설정하세요(Compose도 같은
-  `.env`를 읽습니다). 비밀번호는 데이터 볼륨이 처음 만들어질 때 고정됩니다. 기존 볼륨이라면
-  `psql`에서 `ALTER USER ... PASSWORD ...`를 실행하거나, `docker compose down -v`로 볼륨을 다시
-  만드세요(데이터가 삭제됩니다).
+- `docker-compose.yml`은 Postgres와 Ollama를 `127.0.0.1`에만 게시하며, Postgres 기본 자격
+  증명(`ontology` / `ontology`)은 로컬 사용용입니다. 바꾸려면 처음 `uv run onto init`(또는
+  `docker compose up -d`)을 실행하기 전에 `.env`의 `POSTGRES_USER`와 `POSTGRES_PASSWORD`를
+  설정하세요. `init`이 다른 서버 옆으로 동봉된 Postgres를 옮길 때는 기본값을 씁니다. 비밀번호는
+  데이터 볼륨이 처음 만들어질 때 고정되므로, 기존 볼륨이라면 `psql`에서
+  `ALTER USER ... PASSWORD ...`를 실행하세요. 동봉된 Ollama는 네이티브 Ollama처럼 인증이
+  없어서 이 컴퓨터의 어떤 프로그램이든 쓸 수 있습니다.
+- 컨테이너의 데이터는 Docker 볼륨 두 개에 있습니다. `ontology_ontology-pgdata`(카탈로그와 모든
+  `ontology_src_*` 데이터베이스, 즉 적재한 표의 사본)와 `ontology_ontology-ollama`(내려받은
+  모델)입니다. 볼륨은 체크아웃 폴더가 아니라 Docker 저장소에 있으므로 `onto down --containers`를
+  해도, 폴더를 지워도 남습니다. 데이터를 지우려면 컨테이너를 멈춘 뒤
+  `docker volume rm ontology_ontology-pgdata ontology_ontology-ollama`로 삭제하세요
+  (`docker compose down -v`도 데이터베이스 볼륨을 삭제합니다).
 
 ### Tailscale로 원격 접속
 
@@ -1162,8 +1216,11 @@ tokens revoke <id>`).
 | 증상 | 해결 |
 |---|---|
 | `up`이 포트가 사용 중이라고 함 | `.env`에서 `ONTOLOGY_PORT`와/또는 `BACKEND_PORT`를 바꾸고(예: 7820과 3121) `up`을 다시 실행합니다. |
-| `docker compose up -d`가 5432 포트에서 실패 | 로컬 Postgres가 이미 그 포트를 쓰고 있습니다. `docker compose up -d` 전에 `.env`에 `POSTGRES_PORT=5433`을 설정하거나, 그 Postgres를 직접 사용하세요. |
-| `setup`: `extension "vector" is not available` | 사용하는 Postgres에 pgvector를 설치하거나(`brew install pgvector`, 또는 `postgresql-17-pgvector` 패키지), pgvector가 포함된 `docker compose`를 사용하세요. |
+| `init`: "Docker가 설치되어 있지 않아" / "Docker가 설치되어 있지만 실행 중이 아니어서" | 동봉된 Postgres나 Ollama를 띄우려면 Docker가 필요합니다. Docker를 시작하거나(Docker Desktop이나 OrbStack 열기, `colima start`, `sudo systemctl start docker`) 설치한 뒤(`조치:` 줄에 운영체제별 설치 방법이 나옵니다) `init`을 다시 실행하세요. 아니면 `POSTGRES_*`를 직접 운영하는 Postgres로 지정하고 [Ollama](https://ollama.com/download)를 설치하세요. |
+| 다른 Postgres가 이미 5432 포트를 씀 | 할 일이 없습니다. 그 서버가 `ontology` 로그인을 거부하면 `init`은 그 서버를 건드리지 않고 동봉된 Postgres를 55432(또는 그다음 빈 포트)에 띄웁니다. 그 서버를 쓰려면 `.env`에 그 서버의 `POSTGRES_*`를 적으세요. `docker compose up -d`를 직접 실행한다면 먼저 `.env`에 `POSTGRES_PORT=5433`을 설정하세요. |
+| macOS에서 동봉된 Ollama로 빌드나 임베딩이 느림 | macOS의 Docker는 GPU를 쓰지 못해 컨테이너 안의 Ollama가 CPU로 돕니다. [네이티브 Ollama](https://ollama.com/download)를 설치해 실행하고, `uv run onto down --containers` 후 `.env`의 `ONTOLOGY_COMPOSE_SERVICES`에서 `ollama`를 빼고, `uv run onto setup`(네이티브 Ollama에 `bge-m3`를 받음)과 `uv run onto up`을 실행하세요. |
+| 업데이트 후 데이터베이스가 비어 있음(체크아웃 폴더 이름이 `ontology`가 아님) | 이제 `docker-compose.yml`이 프로젝트 이름을 `ontology`로 정합니다. 예전에는 볼륨 이름이 체크아웃 폴더 이름을 따랐습니다. 아래 [업데이트 후 데이터베이스 볼륨](#업데이트-후-데이터베이스-볼륨)을 보세요. |
+| `setup`: `extension "vector" is not available` | 사용하는 Postgres에 pgvector를 설치하거나(`brew install pgvector`, 또는 `postgresql-17-pgvector` 패키지), pgvector가 포함된 동봉 Postgres를 `init`이 Docker로 띄우게 하세요. |
 | `setup`: 데이터베이스 생성 권한 없음 | 사용자에게 `CREATEDB` 권한을 주거나, `ontology` 데이터베이스를 직접 만드세요. |
 | 채팅 모델 `openai/qwen3:8b`를 찾을 수 없음 | `uv run onto setup`(또는 `setup --force-alias`)을 실행하세요. `openai/` 접두사는 Ollama 별칭 이름의 일부이며, `ollama list`에 보여야 합니다. |
 | `doctor`의 "vector tables" FAIL: 임베더가 N차원을 출력 | 적재 후에 임베딩 모델을 바꿨습니다. 이전 `*_EMBED_MODEL`로 되돌리거나, 벡터 테이블이 비도록 모든 소스를 제거(`source rm`)하세요. 빈 테이블은 자동으로 다시 만들어집니다. |
@@ -1174,6 +1231,40 @@ tokens revoke <id>`).
 | 빌드 호출이 429 `usage_limit`로 실패 | Claude 또는 ChatGPT 요금제 한도에 닿았습니다. 초기화를 기다린 뒤 `build --resume`을 실행하거나, `ONTOLOGY_CHAT_PROVIDER`를 바꾸세요. |
 | 적재가 `PoolTimeout: couldn't get a connection after 30.00 sec`로 실패 | 업스트림 연결이 삭제된 `ontology_src_*` 데이터베이스를 가리킵니다. 서비스를 켠 상태에서 `uv run onto tools prune-connections`를 실행하세요(`doctor`의 "upstream connections" 행에 나옵니다). |
 | 빌드가 멈춘 것 같음 | `uv run onto runs`를 실행하고 `data/logs/`를 읽어 보세요. `qwen3:8b`로는 청크 하나에 1~2분이 걸립니다. |
+
+### 업데이트 후 데이터베이스 볼륨
+
+이제 `docker-compose.yml`이 Compose 프로젝트 이름을 `ontology`로 정하므로, 체크아웃이 어디에
+있든 동봉된 컨테이너는 `ontology-db-1` / `ontology-ollama-1`, 데이터베이스 볼륨은
+`ontology_ontology-pgdata`입니다. 예전에는 Compose가 체크아웃 폴더 이름(소문자로 바꾼 것)을
+붙였습니다. 예를 들어 `~/work/Ontology-dev`의 체크아웃은 `ontology-dev_ontology-pgdata`
+볼륨을 썼습니다. 폴더 이름이 `ontology`였다면 바뀌는 것이 없습니다. 아니라면 동봉된 Postgres가
+이제 새 빈 볼륨으로 뜨고, 데이터는 예전 볼륨에 그대로 있습니다. 먼저 찾아보세요.
+
+```bash
+docker volume ls --filter name=ontology-pgdata   # e.g. ontology-dev_ontology-pgdata (old), ontology_ontology-pgdata (new)
+docker ps -a --filter name=db-1                  # the old container, e.g. ontology-dev-db-1
+```
+
+- **예전 볼륨을 그대로 계속 쓰기.** `init`이 새 컨테이너를 띄웠다면 멈추고
+  (`uv run onto down --containers`), `up`이 다시 띄우지 않도록 `.env`의
+  `ONTOLOGY_COMPOSE_SERVICES`에서 `db`를 뺀 뒤, `uv run onto up` 전에 예전 컨테이너를 직접
+  시작하세요(`docker start ontology-dev-db-1`). 그러면 `init`과 `up`이 설정된 포트에서 그
+  서버를 찾습니다.
+- **데이터를 새 이름으로 옮기기**(한 번만, 두 컨테이너를 모두 멈춘 상태에서. `.env`의
+  `POSTGRES_USER` / `POSTGRES_PASSWORD`는 예전 볼륨을 만들 때의 값으로 두세요):
+
+  ```bash
+  uv run onto down --containers                  # stops the new, empty one (if init started it)
+  docker stop ontology-dev-db-1                  # the old container, if it still runs
+  docker compose create db                       # makes sure the new volume exists
+  docker run --rm -v ontology-dev_ontology-pgdata:/from:ro -v ontology_ontology-pgdata:/to \
+    alpine sh -c 'rm -rf /to/* && cp -a /from/. /to/'
+  uv run onto up                                 # or `docker compose up -d` if ONTOLOGY_COMPOSE_SERVICES has no db
+  uv run onto source list                        # your sources are back
+  ```
+
+  예전 볼륨은 나중에 `docker volume rm ontology-dev_ontology-pgdata`로 지우세요.
 
 ## 개발
 

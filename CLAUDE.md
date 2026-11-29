@@ -15,7 +15,8 @@ scripts/bootstrap.sh --dry-run                      # print the plan only
 ```
 
 If the user asks to set Ontology up, run the bootstrap (or the
-`/setup-ontology` skill in `.claude/skills/`). It takes about 10 minutes: run it in the
+`/setup-ontology` skill in `.claude/skills/`). It takes about 10 minutes (up to ~16 on a
+first run that downloads the Docker images and `bge-m3`): run it in the
 background (always with `--yes`; without a terminal it exits 2) and wait. Exit code 3 means the provider CLI is
 not logged in: ask the user to run `claude auth login` (Claude Enterprise/Team: the
 organization account) themselves, then run the script again. Exit code 4 names a missing
@@ -33,7 +34,8 @@ uv run onto demo --set quickstart --no-open          # up, register samples, bui
 uv run onto ui                                       # http://127.0.0.1:7800/ui/ (ONTOLOGY_PORT)
 uv run onto doctor                                   # every check with a remedy
 uv run ontology doctor                               # `onto` is a short alias of `ontology`
-uv run onto down                                     # stop the services (--containers: also Docker)
+uv run onto down                                     # stop the services (--containers: also Docker;
+#   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
 #   ontology revisions|diff|concept|graph, runs show|logs|cancel, source freshness,
 #   samples list|load, exports list|show|get|zip, playground chat|sql|sparql|index,

@@ -18,8 +18,9 @@ description: Set up and run Ontology locally in one go — check prerequisites, 
    company, `--no-demo` to stop after configuration, `--lang ko` (or
    `ONTOLOGY_LANG=ko`) when the user writes in Korean. Use `--dry-run` first if the
    user wants to see the plan. The whole run takes about 10 minutes (the quickstart build
-   alone is about 8): run it in the background and wait for it to finish, or give the
-   command a timeout of at least 15 minutes. Always pass `--yes` from an agent's shell;
+   alone is about 8), up to about 16 on a first run where `onto init` downloads the
+   Postgres and Ollama Docker images and `bge-m3`: run it in the background and wait for it
+   to finish, or give the command a timeout of at least 20 minutes. Always pass `--yes` from an agent's shell;
    without a terminal the script exits 2 otherwise.
 3. Handle the exit code:
    - `0`: done.
@@ -27,8 +28,10 @@ description: Set up and run Ontology locally in one go — check prerequisites, 
      themselves (Claude Enterprise/Team: sign in with the organization account) and
      confirm with `claude auth status`; then run the script again. Never handle their
      credentials.
-   - `4`: a prerequisite is missing (Docker or Postgres, Ollama, uv, git, the provider
-     CLI) or `claude auth status` could not be read (suggest `claude update`). Show the
+   - `4`: a prerequisite is missing (Docker or Postgres, Ollama or Docker, uv, git, the
+     provider CLI) or `claude auth status` could not be read (suggest `claude update`).
+     With Docker running, `onto init` starts Postgres and Ollama in containers itself, so
+     starting Docker (Docker Desktop, OrbStack, `colima start`) is usually the easiest fix. Show the
      hint the script printed; install it only if the user agrees, then re-run. If
      `claude` works in the user's terminal but not here, it is probably a shell alias: set
      `ONTOLOGY_CLAUDE_BIN=/path/to/claude` and re-run.
@@ -38,7 +41,9 @@ description: Set up and run Ontology locally in one go — check prerequisites, 
 4. Report: the UI URL the script printed (`http://127.0.0.1:<port>/ui/`), the total time,
    and a short summary of what was built — the sample sources (`quick`, `quick-docs`), the
    snapshot revision and export folder from the `demo` output, and where to look next
-   (Ontology → Graph → Playground). Mention `uv run onto down` to stop the services.
+   (Ontology → Graph → Playground). Mention `uv run onto down` to stop the services
+   (`uv run onto down --containers` also stops the Postgres/Ollama containers `onto init`
+   started; their data volumes are kept) and `uv run onto up` to start everything again.
 
 Do not edit files under `vendor/`, do not print secrets, and only touch databases named
 `ontology` or `ontology_src_*`.

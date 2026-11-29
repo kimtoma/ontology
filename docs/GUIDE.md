@@ -69,8 +69,11 @@ and `--lang ko` change the defaults. The script is safe to run again in the same
 Postgres replaces the first one's sample databases, `ontology_src_quick*`). Ports
 given as `ONTOLOGY_PORT`/`BACKEND_PORT` in the shell are saved into `.env`. Its exit code
 says what to do next: 3 means the provider CLI is not logged in, 4 names a missing
-prerequisite (Docker or your own Postgres via `POSTGRES_*`, Ollama for the embeddings, uv,
-git) with its install hint.
+prerequisite (Docker or your own Postgres via `POSTGRES_*`; Ollama or Docker for the
+embeddings; uv, git) with its install hint. With Docker running, `onto init` starts
+the bundled Postgres and Ollama containers itself; a first run that downloads their images
+and `bge-m3` takes longer (about 16 minutes in our measured run, see
+[section 5](#5-the-10-minute-path)).
 
 **Claude Enterprise (and Team, Pro, Max).** No API key is needed: Ontology calls the
 `claude` CLI you are logged in to. Only the claude.ai login is supported; Claude Code set
@@ -100,8 +103,8 @@ It clones into `./ontology` (change it with `--dir`).
 
 ## 1. What you get in 10 minutes
 
-You type six short commands. Ontology checks your computer, writes its settings file, loads a
-small sample company ("한빛상사", a fictional Korean trading company: three tables of
+You type four short commands. Ontology checks your computer, starts the database it
+needs, writes its settings file, loads a small sample company ("한빛상사", a fictional Korean trading company: three tables of
 customers, contracts and invoices plus five policy documents), asks a language model to
 read all of it, and shows you one combined map of the business: which concepts exist
 (customer, contract, invoice, payment status, approver ...), how they relate, which table
@@ -147,13 +150,14 @@ Type each "how to check" command; if it prints a version, you have it.
 |---|---|---|---|
 | Python 3.12 and uv | Runs Ontology. uv installs the right Python by itself. | `uv --version` | https://docs.astral.sh/uv/ (one command) |
 | git | Downloads the project. | `git --version` | Xcode command line tools (macOS) or your package manager |
-| Docker **or** Postgres 17 with pgvector | The database that holds your tables and the engine's catalog. Docker starts the right one with one command. | `docker --version` or `psql --version` | https://docs.docker.com/get-docker/, or `brew install postgresql@17 pgvector` |
+| Docker **or** Postgres 17 with pgvector | The database that holds your tables and the engine's catalog. With Docker running, `init` starts the right one by itself. Docker Desktop, OrbStack and colima all work. | `docker info` (it must show a `Server:` section, which means Docker is running) or `psql --version` | https://docs.docker.com/get-docker/, https://orbstack.dev, or `brew install colima docker docker-compose && colima start` (macOS); or `brew install postgresql@17 pgvector` |
 | **One** model provider: Ollama, a Claude subscription, a ChatGPT subscription, or an OpenAI-compatible API key | The language model that reads your data. Section 4 helps you choose. | `ollama list` / `claude auth status` / `codex login status` | https://ollama.com, https://claude.com/claude-code, https://developers.openai.com/codex |
-| Ollama, even with a subscription | Embeddings (turning text into numbers so similar concepts are found). Only the small `bge-m3` model (1.2 GB) is needed unless Ollama is also your chat model. An OpenAI-compatible embedding endpoint works instead. | `ollama list` | https://ollama.com |
+| Ollama (optional) | Embeddings (turning text into numbers so similar concepts are found), even with a subscription. Only the small `bge-m3` model (1.2 GB) is needed unless Ollama is also your chat model. Without Ollama, `init` runs it in Docker. On macOS install the native app anyway: Docker there has no GPU, which is fine for embeddings but very slow for a chat model. An OpenAI-compatible embedding endpoint works instead. | `ollama list` | https://ollama.com/download |
 | Node.js 20 or newer (optional) | Reading HWP/HWPX, PDF, DOCX, PPTX, XLS/XLSX documents and images (OCR). Without it, Markdown, text, HTML, CSV and `.doc` documents still work. | `node --version` | https://nodejs.org |
 
-Disk space (estimate): about 2 GB for the project and its tools, plus 5 GB for the `qwen3:8b` model
-if you use Ollama for chat.
+Disk space (estimate): about 2 GB for the project and its tools, about 2 GB more for the Docker
+images when `init` starts the database and Ollama in Docker, 1.2 GB for `bge-m3`, plus 5 GB
+for the `qwen3:8b` model if you use Ollama for chat.
 
 ## 4. Choose a model provider
 
@@ -193,68 +197,104 @@ terminal on the computer that runs Ontology.
 
 ## 5. The 10-minute path
 
-Open a terminal and type these commands one at a time. The comments say what each one
-prints.
+Start Docker first (Docker Desktop, OrbStack or `colima start`), or have your own Postgres
+ready. Then open a terminal and type these commands one at a time. The text below says
+what each one prints.
 
 ```
 git clone --recurse-submodules https://github.com/kimtoma/ontology.git
 cd ontology
-docker compose up -d
 uv sync
 uv run onto init
-uv run onto demo
 ```
 
 **`git clone ...` and `cd ontology`** download the project and the NVIDIA engine it
 builds on into a folder named `ontology`, then move into it. Every later command runs
 in this folder.
 
-**`docker compose up -d`** starts a Postgres database in the background and prints
-`Container ontology-db-1 Started`. If you already run Postgres 17 with pgvector,
-skip it and put your server's `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER` and
-`POSTGRES_PASSWORD` into a file named `.env` in this folder instead.
+If you use your own Postgres 17 with pgvector instead of Docker, put its `POSTGRES_HOST`,
+`POSTGRES_PORT`, `POSTGRES_USER` and `POSTGRES_PASSWORD` into a file named `.env` in this
+folder before `init`.
 
 **`uv sync`** installs Python and every library into `.venv`. The first time it downloads
 a few hundred megabytes; it ends with `Installed N packages`.
 
-**`uv run onto init`** asks a few questions and writes `.env`. It prints seven
-numbered steps:
+**`uv run onto init`** asks a few questions, starts what is missing and builds a sample.
+It prints nine numbered steps. This is a first run on a Mac where another Postgres already
+used port 5432 and Ollama was not installed (shortened):
 
 ```
-[1/7] Postgres
-  ok    database ontology (exists) on localhost:5432 as ontology; extensions: pg_trgm 1.6, vector 0.8.7
+[1/9] Postgres
+  FAIL  cannot prepare database ontology on localhost:5432 as ontology: ... role "ontology" does not exist
+  note  another Postgres answers on port 5432 and refuses this login: it is left alone; the bundled one goes on port 55432
+  Start the bundled Postgres 17 + pgvector in Docker on port 55432? [Y/n]:
+  ...   starting the bundled Postgres (docker compose, port 55432; the first run downloads the image)
+  set   POSTGRES_PORT: (unset) -> 55432
+  set   ONTOLOGY_COMPOSE_SERVICES: (unset) -> db
+  ok    database ontology (exists) on localhost:55432 as ontology; extensions: pg_trgm 1.6, vector 0.8.7
 
-[2/7] Chat provider
+[2/9] Chat provider
   PROVIDER  FOUND  LOGGED IN  NOTE
-  ollama    yes    yes        http://localhost:11434 has openai/qwen3:8b, bge-m3
+  ollama    no     no         start Ollama (`ollama serve`)
   openai    no     no         set ONTOLOGY_OPENAI_BASE_URL in .env
   claude    yes    yes        logged in (claude.ai, max)
   codex     yes    yes        logged in (ChatGPT)
   Chat provider [claude]:
+
+[3/9] Embeddings
+  No Ollama is running. Start the bundled Ollama in Docker on port 11434? [Y/n]:
+  ...   starting the bundled Ollama (docker compose, port 11434; the first run downloads the image)
+  warn  Ollama in Docker runs on the CPU on macOS (no Metal GPU): fine for embeddings; native Ollama (https://ollama.com/download) is faster
+  ok    embeddings: ollama bge-m3 (pulled by setup, bundled Ollama in Docker)
+...
+[7/9] Services (containers, backend, web service)
+  CHECK          STATUS  DETAIL
+  postgres       OK      ontology@localhost:55432 (server 17.12)
+  ollama         OK      http://localhost:11434 has bge-m3
+  chat provider  OK      claude claude-sonnet-5-5 via http://127.0.0.1:7800/v1 (from .env): logged in (claude.ai, max)
+
+[8/9] Quickstart sample
+  Build the quickstart sample now (a few minutes) to try the UI? [Y/n]:
+  ...
+[9/9] Summary
+  ITEM        VALUE
+  postgres    localhost:55432/ontology
+  chat        claude claude-sonnet-5-5
+  embeddings  ollama bge-m3
+  documents   kordoc + OCR
+  vision      off (images: OCR text only)
+  containers  db, ollama
+  ui          http://127.0.0.1:7800/ui/
+  .env        /Users/you/ontology/.env
 ```
 
-It suggests the first ready provider (claude, then codex, then ollama). Press Enter to
-accept, or type another name. Then it asks whether to install the document reader
-(kordoc, with its OCR models of about 18 MB) when Node.js is present: answer `y` unless you
-only have Markdown, text, HTML, CSV and `.doc` files. Steps 5 and 6 write `.env` (an
-existing file is first copied to `.env.bak-<time>`), prepare the database and check the
-model with one test call:
+The `FAIL` in step 1 is expected there: the Postgres on port 5432 belongs to something
+else, so `init` leaves it alone and starts its own. When nothing uses port 5432, `init`
+starts the bundled Postgres there; when your own Postgres accepts the login, it simply
+uses it. Without Docker, `init` prints how to install or start it on your computer and
+stops; start Docker and run `init` again.
 
-```
-models: openai/qwen3:8b answers 'pong' with completion_tokens 2 (thinking off); embeddings bge-m3
-```
+In step 2 it suggests the first ready provider (claude, then codex, then ollama). Press
+Enter to accept, or type another name. If a native Ollama answers, step 3 uses it and
+starts no container. Step 4 asks whether to install the document reader (kordoc, with its
+OCR models of about 18 MB) when Node.js is present: answer `y` unless you only have
+Markdown, text, HTML, CSV and `.doc` files. Steps 5 and 6 write `.env` (an existing file is
+first copied to `.env.bak-<time>`), prepare the database and pull `bge-m3`. Step 7 starts
+the two background services and checks them. Step 8 builds the sample (below); `init`
+then ends with the summary, the "Bring your own data" commands (chapter 6) and `next: uv
+run onto ui`.
 
-The last line is `next: uv run onto demo` (with `--set hanbit` for any
-provider except Ollama, because the larger sample is quick there). `init` took 7 s (Ollama)
-and 9 s (Claude) in our rehearsals once the tools were installed; installing
-kordoc the first time adds about a minute (estimate). `init --yes` answers every question with the
-suggested value, and `--provider claude` (or `ollama`, `codex`, `openai`) picks the
-provider without asking.
+How long it takes: on our first run (macOS with colima, Claude) the whole `init --yes` took
+about 16 minutes, mostly downloading the two images and `bge-m3` and building the sample
+(about 9 minutes of it). Run again, it takes seconds: running containers are reused and a
+built sample is not rebuilt. `init --yes` answers every question with the suggested value,
+`--provider claude` (or `ollama`, `codex`, `openai`) picks the provider without asking, and
+`--no-demo` stops before the sample.
 
-**`uv run onto demo`** starts the two background services, registers the sample
-set as sources (`quick` for the tables, `quick-docs` for the documents), shows how long the
-first build should take with each provider, builds, exports and opens the web UI. While it
-builds it prints one line per step:
+**Step 8, the quickstart sample**, is `uv run onto demo` without the browser: it
+registers the sample set as sources (`quick` for the tables, `quick-docs` for the
+documents), shows how long the first build should take with each provider, builds and
+exports. While it builds it prints one line per step:
 
 ```
 [1/10] structured:quick:load: ok (0.3s)
@@ -264,9 +304,14 @@ builds it prints one line per step:
 ```
 
 At the end it prints a table of every step with its time, `build total`, the export folder
-(`exports/r0001`) and the address of the web UI (http://127.0.0.1:7800/ui/). Add
-`--set hanbit` for the full sample company (11 tables, 15 documents in 12 formats and 6
-images), and `--no-open` to keep the browser closed.
+(`exports/default/r0001`) and the address of the web UI (http://127.0.0.1:7800/ui/). Open
+it with `uv run onto ui`. Later, `uv run onto demo --set hanbit` builds the full sample
+company (11 tables, 15 documents in 12 formats and 6 images).
+
+**Stopping and starting again.** `uv run onto down` stops the two services;
+`uv run onto down --containers` (or `uv run onto stop --containers`) also stops the
+Postgres and Ollama containers that `init` started. Your data stays in their Docker
+volumes. `uv run onto up` starts everything again, for example after a restart.
 
 The **Get started** page follows along. Right after the services start, step 1 (models)
 is done and step 2 waits for data:
@@ -291,6 +336,21 @@ Status page then shows the new provider. From a terminal, `uv run onto provider 
 claude` followed by `uv run onto restart` does the same.
 
 ## 6. Bring your own data
+
+`init` ends with the short version of this chapter:
+
+```
+Bring your own data (then build):
+  uv run onto source add ~/company/docs --name docs --kind documents   # a folder of documents
+  uv run onto source add sales.xlsx --name sales                       # CSV/Excel/Parquet
+  uv run onto source add postgresql://user@host:5432/erp --name erp    # a Postgres database
+  uv run onto build
+  or in the web UI: http://127.0.0.1:7800/ui/sources
+```
+
+Each line adds one source; `uv run onto build` then builds them together with the sample
+into the next snapshot. The sections below say how to prepare the files and name the
+sources.
 
 ### Prepare the files
 
@@ -999,10 +1059,15 @@ same).
 | Symptom | Cause | What to type |
 |---|---|---|
 | `.env` WARN "missing: using the built-in defaults" | No settings file yet | `uv run onto init` |
-| `init stopped: Postgres is not reachable`, or doctor `postgres` FAIL | The database is not running, or `.env` points elsewhere | `docker compose up -d`, then `uv run onto init` again; with your own Postgres set `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_USER` / `POSTGRES_PASSWORD` in `.env` |
-| `docker compose up -d` fails on port 5432 | Another Postgres already uses the port | Set `POSTGRES_PORT=5433` in `.env` first, or use that Postgres |
+| `init stopped: Postgres is not reachable`, or doctor `postgres` FAIL | The database is not running, Docker is not there to start it, or `.env` points elsewhere | Start Docker and run `uv run onto init` again (it starts the bundled Postgres); after a restart `uv run onto up` starts it again. With your own Postgres set `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_USER` / `POSTGRES_PASSWORD` in `.env` |
+| `note  Docker is not installed` / `Docker is installed but not running` | `init` needs Docker to start the bundled Postgres or Ollama | Follow the `fix:` line: open Docker Desktop or OrbStack, or `colima start` (Linux: `sudo systemctl start docker`); install Docker if it is missing. Then `uv run onto init` again |
+| `note  another Postgres answers on port 5432 and refuses this login` | Another program's Postgres uses the port | Nothing: `init` starts its own on 55432 (or the next free port) and writes it into `.env`. To use that server instead, put its `POSTGRES_*` into `.env` |
+| `init stopped: embeddings need Ollama` | No Ollama answers and Docker cannot start one | Start Docker and run `init` again, or install Ollama (https://ollama.com/download) and start it |
+| Builds or embeddings are slow with the bundled Ollama (macOS) | Docker on macOS has no GPU, so Ollama in a container runs on the CPU | Install native Ollama and start it, `uv run onto down --containers`, remove `ollama` from `ONTOLOGY_COMPOSE_SERVICES` in `.env`, then `uv run onto setup` and `uv run onto up` |
+| `up`: "containers ... need Docker, which is not running" | `init` started containers, and Docker is stopped (for example after a restart) | Start Docker, then `uv run onto up` |
+| Your sources are gone after updating Ontology | Your checkout folder is not named `ontology`: the bundled database now uses a new Docker volume name, and the old data is in the old volume | `docker volume ls --filter name=ontology-pgdata` lists both; keep the old one or move its data as the [README](../README.md#the-database-volume-after-an-update) shows |
 | doctor `database ontology` FAIL "missing", or `alembic` WARN | The catalog is not prepared | `uv run onto setup` |
-| doctor `extension vector` FAIL | The Postgres server has no pgvector | `brew install pgvector` (or the `postgresql-17-pgvector` package), or use `docker compose`; then `uv run onto setup` |
+| doctor `extension vector` FAIL | The Postgres server has no pgvector | `brew install pgvector` (or the `postgresql-17-pgvector` package), or let `init` start the bundled Postgres in Docker; then `uv run onto setup` |
 | `setup`: permission denied to create database | The Postgres user cannot create databases | `ALTER USER <name> CREATEDB;` in `psql`, or create the `ontology` database yourself |
 | `init stopped: the claude CLI is not logged in`, doctor `chat provider` FAIL | Not logged in as this user | `claude auth login` (or `codex login`), then `uv run onto init` again |
 | doctor `chat provider` FAIL "install the claude CLI and log in" | The CLI is not installed, or `claude` on PATH is a wrapper | Install it; or set `ONTOLOGY_CLAUDE_BIN=/path/to/claude` (`ONTOLOGY_CODEX_BIN` for codex) in `.env` |
@@ -1010,7 +1075,7 @@ same).
 | `init stopped: ... needs a chat model name` / `openai embeddings need a model name` | `--yes` with openai and no model | Pass `--chat-model`, or set `ONTOLOGY_OPENAI_CHAT_MODEL` / `ONTOLOGY_OPENAI_EMBED_MODEL` in `.env` |
 | `warn  your shell sets KEY=..., which wins over .env` | A variable in your shell profile overrides `.env` | `unset KEY` and remove it from your shell profile |
 | `init stopped during setup` | The line above it names the failing part | Fix that, then `uv run onto init` again (safe to repeat) |
-| doctor `ollama` FAIL, or `warn  Ollama is not answering` | Ollama is not running | `ollama serve` (install from https://ollama.com) |
+| doctor `ollama` FAIL, or `note  Ollama is not answering` | Ollama is not running | `ollama serve` (install from https://ollama.com); with the bundled Ollama start Docker and run `uv run onto up` |
 | doctor `ollama` FAIL "models missing", or chat model `openai/qwen3:8b` not found | The models or the alias are not pulled | `uv run onto setup` (or `setup --force-alias`) |
 | doctor `model profile` FAIL/WARN | A provider value in `.env` is missing or not a known model | Set the `ONTOLOGY_OPENAI_*` / `_CLAUDE_*` / `_CODEX_*` values (see `.env.example`); for Ollama use an `openai/<name>` alias |
 | doctor `chat endpoint` FAIL "not bare JSON: schema not enforced" | Ollama ignores the answer format | Keep `ONTOLOGY_OLLAMA_NO_THINK` on (the default) and upgrade Ollama |

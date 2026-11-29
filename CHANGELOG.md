@@ -7,6 +7,39 @@ behaviour).
 
 ## Unreleased
 
+### Changed
+
+- **`onto init` sets up everything in nine steps.** Step 1 starts the bundled Postgres
+  (`db` in `docker-compose.yml`) when none answers locally and Docker is running; when
+  another Postgres on the port refuses the login, it is left alone and the bundled one goes
+  on the first free port from 55432 (`POSTGRES_*` written to `.env`). Without Docker it
+  prints how to install or start it for the OS and exits 2. Step 3 uses a native Ollama when
+  one answers, else starts the bundled `ollama` service (compose profile `ollama`) and pulls
+  `bge-m3` into it over HTTP; on macOS it warns that Ollama in a container runs on the CPU.
+  New steps 7 (services: `up` plus a check table), 8 (the quickstart sample, `--demo` /
+  `--no-demo`, built with `--yes`, skipped when already built) and 9 (summary with the UI
+  URL and a "Bring your own data" block). The quickstart is now
+  `git clone ... && cd ontology`, `uv sync`, `uv run onto init`; a manual
+  `docker compose up -d` still works. A first run on macOS with colima (claude provider,
+  image downloads, `bge-m3` pull and the quickstart build) took about 16 minutes.
+- **Containers are remembered.** The services `init` started are recorded in the new
+  `ONTOLOGY_COMPOSE_SERVICES` (`db`, `ollama`). `onto up` starts them first; `onto down
+  --containers` (also `onto stop`, the same command as `down`) stops them and keeps the
+  volumes `ontology-pgdata` and `ontology-ollama`.
+- **`scripts/bootstrap.sh`** no longer runs `docker compose` itself: with Docker running
+  it leaves Postgres and Ollama to `onto init --no-demo` and builds the sample in its own
+  demo step.
+
+### Upgrading
+
+- **The Compose project is now named `ontology`** (`name: ontology` in
+  `docker-compose.yml`), so the volumes are `ontology_ontology-pgdata` and
+  `ontology_ontology-ollama` wherever the checkout lives. A checkout whose folder was not
+  named `ontology` used `<folder>_ontology-pgdata` before: its bundled Postgres now starts
+  on a new, empty volume, and the data stays in the old one. `docker volume ls --filter
+  name=ontology-pgdata` lists both; the README ("The database volume after an update")
+  shows how to keep using the old volume or copy it to the new name.
+
 ### Added
 
 - **Brand mark (concept 6D "Daylight Orbit").** Favicons (SVG, 16/32/48 PNG, ICO), an
