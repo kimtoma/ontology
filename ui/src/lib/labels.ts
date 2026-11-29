@@ -178,13 +178,6 @@ export function fmtBytes(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function fmtDuration(start: string | null, end: string | null): string {
-  if (!start || !end) return ""
-  const s = (new Date(end).getTime() - new Date(start).getTime()) / 1000
-  if (!Number.isFinite(s) || s < 0) return ""
-  return fmtSecs(s)
-}
-
 const PROGRESS_LABEL = labelTable({
   chunks: "progress.chunks", concepts: "progress.concepts", documents: "progress.documents", files: "progress.files",
 })

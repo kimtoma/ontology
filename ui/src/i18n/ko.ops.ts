@@ -123,7 +123,6 @@ export const koOps: Record<keyof typeof enOps, string> = {
   "review.previous": "이전",
   "review.next": "다음",
   "review.keys": "단축키: j/k 이동 · a 수락 · r 거절",
-  "review.candidate": "후보",
   "review.confidence": "신뢰도 {n}",
   "review.new": "신규",
   "review.evidence": "근거",

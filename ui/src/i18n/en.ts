@@ -68,7 +68,6 @@ const enCore = {
   "common.close": "Close",
   "common.done": "Done",
   "common.fix": "Fix:",
-  "common.network": "Cannot reach the Ontology service (uv run onto up)",
 
   // label tables (lib/labels.ts)
   "kind.files": "Structured files",

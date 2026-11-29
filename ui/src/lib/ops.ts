@@ -4,7 +4,7 @@
 
 import { t, tn, type MessageKey } from "@/i18n/core"
 import type {
-  ExportEntry, FreshnessReason, OntologyDiff, OntologySummary, PendingCount, RevisionEntry, Run,
+  ExportEntry, FreshnessReason, OntologyDiff, OntologySummary, PendingCount, Run,
   SourceFreshness,
 } from "@/lib/api"
 import { isActiveRun, latestExport } from "@/lib/checklist"
@@ -61,12 +61,6 @@ export function deltaSummary(diff: OntologyDiff): DeltaSummary {
     axioms: ax.added + ax.removed + (ax.changed ?? 0),
     merges: mg.added + mg.removed,
   }
-}
-
-/** The revision before *revision* in the list (newest first), or null. */
-export function previousRevision(revisions: RevisionEntry[] | undefined, revision: number): number | null {
-  const older = (revisions ?? []).map((r) => r.revision).filter((r) => r < revision)
-  return older.length ? Math.max(...older) : null
 }
 
 /** build = a resume build of the changed sources; open-build = the Build page (an old build

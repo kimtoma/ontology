@@ -128,7 +128,6 @@ export const enOps = {
   "review.previous": "Previous",
   "review.next": "Next",
   "review.keys": "Keys: j/k move · a accept · r reject",
-  "review.candidate": "Candidate",
   "review.confidence": "confidence {n}",
   "review.new": "New",
   "review.evidence": "Evidence",

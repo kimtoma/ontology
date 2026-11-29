@@ -65,7 +65,6 @@ const koCore = {
   "common.close": "닫기",
   "common.done": "완료",
   "common.fix": "해결:",
-  "common.network": "Ontology 서비스에 연결할 수 없습니다 (uv run onto up)",
 
   "kind.files": "테이블 파일",
   "kind.database": "데이터베이스",
