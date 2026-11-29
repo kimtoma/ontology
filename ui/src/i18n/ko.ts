@@ -44,7 +44,7 @@ const koCore = {
   "nav.ontology": "온톨로지",
   "nav.ontology.hint": "통합 개념 목록",
   "nav.graph": "그래프",
-  "nav.graph.hint": "온톨로지 3D 보기",
+  "nav.graph.hint": "온톨로지를 연결망으로 탐색",
   "nav.playground": "플레이그라운드",
   "nav.playground.hint": "채팅, SQL, SPARQL",
   "nav.exports": "내보내기",

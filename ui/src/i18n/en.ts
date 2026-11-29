@@ -46,7 +46,7 @@ const enCore = {
   "nav.ontology": "Ontology",
   "nav.ontology.hint": "The unified concept list",
   "nav.graph": "Graph",
-  "nav.graph.hint": "3D view of the ontology",
+  "nav.graph.hint": "Explore the ontology as a network",
   "nav.playground": "Playground",
   "nav.playground.hint": "Chat, SQL and SPARQL",
   "nav.exports": "Exports",
