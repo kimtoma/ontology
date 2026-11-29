@@ -282,6 +282,18 @@ Commits are on branch `quality`; fixes reference the property that found them.
   data, such as a notification body, can differ from what the approver saw. Not built
   here.
 
+## Decisions: kept as they are
+
+- **A viewer may `POST /playground/index`** (invariant 4): kept. The viewer's first chat
+  question builds the same derived embedding index lazily, so refusing the explicit route
+  would save no work and only make the first answer slower.
+- **Review undo leaves the metadata drift of invariant 3**: kept. Restoring `updated_at`,
+  `key_checked` and the column order faithfully would mean replaying object-type edits,
+  which risks re-attaching them to other keys that changed since the decision.
+- **The `AUTOONTOLOGY_*` environment fallback stays until 0.4.0**: kept, as the changelog
+  announces (Deprecated); the old names print a warning, and removing them before that
+  release would break existing `.env` files without the promised notice period.
+
 ## Other counterexamples found by the property tests
 
 - `okf.slug("_-a")` was `-a` and `okf.slug("__.x")` was `.x` (names `EXPORT_FILE_RE`

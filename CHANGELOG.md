@@ -85,6 +85,9 @@ behaviour).
 - **A user disabled while signing in gets no session.** The session row is written only
   while the user is enabled (one statement), and the sign-in answers as for wrong
   credentials or a used link.
+- `docs/INVARIANTS.md` records three decisions to keep current behaviour: a viewer may
+  still `POST /playground/index`, review undo keeps its documented metadata drift, and
+  the `AUTOONTOLOGY_*` fallback stays until 0.4.0.
 
 ### Deprecated
 
