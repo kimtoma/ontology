@@ -98,6 +98,7 @@ def _setup(names, runner, *, force=False, tokens=2):
         run=runner,
         client=client,
         echo=lambda _m: None,
+        http=False,
     )
 
 
@@ -132,3 +133,138 @@ def test_setup_fails_when_thinking_is_still_on():
 def test_setup_surfaces_template_drift():
     with pytest.raises(TemplatePatchError):
         _setup({"qwen3:8b", "bge-m3:latest"}, _Runner(template="{{ .Prompt }}"))
+
+
+# --- the HTTP path (no `ollama` CLI, or Ollama in a container) --------------------------
+
+
+class _HttpOllama:
+    """A fake Ollama HTTP API: /api/tags, /api/pull (streamed), /api/show, /api/create."""
+
+    def __init__(self, names=(), *, template=BASE_TEMPLATE, pull_error=None, create_error=None):
+        self.names = set(names)
+        self.template = template
+        self.pull_error = pull_error
+        self.create_error = create_error
+        self.requests: list[tuple[str, dict]] = []
+
+    def handler(self, request):
+        path = request.url.path
+        body = json.loads(request.content) if request.content else {}
+        self.requests.append((path, body))
+        if path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": n} for n in self.names]})
+        if path == "/api/pull":
+            lines = [{"status": "pulling manifest"}]
+            if self.pull_error:
+                lines.append({"error": self.pull_error})
+            else:
+                lines += [
+                    {"status": "downloading", "digest": "sha256:a", "total": 100, "completed": 0},
+                    {"status": "downloading", "digest": "sha256:a", "total": 100, "completed": 55},
+                    {"status": "downloading", "digest": "sha256:a", "total": 100, "completed": 100},
+                    {"status": "success"},
+                ]
+                self.names.add(body["model"])
+            text = "\n".join(json.dumps(x) for x in lines) + "\n"
+            return httpx.Response(200, content=text.encode())
+        if path == "/api/show":
+            return httpx.Response(200, json={"template": self.template})
+        if path == "/api/create":
+            if self.create_error:
+                return httpx.Response(400, json={"error": self.create_error})
+            self.names.add(body["model"])
+            return httpx.Response(200, json={"status": "success"})
+        assert path == "/v1/chat/completions"
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "pong"}}], "usage": {"completion_tokens": 2}},
+        )
+
+    def client(self):
+        return httpx.Client(transport=httpx.MockTransport(self.handler))
+
+
+def _no_runner(argv, **kw):
+    raise AssertionError(f"the CLI must not run on the HTTP path: {argv}")
+
+
+def test_http_setup_pulls_with_progress_and_creates_the_alias_with_structured_fields():
+    fake = _HttpOllama()
+    lines: list[str] = []
+    result = ollama.setup_ollama(
+        endpoint="http://localhost:11435/v1",
+        base="qwen3:8b",
+        alias="openai/qwen3:8b",
+        embed="bge-m3",
+        num_ctx=16384,
+        run=_no_runner,
+        client=fake.client(),
+        echo=lines.append,
+        http=True,
+    )
+    assert result.created and result.pulled == ("qwen3:8b", "bge-m3")
+    pulls = [b["model"] for p, b in fake.requests if p == "/api/pull"]
+    assert pulls == ["qwen3:8b", "bge-m3"]
+    assert any("qwen3:8b: downloading 55%" in x for x in lines)
+    assert any("100%" in x for x in lines)
+    create = next(b for p, b in fake.requests if p == "/api/create")
+    assert create["model"] == "openai/qwen3:8b" and create["from"] == "qwen3:8b"
+    assert create["parameters"] == {"num_ctx": 16384}
+    assert NEW1 in create["template"] and NEW2 in create["template"]
+    assert OLD1 not in create["template"]
+    assert ("/api/show", {"model": "qwen3:8b"}) in fake.requests
+
+
+def test_http_pull_fails_on_an_error_line():
+    fake = _HttpOllama(pull_error="pull model manifest: file does not exist")
+    with pytest.raises(ollama.OllamaSetupError, match="file does not exist"):
+        ollama.pull_models(
+            "http://localhost:11434/v1",
+            ["nope:1b"],
+            run=_no_runner,
+            client=fake.client(),
+            echo=lambda _m: None,
+            http=True,
+        )
+
+
+def test_http_create_error_is_surfaced():
+    fake = _HttpOllama({"qwen3:8b", "bge-m3:latest"}, create_error="invalid template")
+    with pytest.raises(ollama.OllamaSetupError, match="creating openai/qwen3:8b failed"):
+        ollama.setup_ollama(
+            endpoint="http://localhost:11434/v1",
+            run=_no_runner,
+            client=fake.client(),
+            echo=lambda _m: None,
+            http=True,
+        )
+
+
+def test_http_path_is_chosen_without_the_cli(monkeypatch):
+    monkeypatch.setattr(ollama.shutil, "which", lambda name: None)
+    assert ollama.use_http(None) is True
+    monkeypatch.setattr(ollama.shutil, "which", lambda name: "/usr/local/bin/ollama")
+    assert ollama.use_http(None) is False
+    assert ollama.use_http(True) is True  # the container flag wins over the PATH
+
+
+def test_cli_path_points_ollama_host_at_the_endpoint():
+    seen = {}
+
+    def runner(argv, **kw):
+        seen["env"] = kw.get("env") or {}
+        seen["timeout"] = kw.get("timeout")
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    client = httpx.Client(transport=_transport(set()))
+    ollama.pull_models(
+        "http://localhost:11500/v1",
+        ["bge-m3"],
+        run=runner,
+        client=client,
+        echo=lambda _m: None,
+        http=False,
+    )
+    assert seen["env"]["OLLAMA_HOST"] == "http://localhost:11500"
+    assert seen["timeout"]
