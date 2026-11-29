@@ -62,7 +62,10 @@ def api_path(path: str, project: str | None) -> str:
     (:data:`INSTALLATION_PATHS`) always ``/api/...``."""
     if project is None or path.split("?", 1)[0].startswith(INSTALLATION_PATHS):
         return PREFIX + path
-    return f"{PREFIX}/projects/{quote(project, safe='')}{path}"
+    segment = quote(project, safe="")
+    if segment in (".", ".."):  # a URL client resolves dot segments: -p .. would be /api/runs
+        segment = segment.replace(".", "%2E")
+    return f"{PREFIX}/projects/{segment}{path}"
 
 
 #: Seconds `settings restart --wait` waits for the restart to finish.
