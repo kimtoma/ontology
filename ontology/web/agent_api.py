@@ -1159,7 +1159,10 @@ def build_router(service: AgentService) -> APIRouter:
         try:
             if token.revision_pin is not None:
                 number = rev[1:] if rev[:1].lower() == "r" else rev
-                if not number.isdigit() or int(number) != token.revision_pin:
+                if (
+                    not (number.isascii() and number.isdigit() and len(number) <= 12)
+                    or int(number) != token.revision_pin
+                ):
                     return _error(
                         403,
                         "revision_pinned",

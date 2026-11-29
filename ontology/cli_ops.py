@@ -859,7 +859,7 @@ def _rev_dir(rev: str) -> str:
     raw = rev.strip()
     if raw.lower().startswith("r") and raw[1:].isdigit():
         raw = raw[1:]
-    if not raw.isdigit():
+    if not (raw.isascii() and raw.isdigit() and len(raw) <= 12):  # not "²" nor 5000 digits
         _error("invalid_revision", msg("ops.bad_revision", value=rev), 2)
     from ontology.engine.export_job import revision_dir_name
 

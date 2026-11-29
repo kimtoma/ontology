@@ -1634,6 +1634,9 @@ async def _add_upload_claimed(
 
 def _export_dir(rev: str) -> str:
     """``3`` or ``r0003`` -> the export folder name ``r0003``; else 400 ``invalid_path``."""
+    if rev.isdigit() and not (rev.isascii() and len(rev) <= 12):
+        # "²" or "٣" pass isdigit(); int() refuses the first and a 5000-digit number
+        raise ApiError(400, "invalid_path", "invalid export path")
     if rev.isdigit():
         from ontology.engine.export_job import revision_dir_name
 
