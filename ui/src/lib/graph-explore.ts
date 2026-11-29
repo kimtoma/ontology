@@ -73,6 +73,8 @@ export function pickCenter(g: GraphJson, adj: Adjacency): string | null {
     ?? best(g.nodes)
 }
 
+const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 export const MAX_DEPTH = 3
 /** Neighbours shown per expanded node before a "+N more" node. */
 export const MORE_CAP = 25
@@ -112,8 +114,9 @@ export function explore(g: GraphJson, adj: Adjacency, opts: ExploreOptions): Nei
     for (const id of frontier) {
       const fresh = [...new Set((adj.get(id) ?? []).filter((a) => opts.rels.has(a.rel)).map((a) => a.other))]
         .filter((o) => !depth.has(o))
-        .sort((a, b) => conceptDegree(adj, b) - conceptDegree(adj, a)
-          || (label.get(a) ?? a).localeCompare(label.get(b) ?? b))
+        // ties by name in code-point order, never the browser's locale: the same link must
+        // show the same nodes everywhere
+        .sort((a, b) => conceptDegree(adj, b) - conceptDegree(adj, a) || byCodePoint(label.get(a) ?? a, label.get(b) ?? b))
       const limit = opts.revealed?.has(id) ? Infinity : cap
       fresh.slice(0, limit).forEach((o) => { depth.set(o, d); next.push(o) })
       if (fresh.length > limit) more.push({ id: `more:${id}`, of: id, hidden: fresh.length - limit })

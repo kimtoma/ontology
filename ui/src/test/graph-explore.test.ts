@@ -93,6 +93,8 @@ describe("explore", () => {
     const capped = explore(big, bigAdj, { center: "hub", depth: 1, rels: all })
     expect(capped.depth.size).toBe(1 + MORE_CAP)
     expect(capped.more).toEqual([{ id: "more:hub", of: "hub", hidden: 5 }])
+    // which 25: best connected, then by name in code-point order (not the browser's locale)
+    expect(capped.depth.has("l00") && !capped.depth.has("l29")).toBe(true)
     const open = explore(big, bigAdj, { center: "hub", depth: 1, rels: all, revealed: new Set(["hub"]) })
     expect(open.depth.size).toBe(31)
     expect(open.more).toEqual([])
