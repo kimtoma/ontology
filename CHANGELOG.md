@@ -82,6 +82,9 @@ behaviour).
   (M total)" and "… table truncated" notes now follow a blank line. Documents sources
   holding CSV/TSV files show as stale once and re-read only those files on the next build;
   other cached documents are kept.
+- **A user disabled while signing in gets no session.** The session row is written only
+  while the user is enabled (one statement), and the sign-in answers as for wrong
+  credentials or a used link.
 
 ### Deprecated
 

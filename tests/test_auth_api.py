@@ -400,6 +400,26 @@ def test_disabled_user_loses_the_session(env):
     assert client.get("/api/auth/me").json()["authenticated"] is False
 
 
+def test_a_user_disabled_during_sign_in_gets_the_invalid_credentials_answer(env, monkeypatch):
+    """Disabled between the password check and the session row: the same 401 as a wrong
+    password (no user enumeration), no cookie, no session."""
+    client, _, accounts, user = env
+    from ontology.web import auth as web_auth
+
+    real = web_auth.Accounts.create_session
+
+    def disabled_first(self, user_id, **kw):
+        accounts.disable(user_id)
+        return real(self, user_id, **kw)
+
+    monkeypatch.setattr(web_auth.Accounts, "create_session", disabled_first)
+    resp = _login(client)
+    assert resp.status_code == 401
+    assert resp.json() == {"error": "invalid_credentials", "detail": "wrong email or password"}
+    assert "set-cookie" not in resp.headers
+    assert client.get("/api/auth/me").json()["authenticated"] is False
+
+
 # --- magic links ------------------------------------------------------------------------
 
 

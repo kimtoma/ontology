@@ -20,7 +20,7 @@ stores, FastAPI `TestClient`, fakes and pure functions.
 | 3 | Review decide/undo | holds, with documented metadata drift after undo |
 | 4 | Viewer cannot write | holds |
 | 5 | export.json ownership | holds |
-| 6 | Sessions | holds |
+| 6 | Sessions | holds; `create_session` now refuses a disabled user |
 | 7 | Path traversal | holds; counterexample (500 on Unicode/oversized revision) fixed |
 | 8 | .env writes | holds; two counterexamples fixed |
 | 9 | `free_port` range | counterexample fixed |
@@ -156,9 +156,16 @@ Commits are on branch `quality`; fixes reference the property that found them.
   (create user, login, logout, revoke all, advance time and to `expires_at` -1/0/+1 ms,
   disable, enable, purge), checking every known and forged id after each step and that
   the `sessions` table never holds a raw id; plus an exact-boundary test.
-- **Result**: holds. Defence-in-depth gap (not a bug today): `create_session` does not
-  refuse a disabled user (such a row would work once the user is enabled again); its only
-  caller, `ontology/web/auth.py:520`, checks first.
+- **Result**: holds. The former defence-in-depth gap (`create_session` wrote a row for a
+  disabled user, which would have worked once the user was enabled again) is closed:
+  `create_session` inserts with `INSERT ... SELECT ... FROM users WHERE id = ? AND
+  disabled_at IS NULL` and raises `AccountError("user_disabled")` when no row went in
+  (also for an unknown id), so a `disable` racing a sign-in cannot slip between a check
+  and the insert. `ontology/web/auth.py` `start_session` turns that into None and the
+  sign-in routes answer exactly as for a failure (password: 401 `invalid_credentials`;
+  magic link / invite: `invalid_token`), so no user is enumerated. Pinned by the state
+  machine (a disabled user's login is refused), `test_create_session_loses_a_race_with_disable`
+  and `test_a_user_disabled_during_sign_in_gets_the_invalid_credentials_answer`.
 
 ## 7. No request path reaches a file outside its root
 

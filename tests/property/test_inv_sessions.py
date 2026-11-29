@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from hypothesis import settings as hsettings
 from hypothesis import strategies as st
 from hypothesis.stateful import (
@@ -29,6 +30,7 @@ from hypothesis.stateful import (
     RuleBasedStateMachine,
     consumes,
     invariant,
+    multiple,
     rule,
     run_state_machine_as_test,
 )
@@ -97,10 +99,15 @@ class SessionMachine(RuleBasedStateMachine):
 
     @rule(target=sessions, user=users, hours=st.floats(min_value=0.0005, max_value=48))
     def login(self, user: str, hours: float) -> Sess:
+        if user in self.disabled:
+            # the store refuses a disabled user a session row (defence in depth: the
+            # sign-in routes check first)
+            with pytest.raises(acc.AccountError) as err:
+                self.accounts.create_session(user, hours=hours)
+            assert err.value.code == "user_disabled"
+            return multiple()
         raw, record = self.accounts.create_session(user, hours=hours)
         assert record.user_id == user
-        # the store does not refuse a disabled user a session row (the sign-in routes
-        # check first): it signs in once the user is enabled again
         s = Sess(raw, user, record.expires_at)
         self.all.append(s)
         return s

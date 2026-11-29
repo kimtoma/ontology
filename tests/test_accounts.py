@@ -146,6 +146,46 @@ def test_disable_enable_and_admin(accounts):
     assert err.value.code == "unknown_user"
 
 
+def test_create_session_refuses_a_disabled_or_unknown_user(store, accounts):
+    """Defence in depth: the row is written only while the user exists and is enabled
+    (one INSERT ... SELECT), so a session made for a disabled user cannot come back to
+    life when the user is enabled again."""
+    user = accounts.create_user("a@example.com", password=PW)
+    accounts.disable(user.id)
+    for user_id in (user.id, "usr_missing"):
+        with pytest.raises(AccountError) as err:
+            accounts.create_session(user_id)
+        assert err.value.code == "user_disabled"
+    with store._conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+    assert accounts.get(user.id).last_login_at is None
+    accounts.enable(user.id)
+    raw, _ = accounts.create_session(user.id)
+    assert accounts.lookup_session(raw)[1].id == user.id
+    assert accounts.get(user.id).last_login_at
+
+
+def test_create_session_loses_a_race_with_disable(store, accounts, monkeypatch):
+    """The user is disabled after the caller checked it and before the session row: the
+    insert's own check refuses it (a separate SELECT then INSERT would not)."""
+    import ontology.store.accounts as acc
+
+    user = accounts.create_user("a@example.com", password=PW)
+    real = acc.secrets.token_urlsafe
+
+    def disable_then_token(n):  # runs inside create_session, before the INSERT
+        accounts.disable(user.id)
+        return real(n)
+
+    monkeypatch.setattr(acc.secrets, "token_urlsafe", disable_then_token)
+    with pytest.raises(AccountError, match="disabled"):
+        accounts.create_session(user.id)
+    monkeypatch.setattr(acc.secrets, "token_urlsafe", real)
+    accounts.enable(user.id)
+    with store._conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
+
+
 # --- passwords ------------------------------------------------------------------------
 
 

@@ -508,18 +508,23 @@ class AuthService:
             secure=self.secure_cookie(request),
         )
 
-    def start_session(self, request: Request, user: User) -> str:
-        """A new session for *user*; the session the request's cookie names ends."""
+    def start_session(self, request: Request, user: User) -> str | None:
+        """A new session for *user*; the session the request's cookie names ends. None
+        when the user was disabled (or removed) since the caller checked it: the caller
+        answers as for invalid credentials (no user enumeration)."""
         accounts = self.accounts
         old = self.session_cookie(request)
         if old:
             accounts.revoke_session(old)
-        raw, _ = accounts.create_session(
-            user.id,
-            hours=self.api.settings.session_hours,
-            ip=client_ip(request),
-            user_agent=request.headers.get("user-agent") or "",
-        )
+        try:
+            raw, _ = accounts.create_session(
+                user.id,
+                hours=self.api.settings.session_hours,
+                ip=client_ip(request),
+                user_agent=request.headers.get("user-agent") or "",
+            )
+        except AccountError:
+            return None
         return raw
 
     def resolve(self, request: Request) -> Actor | None:
@@ -705,6 +710,9 @@ def build_router(api: Api) -> APIRouter:
         release(slots, stamp)
         auth.login_pair.reset(slots[1][1])
         raw = auth.start_session(request, user)
+        if raw is None:  # disabled since the password check: the same answer as a failure
+            auth.accounts.record("login_failed", target=email[:200], ip=ip)
+            return _invalid_credentials()
         accounts = auth.accounts
         accounts.record("login_ok", user_id=user.id, detail={"method": "password"}, ip=ip)
         accounts.purge_expired()
@@ -818,14 +826,14 @@ def build_router(api: Api) -> APIRouter:
                 )
             token = _str_field(body, "token", 200)
         user = await run_in_threadpool(auth.magic.redeem, auth.accounts, token)
-        if user is None:
+        raw = auth.start_session(request, user) if user is not None else None
+        if raw is None:  # also a user disabled since the link was checked
             if form:
                 return RedirectResponse(UI_LOGIN_ERROR, status_code=303)
             return JSONResponse(
                 {"error": "invalid_token", "detail": "this link is invalid, used or expired"},
                 status_code=400,
             )
-        raw = auth.start_session(request, user)
         accounts = auth.accounts
         accounts.record(
             "login_ok", user_id=user.id, detail={"method": "magic_link"}, ip=client_ip(request)
@@ -866,6 +874,8 @@ def build_router(api: Api) -> APIRouter:
             raise ApiError(400, "invalid_token", "this link is invalid, used or expired")
         accounts.revoke_all_for_user(user.id)
         raw = auth.start_session(request, user)
+        if raw is None:  # disabled since the link was checked: as for a used link
+            raise ApiError(400, "invalid_token", "this link is invalid, used or expired")
         ip = client_ip(request)
         accounts.record("password_set", user_id=user.id, detail={"method": "link"}, ip=ip)
         accounts.record("login_ok", user_id=user.id, detail={"method": "invite"}, ip=ip)

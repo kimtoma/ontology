@@ -314,7 +314,10 @@ class Accounts:
         user_agent: str = "",
     ) -> tuple[str, Session]:
         """A new session for *user_id* (a login: ``last_login_at`` is set). Returns the raw
-        session id (for the cookie; not kept) and the record."""
+        session id (for the cookie; not kept) and the record. Raises
+        :class:`AccountError` ``user_disabled`` when the user is disabled or unknown: the
+        row is inserted only while the user is enabled (one ``INSERT ... SELECT``, so a
+        concurrent :meth:`disable` cannot slip in between a check and the insert)."""
         raw = secrets.token_urlsafe(32)
         now = _now()
         session = Session(
@@ -326,19 +329,22 @@ class Accounts:
             user_agent=(user_agent or "")[:300],
         )
         with self.store._conn() as conn:
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT INTO sessions (id_hash, user_id, created_at, expires_at, last_seen_at, "
-                "ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "ip, user_agent) SELECT ?, id, ?, ?, ?, ?, ? FROM users "
+                "WHERE id = ? AND disabled_at IS NULL",
                 (
                     token_hash(raw),
-                    user_id,
                     session.created_at,
                     session.expires_at,
                     session.last_seen_at,
                     session.ip,
                     session.user_agent,
+                    user_id,
                 ),
-            )
+            ).rowcount
+            if inserted != 1:
+                raise AccountError("user_disabled", "this user is disabled or does not exist")
             conn.execute(
                 "UPDATE users SET last_login_at = ? WHERE id = ?", (session.created_at, user_id)
             )
