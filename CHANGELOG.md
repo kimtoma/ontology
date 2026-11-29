@@ -42,6 +42,25 @@ behaviour).
 
 ### Added
 
+- **LLM response cache: rebuilds stop re-asking the model.** The service's
+  `/v1/chat/completions` router keeps every good answer in `<home>/cache/llm.db` (SQLite,
+  WAL, mode 0600, LRU-pruned to `ONTOLOGY_LLM_CACHE_MAX_MB`, default 256) and replays it
+  when exactly the same request comes again: unchanged chunks, the engine's PII and compile
+  calls and the judges cost no model call on a rebuild. The key covers provider, endpoint,
+  model, the whole request (messages, schema, tools, `max_tokens`, sampling settings, stop)
+  and the Ontology version. Only complete answers are stored: claude/codex answers after
+  they passed the schema check, Ollama/OpenAI 200 answers whose JSON or tool arguments
+  validate; never errors, timeouts, failed re-asks, answers cut at `max_tokens` or
+  streamed passthrough answers. A claude/codex hit takes no provider slot. Bypass with
+  `ONTOLOGY_LLM_CACHE=off`, the request header `X-Ontology-LLM-Cache: off` (the provider
+  test sends it) or `onto build --no-cache` (also reaches the engine's calls); empty it
+  with `onto tools clear-llm-cache`; `doctor` shows its size in the new `llm cache` row.
+  The router's log line for each call now ends with `cache=hit|miss|off|stream` (Ollama and
+  OpenAI calls get a line too). `scripts/bench_rebuild.py` measures a rebuild.
+- **Parallel alignment judging.** The align judge step runs its judge calls in a pool of
+  `ONTOLOGY_LLM_WORKERS` threads (1 with ollama, else 3); verdicts, step details, progress
+  lines, the per-concept judge cache and `--resume` stay as before, applied in concept
+  order.
 - **Brand mark (concept 6D "Daylight Orbit").** Favicons (SVG, 16/32/48 PNG, ICO), an
   apple-touch icon, a web app manifest (`/ui/manifest.webmanifest`, icons 192/512),
   light/dark `theme-color` and link-preview tags (`og:*`, `twitter:*`, a 1200x630

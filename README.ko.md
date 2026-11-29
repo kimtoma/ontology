@@ -651,7 +651,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto source add <path\|db-url> --name N [--kind structured\|documents] [--recursive]` | 소스를 등록합니다. 정형 소스는 `ontology_src_<name>`에 적재됩니다. |
 | `onto source list` | 소스 목록을 보여 줍니다. |
 | `onto source rm N [--drop-db] [--force]` | 소스를 제거합니다. `--drop-db`는 그 데이터베이스도 삭제합니다. 문서 소스라면 먼저 그 소스의 매칭이 업스트림 용어에 추가한 동의어를 지웁니다(수동 별칭, 다른 소스의 별칭, 다른 소스의 수용된 `same` 매칭이 여전히 덮는 별칭은 유지). 이 작업에는 엔진 데이터베이스가 필요하며, 실패하면 `--force`를 주지 않는 한 소스를 유지합니다. `--force`로도 업스트림 연결을 지우지 못하면(백엔드 꺼짐) `--drop-db`는 데이터베이스를 남기고, 나중에 `tools prune-connections <database> --include-unowned --drop-db`를 실행하라고 안내합니다. |
-| `onto build [--source N ...] [--resume]` | 모든 소스를 스냅샷 하나로 빌드합니다. `--source`는 지정한 소스만 다시 빌드합니다(align, merge, snapshot은 여전히 전체를 대상으로 합니다). `--resume`은 최근 빌드를 이어 가며, 입력이 바뀌지 않은 단계는 유지합니다([빌드 이어 가기](#빌드-이어-가기) 참고). |
+| `onto build [--source N ...] [--resume] [--no-cache]` | 모든 소스를 스냅샷 하나로 빌드합니다. `--source`는 지정한 소스만 다시 빌드합니다(align, merge, snapshot은 여전히 전체를 대상으로 합니다). `--resume`은 최근 빌드를 이어 가며, 입력이 바뀌지 않은 단계는 유지합니다([빌드 이어 가기](#빌드-이어-가기) 참고). `--no-cache`는 이 빌드의 모든 호출을 모델에 다시 묻습니다. 빌드가 도는 동안 서비스의 LLM 응답 캐시를 읽지도 쓰지도 않습니다(엔진 자체의 호출 포함, 동시에 도는 다른 빌드도 우회). |
 | `onto ontology [--revision R] [--json]` | 스냅샷(기본: 최신)의 리비전, 소스, 개수를 보여 줍니다. |
 | `onto ontology revisions [--limit N]` / `diff [--from R] [--to R]` | 리비전 목록, 두 리비전 사이의 변경 사항(기본: 직전 -> 최신). |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | 개념 목록·검색, 페이지 단위(온톨로지 페이지의 표). |
@@ -673,6 +673,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto tools install-kordoc [--version V] [--omit-optional] [--force] [--skip-ocr-models]` | npm으로 kordoc을 `<home>/kordoc`에 설치한 뒤, OCR 모델(PP-OCRv5 korean, 약 18 MB)을 kordoc 모델 캐시에 내려받습니다. kordoc 호출 중 네트워크를 쓸 수 있는 것은 이것뿐입니다. 다시 실행하면 빠진 모델을 받습니다. |
 | `onto tools build-ui` | 웹 UI를 `ontology/web/static/dist`로 다시 빌드합니다(pnpm 필요). |
 | `onto tools status` | 사용 중인 kordoc 엔진과 Node 바이너리를 보여 줍니다. |
+| `onto tools clear-llm-cache` | 서비스의 LLM 응답 캐시(`<home>/cache/llm.db`)를 비우고 지운 답변 수와 MB를 출력합니다. 다음 빌드는 모든 호출을 모델에 다시 묻습니다. 크기는 `doctor`의 `llm cache` 행에 나옵니다. |
 | `onto tools prune-connections [NAME ...] [--dry-run] [--include-unowned [--drop-db]]` | 데이터베이스가 사라진 `ontology_src_*` 업스트림 연결을 지웁니다. 데이터베이스는 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 목록에만 나오고 `--include-unowned`일 때만 지웁니다(카탈로그를 공유하는 다른 체크아웃이 쓸 수 있음). 그때 `--drop-db`는 그 데이터베이스도 삭제합니다. |
 | `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` | 프로젝트 목록(최신 리비전, 소스 수, 마지막 빌드, 상태), 하나 보기(기본: `--project`, 없으면 기본 프로젝트), 만들기, 이름·설명·슬러그 변경(새 슬러그는 `exports/<slug>/`도 옮김, 실행 중이면 409), 보관(읽기 전용, 목록에서 숨김)과 되돌리기. 변경은 서비스가 켜져 있으면 서비스를 거칩니다. |
 | `onto object types [--status S]` / `bind <type> [--key K] [--title T]` / `list <type> [-q TEXT] [--filter col=value] [--limit N] [--offset N]` / `get <type> <key>` | 개체 유형(proposed, active, broken, retired), 직접 연결(키·제목을 소스에서 확인, 유형이 active가 됨), 개체 검색, 개체 하나(수정 기록·충돌·링크 포함). `<type>`은 id, 클래스 이름, 라벨 또는 테이블입니다. |
@@ -939,6 +940,8 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 | `ONTOLOGY_CODEX_REASONING_EFFORT` | 설정 안 됨 | 설정하면 codex에 `model_reasoning_effort`로 전달합니다. |
 | `ONTOLOGY_PROVIDER_TIMEOUT_S` | `120` | claude/codex 요청 하나의 기한(슬롯 대기, 호출, 스키마 재질문 한 번 포함). |
 | `ONTOLOGY_PROVIDER_MAX_INFLIGHT` | `2` | 서비스 안에서 동시에 실행되는 claude/codex 호출 수. |
+| `ONTOLOGY_LLM_CACHE` | `on` | 서비스의 채팅 라우터가 정상 답변을 `<home>/cache/llm.db`에 보관하고, 완전히 같은 요청이 다시 오면 그 답변을 돌려줍니다(키: 프로바이더, 엔드포인트, 모델, 메시지, 스키마, 도구, `max_tokens`, 샘플링 설정, Ontology 버전). 그래서 다시 빌드할 때는 바뀐 부분만 모델에 묻습니다. 오류, `max_tokens`에서 잘린 답변, JSON 스키마를 통과하지 못한 답변, 스트리밍된 Ollama/OpenAI 답변은 저장하지 않습니다. `X-Ontology-LLM-Cache: off` 헤더가 붙은 요청과 `onto build --no-cache`는 캐시를 우회합니다. 이 파일에는 데이터에서 나온 모델 출력이 들어 있으므로 데이터 디렉터리처럼 보호하세요. `off`로 끕니다. |
+| `ONTOLOGY_LLM_CACHE_MAX_MB` | `256` | LLM 응답 캐시의 최대 크기. 가장 오래 쓰지 않은 답변부터 지웁니다. |
 | `ONTOLOGY_SCHEMA_VALIDATION_TIMEOUT_S` | `2` | 답 하나를 JSON 스키마로 검증하는 데 주는 시간(별도 프로세스에서 실행). |
 | `LLM_INVOKE_TIMEOUT_S` / `LLM_MAX_INFLIGHT` / `SEMANTIC_LLM_MAX_INFLIGHT` | `180` / `2` / `1` | 엔진 LLM 한도. ollama 채팅 제공자일 때 직접 설정하지 않으면 적용됩니다(claude/codex: `2 x ONTOLOGY_PROVIDER_TIMEOUT_S + 30` / `2` / `2`). |
 | `KORDOC_CLI` | 설정 안 됨 | 다른 kordoc 설치 사용(`dist/cli.js` 경로). |
@@ -953,7 +956,7 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 | `ONTOLOGY_LANG` | 한국어 로캘이면 `ko`, 아니면 `en` | CLI 메시지 언어(`en` 또는 `ko`). 웹 UI는 따로 바꿉니다. |
 | `ONTOLOGY_VISION_MODEL` | 설정 안 됨 | 이미지 문서를 OCR 텍스트 앞에서 설명하는 Ollama 비전 모델(예: `gemma4:e4b`). `setup`이 받습니다. 설정하지 않으면 OCR 텍스트만 씁니다. |
 | `ONTOLOGY_CHUNK_TOKENS` / `_CHUNK_OVERLAP_TOKENS` / `_CHUNK_PACK_TOKENS` | `1200` / `100` / `400` | 청크 크기, 섹션을 나눌 때의 겹침, 작은 이웃 섹션을 묶는 한도(tiktoken `cl100k_base` 토큰). |
-| `ONTOLOGY_LLM_WORKERS` | ollama면 `1`, 그 외 `3` | 병렬 청크 추출 호출 수. |
+| `ONTOLOGY_LLM_WORKERS` | ollama면 `1`, 그 외 `3` | 병렬 청크 추출 호출 수이자 병렬 매칭 판정 호출 수(판정 결과는 여전히 개념 순서대로 반영). |
 | `ONTOLOGY_EXTRACT_MODE` | `auto` | 추출 출력 방식: `auto`, `structured`, `json`. |
 | `ONTOLOGY_MERGE_THRESHOLD` | `0.80` | 두 개념을 병합 판정에 보내는 임베딩 코사인 기준. |
 | `ONTOLOGY_MERGE_MAX_JUDGE` | `100` | 통합 한 번당 최대 병합 판정 호출 수. |

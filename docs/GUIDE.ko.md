@@ -1003,6 +1003,7 @@ steps:
 | doctor `port ...` FAIL "in use", 또는 `up`이 포트가 사용 중이라고 함 | 다른 프로그램이 7800이나 3101을 씀 | 그 프로그램을 끄거나 `.env`에 `ONTOLOGY_PORT` / `BACKEND_PORT` 설정(예: 7820과 3121) |
 | doctor `upstream connections` WARN "database gone", 또는 적재(ingest)가 `PoolTimeout`으로 실패 | 지워진 데이터베이스를 가리키는 연결이 남아 있음 | 서비스를 켠 상태에서 `uv run onto tools prune-connections` |
 | doctor `upstream connections` WARN "no source in this checkout" | 다른 Ontology 사본이 같은 데이터베이스 서버를 씀 | 그 사본을 쓰는 중이면 그대로 둠. 아니면 `uv run onto tools prune-connections --include-unowned` |
+| 프롬프트, 같은 이름 뒤의 모델(예: 새 `qwen3:8b`를 `ollama pull`) 또는 프로바이더 자체 설정을 바꿨는데 결과가 그대로임 | 서비스는 완전히 같은 요청이 다시 오면 저장된 답변을 돌려줌(캐시는 지금 모델이 할 답이 아니라 요청 전체를 키로 씀) | 한 번만 새로 빌드하려면 `uv run onto build --no-cache`, 또는 `uv run onto tools clear-llm-cache` 후 다시 빌드. `.env`에 `ONTOLOGY_LLM_CACHE=off`를 넣으면 캐시를 끔 |
 | `demo 중단: 소스 ...을(를) 유지했습니다` | 샘플 이름의 소스가 다른 데이터를 담고 있음 | `uv run onto demo --replace`(그 소스의 데이터베이스 삭제), 또는 `uv run onto source rm <이름>`으로 제거 |
 | 빌드 호출이 429 `usage_limit`으로 실패 | Claude나 ChatGPT 요금제 한도에 도달 | 한도가 초기화된 뒤 `uv run onto demo --resume`(또는 `build --resume`), 또는 제공자 변경 |
 | 문서가 `DOC_PARSE_FAILED`나 `DOC_ENCRYPTED`로 실패 | 읽을 수 없거나 암호가 걸린 `.doc` | `.docx`로 저장해 다시 추가 |

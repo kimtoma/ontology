@@ -866,6 +866,21 @@ large for the command line. `expand_model_profile` also raises the engine's
 Embeddings (`EMBED_*`) go directly to Ollama or to the OpenAI-compatible base URL. The
 router redacts upstream error bodies (keys, bearer tokens) and caps their size.
 
+**Response cache (`web/providers/cache.py`).** Every chat call of a build passes the
+router, so it is the one place to cache: SQLite `<home>/cache/llm.db` (WAL, 0600, LRU to
+`ONTOLOGY_LLM_CACHE_MAX_MB`), keyed by sha256 of the canonical JSON of the cache format,
+the package version, provider, provider identity (passthrough base URL, codex reasoning
+effort), resolved model and the request minus `stream`/`user`/`metadata`. CLI providers
+look up before the slot semaphore and store only answers with `schema_checked` (set by
+`CLIProvider.complete` after validation) and no `finish_reason` "length"; a hit is
+replayed through `to_openai`/`to_sse`. Passthroughs cache non-streaming 200 bodies that
+`passthrough_storable` accepts (strict JSON + schema, tool arguments); streaming requests
+are relayed uncached. Bypasses: `ONTOLOGY_LLM_CACHE=off`, header `X-Ontology-LLM-Cache:
+off`, and `<home>/run/llm-cache-bypass/<pid>` markers that `onto build --no-cache` holds
+for its lifetime (the engine's clients freeze their endpoint and headers at import time,
+so a marker the router checks is the only switch that reaches them; markers of dead pids
+are ignored and removed).
+
 ## Settings API and restart (`web/settings_api.py`, `engine/restart.py`)
 
 The engine freezes its model endpoints at import time in both processes (the backend, and
