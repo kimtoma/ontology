@@ -9,6 +9,10 @@ behaviour).
 
 ### Changed
 
+- **The language switch, theme switch and account menu moved from the header to the foot of the
+  sidebar** (above the service line): a profile row with the initials, name and email opens the
+  account menu, and the globe and sun/moon buttons sit below it; the collapsed icon sidebar stacks
+  them as icons with tooltips. The header keeps the status badge.
 - **New brand mark: concept 7-O1 "Two-half O"**, replacing 6D "Daylight Orbit". Two halves
   close into one O and continue as one stem: tables (Geist gray-1000) and documents (Geist
   blue-700) merged into one continuously updated ontology. The in-app mark

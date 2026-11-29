@@ -23,7 +23,7 @@ import { useAccounts } from "@/lib/auth"
 import { usePendingCount, useStatus } from "@/hooks/queries"
 import { pagePathname, projectName, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
-import { useT } from "@/i18n"
+import { LANG_NAMES, useLang, useT } from "@/i18n"
 
 function StatusBadge() {
   const t = useT()
@@ -56,6 +56,29 @@ function ServiceFooter() {
     <p className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
       {host} · {t("shell.localOnly")}{data?.version ? ` · v${data.version}` : ""}
     </p>
+  )
+}
+
+/** The foot of the sidebar: the account row (accounts mode), then the language and theme
+    switches. The collapsed icon sidebar stacks them as icons, with tooltips, and opens their
+    menus beside the rail; the open sidebar (and the mobile sheet) opens them above. */
+function SidebarUserArea() {
+  const t = useT()
+  const { state, isMobile } = useSidebar()
+  const [lang] = useLang()
+  const collapsed = state === "collapsed" && !isMobile
+  const side = collapsed ? "right" : "top"
+  const align = collapsed ? "end" : "start"
+  return (
+    <div id="sidebar-user-area" data-state={collapsed ? "collapsed" : "expanded"} className="flex flex-col gap-1">
+      <UserMenu />
+      <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+        <LangToggle menuSide={side} menuAlign={align}
+                    tooltip={collapsed ? t("shell.lang.label", { lang: LANG_NAMES[lang] }) : undefined} />
+        <ThemeToggle menuSide={side} menuAlign={align} className="size-8"
+                     tooltip={collapsed ? t("shell.theme") : undefined} />
+      </div>
+    </div>
   )
 }
 
@@ -139,6 +162,7 @@ function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        <SidebarUserArea />
         <ServiceFooter />
       </SidebarFooter>
       <SidebarRail />
@@ -196,9 +220,6 @@ export function AppShell() {
           <Crumbs />
           <div className="ml-auto flex items-center gap-1">
             <StatusBadge />
-            <LangToggle />
-            <ThemeToggle />
-            <UserMenu />
           </div>
         </header>
         <main id="main" className={cn("mx-auto w-full min-w-0 flex-1",

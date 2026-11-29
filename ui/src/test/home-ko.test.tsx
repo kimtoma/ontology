@@ -77,7 +77,7 @@ describe("Home in Korean", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "시작하기" })).toBeInTheDocument()
   })
 
-  it("switches the language from the header without a reload", async () => {
+  it("switches the language from the sidebar footer without a reload", async () => {
     const user = userEvent.setup()
     mockFetch(ROUTES)
     renderPage(shell())

@@ -437,7 +437,7 @@ and **Audit log** here). Below it are the pages, each for
 the current project: **Overview**, **Review** (with the number of items waiting),
 **Sources**, **Build**, **Ontology**, **Graph**, **Playground**, **Exports**, **Connect**
 (outside agents), **Status** and **Settings**. With accounts on (chapter 9), Settings and
-**Users** are shown to admins only. The globe menu in the header switches between English
+**Users** are shown to admins only. The globe menu at the foot of the sidebar switches between English
 and Korean.
 
 ### Ontology page
@@ -677,7 +677,7 @@ sees then; with accounts off none of it appears.
 - Over Tailscale, on a hostname the administrator configured, your tailnet login signs you
   in as the user with the same email.
 
-**Your password.** The account menu (your initials, top right) has **Change password**:
+**Your password.** The account menu (your name, at the foot of the sidebar) has **Change password**:
 type the current password and the new one twice. Your other sessions (other browsers and
 devices) are signed out. Forgot it? Ask an administrator for a **password reset link**; it
 works once, for 15 minutes, and setting a new password there signs you in and signs out
@@ -1161,7 +1161,7 @@ downloaded the models and kordoc once. kordoc always runs offline; only
 **Korean and English mixed?** Yes. Column names, documents and questions can be in either
 language or both. Concept names stay in the language of the source (Korean names stay
 Korean in the exports). The web UI and the onboarding commands speak English and Korean:
-the globe menu in the header switches the UI, and `ONTOLOGY_LANG=ko` (or a Korean
+the globe menu at the foot of the sidebar switches the UI, and `ONTOLOGY_LANG=ko` (or a Korean
 system locale) switches the commands.
 
 **Large files?** Tables of hundreds of thousands of rows are fine: rows are loaded into
