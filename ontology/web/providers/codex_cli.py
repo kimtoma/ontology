@@ -372,6 +372,10 @@ class CodexCLIProvider(CLIProvider):
             argv += ["--output-schema", str(schema_file)]
         return [*argv, "-"]
 
+    def cache_identity(self) -> dict[str, str]:
+        """The reasoning effort changes the answer: part of the router's cache key."""
+        return {"reasoning_effort": codex_reasoning_effort()}
+
     def child_env(self) -> dict[str, str]:
         env = super().child_env()
         env["CODEX_HOME"] = str(ensure_codex_home(self.home))

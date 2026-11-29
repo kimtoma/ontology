@@ -61,6 +61,9 @@ def _scrub_env(monkeypatch) -> None:
         if name in _SCRUBBED_NAMES or name.startswith(_SCRUBBED_PREFIXES):
             monkeypatch.delenv(name)
     monkeypatch.setenv("ONTOLOGY_LANG", "en")
+    # the /v1 router's response cache would answer a test's repeated request from the
+    # first one; tests of the cache turn it on themselves (tests/test_llm_cache.py)
+    monkeypatch.setenv("ONTOLOGY_LLM_CACHE", "off")
 
 
 def pytest_collection_modifyitems(config, items):

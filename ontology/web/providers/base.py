@@ -583,6 +583,7 @@ class CLIProvider:
                         else json.dumps(value, ensure_ascii=False)
                     )
                     self._enforce_max_tokens(resp, request)  # the final serialized content
+                    resp.schema_checked = resp.finish_reason != "length"
         finally:
             sem.release()
         resp.duration_s = time.monotonic() - start

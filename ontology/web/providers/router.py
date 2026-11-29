@@ -19,6 +19,10 @@ Requests with several tools (or ``tool_choice`` "auto"/"required"/a named functi
 answered with at most one ``tool_calls`` entry or a text answer per turn
 (``openai_compat`` tool mode).
 Errors are OpenAI-style ``{"error": {message, type, code, remedy?}}``.
+
+Answers are cached (:mod:`ontology.web.providers.cache`): a request the router already
+answered well is replayed without a provider call (CLI hits never take a slot); the
+log line of each call ends with ``cache=hit|miss|off|stream``.
 """
 
 from __future__ import annotations
@@ -28,14 +32,16 @@ import contextlib
 import inspect
 import json
 import logging
+import time
 from typing import Any
 
 import anyio
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ontology.config import CHAT_MODEL_RE, CLI_MODEL_PREFIXES, CLI_PROVIDERS, Settings
+from ontology.web.providers import cache as llm_cache
 from ontology.web.providers.base import ProviderStatus
 from ontology.web.providers.ollama import OllamaProvider
 from ontology.web.providers.openai import OpenAIProvider
@@ -197,6 +203,46 @@ def _error(exc: ProviderError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=exc.body())
 
 
+def _identity(provider: Any) -> dict[str, Any]:
+    """What besides model and request decides a provider's answer (its cache identity)."""
+    hook = getattr(provider, "cache_identity", None)
+    return hook() if callable(hook) else {}
+
+
+def _response_json(resp: ChatResponse) -> bytes:
+    """A validated CLI answer as stored in the cache (no cost: a replay costs nothing)."""
+    return json.dumps(
+        {
+            "content": resp.content,
+            "model": resp.model,
+            "prompt_tokens": resp.prompt_tokens,
+            "completion_tokens": resp.completion_tokens,
+            "finish_reason": resp.finish_reason,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
+def _response_from_json(raw: bytes) -> ChatResponse | None:
+    try:
+        data = json.loads(raw)
+        return ChatResponse(
+            content=str(data["content"]),
+            model=str(data.get("model") or ""),
+            prompt_tokens=int(data.get("prompt_tokens") or 0),
+            completion_tokens=int(data.get("completion_tokens") or 0),
+            finish_reason=str(data.get("finish_reason") or ""),
+            schema_checked=True,
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _cli_storable(chat: ChatRequest, resp: ChatResponse) -> bool:
+    """Only complete answers; a structured one only after it passed the schema check."""
+    return resp.finish_reason != "length" and (not chat.structured or resp.schema_checked)
+
+
 def build_router(
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -205,6 +251,8 @@ def build_router(
     router = APIRouter()
     registry = registry or Registry(settings, transport)
     router.registry = registry  # type: ignore[attr-defined]
+    cache = llm_cache.LLMCache.for_settings(settings) if settings.llm_cache else None
+    router.llm_cache = cache  # type: ignore[attr-defined]
 
     @router.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Response:
@@ -235,8 +283,13 @@ def build_router(
             provider, model = registry.resolve(name)
         except ProviderError as exc:
             return _error(exc)
+        use_cache = (
+            cache is not None
+            and request.headers.get(llm_cache.HEADER, "").strip().lower() != "off"
+            and not llm_cache.bypass_active(settings.home)
+        )
         if isinstance(provider, PassthroughProvider):
-            return await provider.forward(body, request)
+            return await _passthrough(provider, model, body, request, use_cache)
         if not CHAT_MODEL_RE.fullmatch(model):
             return _error(
                 ProviderError(
@@ -246,9 +299,25 @@ def build_router(
                     "(letters, digits, . _ : / @ -; must not start with -)",
                 )
             )
+        key = None
         try:
             # schema admission (meta-validation, cycle walk): off the event loop
             chat = await asyncio.to_thread(parse_request, body, model)
+            if use_cache:
+                assert cache is not None
+                # looked up before the provider's slot: a hit never waits for one
+                key = llm_cache.cache_key(provider.name, model, body, _identity(provider))
+                raw = await cache.aget(key)
+                hit = _response_from_json(raw) if raw is not None else None
+                if hit is not None:
+                    logger.info(
+                        "%s %s: 0.0s, tokens %d/%d, cache=hit",
+                        provider.name,
+                        model,
+                        hit.prompt_tokens,
+                        hit.completion_tokens,
+                    )
+                    return _cli_answer(chat, hit, name, cached=True)
             resp = await until_disconnected(request, provider.complete(chat))
         except ClientGone:
             logger.info("%s call (%s) cancelled: the client disconnected", provider.name, model)
@@ -259,17 +328,66 @@ def build_router(
             )
             return _error(exc)
         logger.info(
-            "%s %s: %.1fs, tokens %d/%d%s",
+            "%s %s: %.1fs, tokens %d/%d%s, cache=%s",
             provider.name,
             model,
             resp.duration_s,
             resp.prompt_tokens,
             resp.completion_tokens,
             f", list-price equivalent ${resp.cost_usd:.4f}" if resp.cost_usd is not None else "",
+            "miss" if key else "off",
         )
+        if key and _cli_storable(chat, resp):
+            assert cache is not None
+            await cache.aput(key, provider.name, model, _response_json(resp))
+        return _cli_answer(chat, resp, name, cached=False)
+
+    def _cli_answer(chat: ChatRequest, resp: ChatResponse, name: str, *, cached: bool) -> Response:
+        headers = {llm_cache.HEADER: "hit"} if cached else None
         if chat.stream:
-            return Response(content=to_sse(chat, resp, name), media_type="text/event-stream")
-        return JSONResponse(to_openai(chat, resp, name))
+            return Response(
+                content=to_sse(chat, resp, name), media_type="text/event-stream", headers=headers
+            )
+        return JSONResponse(to_openai(chat, resp, name), headers=headers)
+
+    async def _passthrough(
+        provider: PassthroughProvider,
+        model: str,
+        body: dict[str, Any],
+        request: Request,
+        use_cache: bool,
+    ) -> Response:
+        """Forward to Ollama / the OpenAI-compatible endpoint. Non-streaming requests are
+        cached (the upstream body as received); streaming ones are relayed uncached."""
+        start = time.monotonic()
+        key = None
+        payload: dict[str, Any] = {}
+        if use_cache and not body.get("stream"):
+            assert cache is not None
+            payload = provider.payload(body)  # what is really sent (no_think, prefix strip)
+            key = llm_cache.cache_key(provider.name, model, payload, _identity(provider))
+            raw = await cache.aget(key)
+            if raw is not None:
+                logger.info("%s %s: 0.0s, cache=hit", provider.name, model)
+                return Response(
+                    content=raw, media_type="application/json", headers={llm_cache.HEADER: "hit"}
+                )
+        resp = await provider.forward(body, request)
+        state = "miss" if key else ("stream" if body.get("stream") else "off")
+        logger.info(
+            "%s %s: %.1fs, status %d, cache=%s",
+            provider.name,
+            model,
+            time.monotonic() - start,
+            resp.status_code,
+            state,
+        )
+        if key and resp.status_code == 200 and not isinstance(resp, StreamingResponse):
+            assert cache is not None
+            content = bytes(resp.body or b"")
+            if await asyncio.to_thread(llm_cache.passthrough_storable, payload, content):
+                await cache.aput(key, provider.name, model, content)
+        return resp
 
     @router.get("/v1/models")
     async def models(request: Request) -> Response:

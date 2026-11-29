@@ -154,6 +154,9 @@ class ChatResponse:
     duration_s: float = 0.0
     #: "length" when the answer hit the caller's max_tokens (OpenAI semantics), else "".
     finish_reason: str = ""
+    #: True when a structured answer passed the provider's schema validation (the router
+    #: caches a structured answer only then).
+    schema_checked: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
 

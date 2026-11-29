@@ -636,6 +636,10 @@ class Settings:
     codex_model: str = CLI_DEFAULT_CHAT_MODELS["codex"]
     #: One CLI request's whole deadline (ONTOLOGY_PROVIDER_TIMEOUT_S).
     provider_timeout_s: float = DEFAULT_PROVIDER_TIMEOUT_S
+    #: The /v1 router's response cache (ONTOLOGY_LLM_CACHE on|off; web/providers/cache.py)
+    #: and its size cap in MB (ONTOLOGY_LLM_CACHE_MAX_MB, LRU-pruned).
+    llm_cache: bool = True
+    llm_cache_max_mb: int = 256
     #: LLM_* limits the user set explicitly (shell or .env); the provider never overrides them.
     llm_limits: dict[str, str] = field(default_factory=dict)
     #: The ReAct SQL agent's tool-call budget (ONTOLOGY_SQL_MAX_TOOL_CALLS), exported as
@@ -735,6 +739,8 @@ class Settings:
             provider_timeout_s=_float_env(
                 "ONTOLOGY_PROVIDER_TIMEOUT_S", DEFAULT_PROVIDER_TIMEOUT_S
             ),
+            llm_cache=_bool_env("ONTOLOGY_LLM_CACHE", True),
+            llm_cache_max_mb=max(0, _int_env("ONTOLOGY_LLM_CACHE_MAX_MB", 256)),
             llm_limits={k: env[k] for k in OLLAMA_LLM_LIMITS if env.get(k, "").strip()},
             sql_max_tool_calls=max(
                 1, _int_env("ONTOLOGY_SQL_MAX_TOOL_CALLS", DEFAULT_SQL_MAX_TOOL_CALLS)

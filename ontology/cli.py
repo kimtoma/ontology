@@ -337,6 +337,21 @@ def tools_build_ui() -> None:
     typer.echo(f"built: {dist} (served at /ui/; restart not needed)")
 
 
+@tools_app.command("clear-llm-cache")
+def tools_clear_llm_cache() -> None:
+    """Empty the service's LLM response cache (<home>/cache/llm.db): the next build asks
+    the model again for every call."""
+    from ontology.web.providers.cache import LLMCache
+
+    cache = LLMCache.for_settings(_settings())
+    entries, size = cache.clear()
+    typer.echo(f"removed {entries} cached answer(s), {_mb(size)} ({cache.path})")
+
+
+def _mb(size: int) -> str:
+    return f"{size / (1024 * 1024):.1f} MB"
+
+
 @tools_app.command("status")
 def tools_status() -> None:
     """Show the document engine (kordoc) and Node in use."""
@@ -645,29 +660,39 @@ def build(
     resume: bool = typer.Option(
         False, "--resume", help="Continue the latest build run, keeping its succeeded steps."
     ),
+    no_cache: bool = typer.Option(
+        False,
+        "--no-cache",
+        help="Ask the model again for every call of this build: the service's LLM response "
+        "cache is neither read nor written while it runs (also for the engine's calls).",
+    ),
 ) -> None:
     """Build every registered source into one ontology snapshot: structured (load ->
     register -> ingest -> compile), documents (read -> extract -> consolidate), align to
     the structured Terms, merge, snapshot."""
+    import contextlib
     import time
 
     from ontology.engine import jobs
     from ontology.engine.build import run_build
     from ontology.engine.client import BackendError
+    from ontology.web.providers.cache import no_cache_scope
 
     settings = _settings()
     store = _store(settings, write=True)
     started = time.monotonic()
     log_path = jobs.jobs_log_path(settings)
     jobs.setup_job_logging(settings, console=True)
+    scope = no_cache_scope(settings.home) if no_cache else contextlib.nullcontext()
     try:
-        result = run_build(
-            _tracked(store, _run_detail("build", sources=source, resume=resume)),
-            settings,
-            sources=source or None,
-            resume=resume,
-            project=store.id,
-        )
+        with scope:
+            result = run_build(
+                _tracked(store, _run_detail("build", sources=source, resume=resume)),
+                settings,
+                sources=source or None,
+                resume=resume,
+                project=store.id,
+            )
     except (jobs.JobError, BackendError) as exc:
         hint = f"\nlog: {exc.log_path}" if getattr(exc, "log_path", None) else ""
         retry = "\nretry: uv run onto build --resume" if getattr(exc, "run_id", None) else ""

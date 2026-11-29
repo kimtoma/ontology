@@ -626,6 +626,18 @@ def check_projects(settings: Settings) -> Check:
     return Check("projects", "OK", summary)
 
 
+def check_llm_cache(settings: Settings) -> Check:
+    """The /v1 router's response cache: on/off, entries and size against the cap."""
+    from ontology.web.providers.cache import LLMCache
+
+    cache = LLMCache.for_settings(settings)
+    entries, size = cache.stats()
+    used = f"{entries} answer(s), {size / (1024 * 1024):.1f} of {settings.llm_cache_max_mb} MB"
+    if not settings.llm_cache:
+        return Check("llm cache", "OK", f"off (ONTOLOGY_LLM_CACHE=off); {used} kept")
+    return Check("llm cache", "OK", f"on: {used} ({cache.path})")
+
+
 PUBLIC_URL_REMEDY = "set ONTOLOGY_PUBLIC_URL in .env to the canonical https URL users open"
 
 
@@ -670,6 +682,13 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
         )
     )
     checks.append(_guard("projects", lambda: check_projects(settings), "uv run onto doctor"))
+    checks.append(
+        _guard(
+            "llm cache",
+            lambda: check_llm_cache(settings),
+            "uv run onto tools clear-llm-cache (the cache is rebuilt on the next build)",
+        )
+    )
     checks.append(_guard("node", check_node, NODE_REMEDY))
     checks.append(
         _guard("kordoc", lambda: check_kordoc(settings), "uv run onto tools install-kordoc")

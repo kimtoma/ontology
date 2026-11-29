@@ -92,6 +92,11 @@ class PassthroughProvider:
     def models(self) -> list[str]:
         return []
 
+    def cache_identity(self) -> dict[str, str]:
+        """The router's cache keys include the endpoint: one model name on two endpoints is
+        two models."""
+        return {"base": self.base}
+
     # --- transport ---------------------------------------------------------------
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=self.transport, timeout=self.timeout_s())

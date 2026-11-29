@@ -29,6 +29,7 @@ from typing import Any
 import httpx
 
 from ontology.config import CHAT_PROVIDERS, Settings, internal_headers
+from ontology.web.providers.cache import HEADER as CACHE_HEADER
 
 PING_SCHEMA = {
     "type": "object",
@@ -63,7 +64,13 @@ async def router_call(client: httpx.AsyncClient, model: str, timeout: float) -> 
     """POST the pong request; never raises for a failed call (the result says why)."""
     start = time.monotonic()
     try:
-        resp = await client.post("/v1/chat/completions", json=ping_body(model), timeout=timeout)
+        # never from the response cache: the test is that the provider answers now
+        resp = await client.post(
+            "/v1/chat/completions",
+            json=ping_body(model),
+            timeout=timeout,
+            headers={CACHE_HEADER: "off"},
+        )
     except httpx.HTTPError as exc:
         return {
             "ok": False,
