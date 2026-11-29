@@ -62,6 +62,7 @@ def test_escaped_text_is_one_plain_paragraph(text):
 
 @given(md_text)
 @example("```js")
+@example("--")  # "- --" is a thematic break (found by the thorough profile)
 def test_escaped_text_stays_inside_its_list_item(text):
     types = [t.type for t in _MD.parse(f"- {okf._escape(text)}")]
     assert types[0] == "bullet_list_open" and types[-1] == "bullet_list_close"

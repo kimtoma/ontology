@@ -271,7 +271,9 @@ Commits are on branch `quality`; fixes reference the property that found them.
 
 - `okf.slug("_-a")` was `-a` and `okf.slug("__.x")` was `.x` (names `EXPORT_FILE_RE`
   rejects); `okf._escape` let a leading code fence (```` ``` ````, `~~~`) and `_ _ _`
-  through as Markdown blocks. Fixed in 3dd4337.
+  through as Markdown blocks. Fixed in 3dd4337. The thorough profile then found `--`,
+  which after a `- ` list marker (`- --`) is a thematic break; fixed in the follow-up
+  commit "Escape dash-only OKF text that a list item reads as a rule".
 - `mask('"password": "abc')` (closing quote missing, e.g. a cut line) kept the secret.
   Fixed in dee04f9.
 - `cli_ops.api_path("/runs", "..")` built `/api/projects/../runs`, which httpx resolves to
