@@ -336,7 +336,13 @@ def demo_env(isolated_env, monkeypatch):
     calls: list = []
     monkeypatch.setattr(cli, "up", lambda: calls.append("up"))
     monkeypatch.setattr(
-        cli, "build", lambda source, resume: calls.append(("build", tuple(source), resume))
+        cli,
+        "build",
+        lambda source, resume, no_cache: (
+            calls.append(("build", tuple(source), resume))
+            if no_cache is False
+            else pytest.fail("demo must call build with no_cache=False")
+        ),
     )
     monkeypatch.setattr(cli, "export", lambda **kw: calls.append("export"))
     monkeypatch.setattr(cli, "ui", lambda no_browser: calls.append(("ui", no_browser)))
@@ -550,7 +556,7 @@ def test_demo_runs_the_steps_in_order(demo_env):
 
 
 def test_demo_build_failure_propagates_and_skips_export(demo_env, monkeypatch):
-    def fail(source, resume):
+    def fail(source, resume, no_cache):
         demo_env.append("build")
         raise typer.Exit(code=1)
 

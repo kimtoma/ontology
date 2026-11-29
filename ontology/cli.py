@@ -1918,7 +1918,7 @@ def demo(
     build_since = now_iso()
     build_started = time.monotonic()
     try:
-        build(source=[s.name for s in samples], resume=resume)
+        build(source=[s.name for s in samples], resume=resume, no_cache=False)
     except typer.Exit as exc:
         _print_step_times(store, build_since)
         if exc.exit_code:
