@@ -16,7 +16,8 @@ import {
 import { applyForces } from "@/components/graph/forces"
 import { labelOpacity, obliqueView, PITCH, YAW } from "@/components/graph/camera"
 import { escapeHtml, type GraphCanvasProps, whenPlaced } from "@/components/graph/types"
-import { type GLink, type GNode, linkEnds, RING_COLOR } from "@/lib/graph-data"
+import { SANS_STACK } from "@/lib/geist-colors"
+import { type GLink, type GNode, graphColors, linkEnds, RELATION_COLORS, RING_COLOR } from "@/lib/graph-data"
 
 type Methods = ForceGraphMethods<GNode, GLink>
 
@@ -40,7 +41,6 @@ const NODE_REL = 4
 /** fog density = FOG_K / camera distance to the orbit target (0.0025 at 240 units) */
 const FOG_K = 0.6
 const INTRO_ROTATE_MS = 3000
-const BG = { light: "#ffffff", dark: "#0a0a0a" }
 
 /** Recolour the custom dashed alignment lines (three-forcegraph keeps each link's object on
     `__lineObj`). */
@@ -51,7 +51,7 @@ function dimDashed(links: GLink[], active: Set<string> | null, dim: string) {
     const [s, t] = linkEnds(l)
     const on = !active || (active.has(s) && active.has(t))
     const m = obj.material as LineDashedMaterial
-    m.color.set(on ? l.color ?? "#8b5cf6" : dim)
+    m.color.set(on ? l.color ?? RELATION_COLORS.related : dim)
     m.opacity = on ? 0.9 : 0.25
   }
 }
@@ -93,10 +93,8 @@ export default function Graph3D({
   const [intro, setIntro] = useState(false)
   const [framedAt, setFramedAt] = useState(0)  // bumps when the camera was framed (grid placement)
   const data = useMemo(() => ({ nodes, links }), [nodes, links])
-  const bg = dark ? BG.dark : BG.light
-  const dim = dark ? "#3f3f46" : "#d4d4d8"
-  const linkBase = dark ? "rgba(212,212,216,0.4)" : "rgba(82,82,91,0.4)"
-  const textColor = dark ? "#fafafa" : "#18181b"
+  const pal = graphColors(dark ? "dark" : "light")
+  const { background: bg, dim, link: linkBase, text: textColor } = pal
   useEffect(() => { nodesRef.current = nodes }, [nodes])
 
   const frame = useCallback((ms: number) => {
@@ -141,7 +139,7 @@ export default function Graph3D({
     rim.position.set(-0.8, -0.3, -1)
     g.lights([new AmbientLight(0xffffff, 0.4 * Math.PI), key, rim])
     const scene = g.scene()
-    const fog = new FogExp2(BG.light, 0.0025)
+    const fog = new FogExp2(graphColors().background, 0.0025)
     scene.fog = fog
     const controls = g.controls() as OrbitLike
     controls.enableDamping = true
@@ -190,7 +188,8 @@ export default function Graph3D({
     const bbox = g.getGraphBbox()
     if (!bbox) return
     const span = Math.max(bbox.x[1] - bbox.x[0], bbox.z[1] - bbox.z[0], 200) * 1.8
-    const helper = new GridHelper(span, 24, dark ? 0x52525b : 0xa1a1aa, dark ? 0x3f3f46 : 0xd4d4d8)
+    const [major, minor] = graphColors(dark ? "dark" : "light").grid
+    const helper = new GridHelper(span, 24, major, minor)
     const material = helper.material as LineBasicMaterial
     material.transparent = true
     material.opacity = dark ? 0.35 : 0.5
@@ -215,8 +214,8 @@ export default function Graph3D({
       color: node.color, roughness: 0.5, metalness: 0.1, transparent: true, opacity: 0.95,
     })
     const mesh = new Mesh(new SphereGeometry(1, 20, 14), material)
-    const label = new SpriteText(node.label, 7, "#18181b")
-    label.fontFace = "Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif"
+    const label = new SpriteText(node.label, 7, graphColors().text)
+    label.fontFace = SANS_STACK
     label.backgroundColor = false
     label.material.depthWrite = false
     label.material.transparent = true
@@ -254,7 +253,7 @@ export default function Graph3D({
     const geometry = new BufferGeometry()
     geometry.setAttribute("position", new Float32BufferAttribute(new Float32Array(6), 3))
     const material = new LineDashedMaterial({
-      color: link.color ?? "#8b5cf6", dashSize: 2.5, gapSize: 1.8, transparent: true, opacity: 0.9,
+      color: link.color ?? RELATION_COLORS.related, dashSize: 2.5, gapSize: 1.8, transparent: true, opacity: 0.9,
     })
     return new Line(geometry, material)
   }, [])

@@ -32,7 +32,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { api, isNoSnapshot } from "@/lib/api"
 import {
   buildGraph, type ColorMode, type GNode, isLayerView, LAYER_VIEWS, type LayerView, layersFor,
-  type LegendItem, neighbours, ORIGIN_COLORS, ORIGIN_LABELS, originGroup, reuseNodes, RING_COLOR,
+  graphColors, type LegendItem, neighbours, ORIGIN_LABELS, originGroup, reuseNodes,
   originCounts, searchKeywords,
 } from "@/lib/graph-data"
 import { t, useT } from "@/i18n"
@@ -73,7 +73,7 @@ function Legend({ items }: { items: LegendItem[] }) {
       {items.map((i) => (
         <li key={i.key} className="inline-flex items-center gap-1.5" data-legend={i.key}>
           <span className="size-2.5 rounded-full" aria-hidden
-                style={{ background: i.color, boxShadow: i.key === "aligned" ? `0 0 0 2px var(--background), 0 0 0 3.5px ${RING_COLOR}` : undefined }} />
+                style={{ background: i.color, boxShadow: i.key === "aligned" ? `0 0 0 2px var(--ds-background-100), 0 0 0 3.5px var(--ds-amber-800)` : undefined }} />
           <span>{i.label}</span>
           <span className="text-muted-foreground tabular-nums">{i.count}</span>
         </li>
@@ -87,10 +87,10 @@ function LinkKey() {
     <ul className="grid gap-1 text-xs text-muted-foreground" aria-label={t("graph.linkLegend")}>
       <li className="flex items-center gap-2"><span className="w-5 border-t border-current" aria-hidden />{t("graph.link.relation")}</li>
       <li className="flex items-center gap-2"><span className="w-5 border-t border-current" aria-hidden />▸ subClassOf</li>
-      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-[#16a34a]" aria-hidden />{t("graph.link.same")}</li>
-      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-[#0ea5e9]" aria-hidden />{t("graph.link.broader")}</li>
-      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-[#8b5cf6]" aria-hidden />{t("graph.link.related")}</li>
-      <li className="flex items-center gap-2"><span className="w-5 border-t border-[#b45309]" aria-hidden />{t("graph.link.evidence")}</li>
+      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-green-700" aria-hidden />{t("graph.link.same")}</li>
+      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-teal-700" aria-hidden />{t("graph.link.broader")}</li>
+      <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-purple-700" aria-hidden />{t("graph.link.related")}</li>
+      <li className="flex items-center gap-2"><span className="w-5 border-t border-amber-900" aria-hidden />{t("graph.link.evidence")}</li>
     </ul>
   )
 }
@@ -108,7 +108,7 @@ function Controls({ view, setView, evidence, setEvidence, colorMode, setColorMod
   legend: LegendItem[]
 }) {
   const segment = (on: boolean) => cn(
-    "flex-1 rounded px-2 py-1 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+    "flex-1 rounded px-2 py-1 text-xs outline-none focus-visible:focus-ring",
     on ? "bg-primary text-primary-foreground" : "hover:bg-accent")
   return (
     <div className="grid gap-4" id="graph-controls">
@@ -191,9 +191,9 @@ export default function GraphPage() {
 
   const built = useMemo(() => {
     if (!q.data) return null
-    const g = buildGraph(q.data, { layers, colorMode, expanded })
+    const g = buildGraph(q.data, { layers, colorMode, expanded, theme: dark ? "dark" : "light" })
     return { ...g, nodes: reuseNodes(cache, g.nodes) }
-  }, [q.data, layers, colorMode, expanded, cache])
+  }, [q.data, layers, colorMode, expanded, cache, dark])
 
   const nodeById = useMemo(() => new Map((built?.nodes ?? []).map((n) => [n.id, n])), [built])
   const selected = selectedId ? nodeById.get(selectedId) ?? null : null
@@ -383,14 +383,14 @@ export default function GraphPage() {
               {t("graph.stats", { nodes: built.stats.nodes, links: built.stats.links })}
             </Badge>
           )}
-          {!webgl && <Badge variant="outline" className="border-warning/40 bg-warning/10" id="graph-2d-badge">{forced2d ? t("graph.view2d") : t("graph.fallback2d")}</Badge>}
+          {!webgl && <Badge variant="outline" className="border-amber-400 bg-amber-100" id="graph-2d-badge">{forced2d ? t("graph.view2d") : t("graph.fallback2d")}</Badge>}
           {q.data?.truncated && (
-            <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal" id="graph-truncated">
+            <Badge variant="outline" className="border-amber-400 bg-amber-100 font-normal" id="graph-truncated">
               {t("graph.truncated", { n: q.data.counts.nodes, total: q.data.counts.total_nodes })}
             </Badge>
           )}
           {focusNote && (
-            <Badge variant="outline" className="max-w-full gap-1 border-warning/40 bg-warning/10 pr-1 font-normal"
+            <Badge variant="outline" className="max-w-full gap-1 border-amber-400 bg-amber-100 pr-1 font-normal"
                    id="graph-focus-note" role="status">
               <span className="truncate">{focusNote}</span>
               <button type="button" onClick={() => setFocusNote(null)} aria-label={t("graph.dismiss")}
@@ -405,7 +405,7 @@ export default function GraphPage() {
             </Badge>
           )}
           {q.data?.warnings.map((w) => (
-            <Badge key={w} variant="outline" className="max-w-xs truncate border-warning/40 font-normal" title={w}>{w}</Badge>
+            <Badge key={w} variant="outline" className="max-w-xs truncate border-amber-400 font-normal" title={w}>{w}</Badge>
           ))}
         </div>
       </div>
@@ -462,7 +462,7 @@ export default function GraphPage() {
               <CommandItem key={n.id} value={`${n.label} ${n.id}`} keywords={searchKeywords(n)}
                            data-node-id={n.id} onSelect={() => pickSearch(n.id)}>
                 <span className="size-2 shrink-0 rounded-full"
-                      style={{ background: cache.get(n.id)?.color ?? ORIGIN_COLORS[originGroup(n)] }} aria-hidden />
+                      style={{ background: cache.get(n.id)?.color ?? graphColors(dark ? "dark" : "light").origin[originGroup(n)] }} aria-hidden />
                 <span className="truncate">{n.label}</span>
                 <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                   {ORIGIN_LABELS[originGroup(n)] ?? n.kind}

@@ -1,6 +1,6 @@
 import type { GraphJson } from "@/lib/api"
 import {
-  buildGraph, degreeVal, isLayerView, layersFor, MAX_VAL, MIN_VAL, neighbours, ORIGIN_COLORS,
+  buildGraph, degreeVal, graphColors, isLayerView, layersFor, MAX_VAL, MIN_VAL, neighbours, ORIGIN_COLORS,
   originCounts, reuseNodes, TYPE_COLORS,
 } from "@/lib/graph-data"
 import { hasWebGL } from "@/lib/webgl"
@@ -53,7 +53,7 @@ describe("buildGraph", () => {
     expect(by.fk.style).toBe("solid")
     expect(by.sub.style).toBe("arrow")
     expect(by.same).toMatchObject({ style: "dashed", particles: 2 })
-    expect(by.brd).toMatchObject({ style: "dashed", particles: 0, color: "#0ea5e9" })
+    expect(by.brd).toMatchObject({ style: "dashed", particles: 0, color: "#12a594" })  // Geist teal-700
     expect(by.ev.style).toBe("evidence")
   })
 
@@ -92,6 +92,19 @@ describe("buildGraph", () => {
     expect(by.f1.color).toBe(ORIGIN_COLORS.document)  // a folded concept stays a document concept
     expect(by.d1.color).toBe(ORIGIN_COLORS.source_document)
     expect(originCounts(g.nodes)).toEqual({ aligned: 1, structured: 1, document: 4 })
+  })
+
+  it("takes the Geist colours of the page theme", () => {
+    const light = buildGraph(G, { layers: layersFor("all", true), colorMode: "origin" })
+    const dark = buildGraph(G, { layers: layersFor("all", true), colorMode: "origin", theme: "dark" })
+    const color = (g: typeof light, id: string) => g.nodes.find((n) => n.id === id)!.color
+    expect(color(light, "t2")).toBe("#0072f5")  // blue-700
+    expect(color(light, "f1")).toBe("#8e4ec6")  // purple-700
+    const evidence = (g: typeof light) => g.links.find((l) => l.style === "evidence")!.color
+    expect(evidence(light)).toBe("#a35200")  // amber-900, light
+    expect(evidence(dark)).toBe("#f2a20d")   // amber-900, dark
+    expect(graphColors("dark").background).toBe("#0a0a0a")
+    expect(graphColors("light").link).toBe("rgba(0,0,0,0.34)")
   })
 
   it("maps the layer picker to API layers", () => {

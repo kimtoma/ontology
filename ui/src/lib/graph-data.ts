@@ -4,6 +4,7 @@
 import type { GraphEdgeJson, GraphJson, GraphLayer, GraphNodeJson } from "@/lib/api"
 import { t } from "@/i18n"
 import { labelTable } from "@/i18n/core"
+import { geist, type GeistColor, type GeistTheme } from "@/lib/geist-colors"
 import { CKIND_LABEL } from "@/lib/labels"
 
 export type ColorMode = "origin" | "type" | "source"
@@ -24,34 +25,64 @@ export function layersFor(view: LayerView, evidence: boolean): GraphLayer[] {
   return evidence ? [...base, "evidence"] : base
 }
 
-/** Colour per origin (default mode): structured Term, document concept, aligned Term. The
-    aligned Terms also get a ring in every mode (GNode.ring). */
-export const ORIGIN_COLORS: Record<string, string> = {
-  structured: "#2563eb",
-  document: "#9333ea",
-  aligned: "#d97706",
-  source_document: "#78716c",
+/** "#rrggbbaa" -> "rgba(r,g,b,a)": the graph libraries parse rgba() for link opacity. */
+const rgba = (hex: string) => {
+  const [r, g, b, a] = [1, 3, 5, 7].map((i) => parseInt(hex.slice(i, i + 2) || "ff", 16))
+  return `rgba(${r},${g},${b},${+(a / 255).toFixed(2)})`
 }
+
+/** Graph colours: Geist scales (docs/DESIGN.md "Charts and the graph"), one set per theme, so
+    the canvas matches the page. Step 700 is the solid chart colour of every scale; text-like
+    marks (evidence links) use 900. */
+export function graphColors(theme: GeistTheme = "light") {
+  const c = (name: GeistColor) => geist(theme, name)
+  return {
+    /** per origin (default mode): structured Term, document concept, aligned Term, document */
+    origin: {
+      structured: c("blue-700"), document: c("purple-700"), aligned: c("amber-700"),
+      source_document: c("gray-700"),
+    } as Record<string, string>,
+    /** the ring every aligned Term gets, in every mode (GNode.ring) */
+    ring: c("amber-800"),
+    /** per node group in type mode (fixed, so the legend never shifts) */
+    type: {
+      term: c("blue-700"), entity: c("green-700"), metric: c("amber-700"), attribute: c("teal-700"),
+      process: c("purple-700"), rule: c("red-700"), other: c("gray-700"), folded: c("pink-700"),
+      document: c("gray-600"),
+    } as Record<string, string>,
+    /** source mode: assigned in sorted source order */
+    source: [
+      c("blue-700"), c("green-700"), c("amber-700"), c("purple-700"), c("red-700"), c("teal-700"),
+      c("pink-700"), c("blue-900"), c("green-900"), c("purple-900"),
+    ],
+    relation: {
+      same: c("green-700"), broader: c("teal-700"), narrower: c("teal-700"), related: c("purple-700"),
+    } as Record<string, string>,
+    evidence: c("amber-900"),
+    /** canvas chrome: background, dimmed nodes, plain links, labels, ground grid */
+    background: c("background-100"),
+    dim: c("gray-500"),
+    link: rgba(c("gray-alpha-600")),
+    text: c("gray-1000"),
+    grid: [c("gray-600"), c("gray-400")] as const,
+  }
+}
+export type GraphColors = ReturnType<typeof graphColors>
+
+const LIGHT = graphColors("light")
+/** The light-theme colours (the legend keys and the default of buildGraph). */
+export const ORIGIN_COLORS = LIGHT.origin
+export const TYPE_COLORS = LIGHT.type
+export const SOURCE_PALETTE = LIGHT.source
+export const RELATION_COLORS = LIGHT.relation
+export const EVIDENCE_COLOR = LIGHT.evidence
+export const RING_COLOR = LIGHT.ring
 export const ORIGIN_LABELS: Record<string, string> = labelTable({
   structured: "graph.origin.structured",
   document: "graph.origin.document",
   aligned: "graph.origin.aligned",
   source_document: "graph.origin.sourceDocument",
 })
-export const RING_COLOR = "#f59e0b"
-
-/** Colour per node group in type mode (fixed, so the legend never shifts). */
-export const TYPE_COLORS: Record<string, string> = {
-  term: "#2563eb",
-  entity: "#16a34a",
-  metric: "#d97706",
-  attribute: "#0891b2",
-  process: "#9333ea",
-  rule: "#dc2626",
-  other: "#64748b",
-  folded: "#65a30d",
-  document: "#78716c",
-}
 const OWN_TYPE_LABELS = labelTable({
   term: "graph.type.term", folded: "graph.type.folded", document: "graph.type.document",
 })
@@ -60,15 +91,6 @@ const OWN_TYPE_LABELS = labelTable({
 export const TYPE_LABELS: Record<string, string> = new Proxy({} as Record<string, string>, {
   get: (_, k) => (typeof k === "string" ? OWN_TYPE_LABELS[k] ?? CKIND_LABEL[k] : undefined),
 })
-/** source mode: assigned in sorted source order. */
-export const SOURCE_PALETTE = [
-  "#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#4d7c0f",
-  "#7c3aed", "#ea580c",
-]
-export const RELATION_COLORS: Record<string, string> = {
-  same: "#16a34a", broader: "#0ea5e9", narrower: "#0ea5e9", related: "#8b5cf6",
-}
-export const EVIDENCE_COLOR = "#b45309"
 
 export const MIN_VAL = 1
 export const MAX_VAL = 16
@@ -112,6 +134,8 @@ export interface BuildOptions {
   colorMode: ColorMode
   /** "neighbours only": show these nodes and their direct neighbours */
   expanded?: Iterable<string>
+  /** the page theme the colours are for (default light) */
+  theme?: GeistTheme
 }
 
 export interface BuiltGraph {
@@ -176,7 +200,8 @@ export function buildGraph(g: GraphJson, opts: BuildOptions): BuiltGraph {
   }
   const shown = g.nodes.filter((n) => keep.has(n.id))
   const sources = [...new Set(shown.map((n) => n.source || "-"))].sort()
-  const sourceColor = new Map(sources.map((s, i) => [s, SOURCE_PALETTE[i % SOURCE_PALETTE.length]]))
+  const pal = graphColors(opts.theme)
+  const sourceColor = new Map(sources.map((s, i) => [s, pal.source[i % pal.source.length]]))
   // label the top ~12% by degree (at least the hubs with 3+ links), never more than 40
   const ranked = shown.map((n) => degree.get(n.id) ?? 0).sort((a, b) => b - a)
   const cut = Math.max(3, ranked[Math.min(ranked.length - 1, Math.min(39, Math.floor(ranked.length * 0.12)))] ?? 0)
@@ -187,8 +212,8 @@ export function buildGraph(g: GraphJson, opts: BuildOptions): BuiltGraph {
     return {
       ...n, group, originGroup: og, degree: d, val: degreeVal(d), labelled: d >= cut || og === "aligned",
       ring: n.origin === "aligned",
-      color: opts.colorMode === "origin" ? ORIGIN_COLORS[og]
-        : opts.colorMode === "type" ? TYPE_COLORS[group] : sourceColor.get(n.source || "-")!,
+      color: opts.colorMode === "origin" ? pal.origin[og]
+        : opts.colorMode === "type" ? pal.type[group] : sourceColor.get(n.source || "-")!,
     }
   })
   const links: GLink[] = kept.map((e) => {
@@ -196,8 +221,8 @@ export function buildGraph(g: GraphJson, opts: BuildOptions): BuiltGraph {
     return {
       id: e.id, source: e.source, target: e.target, type: e.type, label: e.title || e.label,
       layer: e.layer, relation: e.relation, style, count: e.count,
-      color: style === "evidence" ? EVIDENCE_COLOR
-        : style === "dashed" ? RELATION_COLORS[e.relation ?? "related"] ?? RELATION_COLORS.related
+      color: style === "evidence" ? pal.evidence
+        : style === "dashed" ? pal.relation[e.relation ?? "related"] ?? pal.relation.related
           : null,
       particles: e.relation === "same" ? 2 : 0,
     }
@@ -211,8 +236,8 @@ export function buildGraph(g: GraphJson, opts: BuildOptions): BuiltGraph {
     Object.keys(colors).filter((k) => counts.has(k)).map((k) => ({
       key: k, label: labels[k] ?? k, color: colors[k], count: counts.get(k)!,
     }))
-  const legend: LegendItem[] = opts.colorMode === "origin" ? fixed(ORIGIN_COLORS, ORIGIN_LABELS)
-    : opts.colorMode === "type" ? fixed(TYPE_COLORS, TYPE_LABELS)
+  const legend: LegendItem[] = opts.colorMode === "origin" ? fixed(pal.origin, ORIGIN_LABELS)
+    : opts.colorMode === "type" ? fixed(pal.type, TYPE_LABELS)
       : sources.map((s) => ({ key: s, label: s, color: sourceColor.get(s)!, count: counts.get(s)! }))
   return { nodes, links, legend, stats: { nodes: nodes.length, links: links.length } }
 }

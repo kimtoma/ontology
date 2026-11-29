@@ -5,7 +5,8 @@ import ForceGraph2D, { type ForceGraphMethods } from "react-force-graph-2d"
 
 import { applyForces } from "@/components/graph/forces"
 import { escapeHtml, type GraphCanvasProps, whenPlaced } from "@/components/graph/types"
-import { type GLink, type GNode, linkEnds, RING_COLOR } from "@/lib/graph-data"
+import { SANS_STACK } from "@/lib/geist-colors"
+import { type GLink, type GNode, graphColors, linkEnds } from "@/lib/graph-data"
 
 type Methods = ForceGraphMethods<GNode, GLink>
 
@@ -19,9 +20,8 @@ export default function Graph2D({
   const focusCancel = useRef<() => void>(() => {})
   const fg = useRef<Methods | undefined>(undefined)
   const data = useMemo(() => ({ nodes, links }), [nodes, links])
-  const dim = dark ? "#3f3f46" : "#d4d4d8"
-  const linkBase = dark ? "rgba(212,212,216,0.45)" : "rgba(82,82,91,0.45)"
-  const text = dark ? "#fafafa" : "#18181b"
+  const pal = graphColors(dark ? "dark" : "light")
+  const { dim, link: linkBase, text } = pal
   const isOn = (id: string) => !active || active.has(id)
   const linkOn = (l: GLink) => { const [s, t] = linkEnds(l); return isOn(s) && isOn(t) }
 
@@ -55,7 +55,7 @@ export default function Graph2D({
       graphData={data}
       width={width}
       height={height}
-      backgroundColor={dark ? "#0a0a0a" : "#ffffff"}
+      backgroundColor={pal.background}
       nodeId="id"
       nodeVal="val"
       nodeRelSize={3}
@@ -66,7 +66,7 @@ export default function Graph2D({
         if (n.ring && n.x != null && n.y != null) {  // aligned Term: a ring around the dot
           ctx.beginPath()
           ctx.arc(n.x, n.y, Math.sqrt(n.val) * 3 + 2.5, 0, 2 * Math.PI)
-          ctx.strokeStyle = RING_COLOR
+          ctx.strokeStyle = pal.ring
           ctx.lineWidth = 1.6
           ctx.globalAlpha = isOn(n.id) ? 1 : 0.35
           ctx.stroke()
@@ -75,7 +75,7 @@ export default function Graph2D({
         const show = n.id === hoverId || n.id === selectedId || (active ? active.has(n.id) : n.labelled)
         if (!show || n.x == null || n.y == null) return
         const size = 11 / scale
-        ctx.font = `${size}px Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif`
+        ctx.font = `${size}px ${SANS_STACK}`
         ctx.textAlign = "center"
         ctx.textBaseline = "top"
         ctx.fillStyle = text
