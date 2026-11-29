@@ -62,7 +62,13 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ontology.store.db import Project, ProjectNotFound, ProjectStore, validate_slug
+from ontology.store.db import (
+    Project,
+    ProjectNotFound,
+    ProjectStore,
+    validate_new_slug,
+    validate_slug,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - api imports this module
     from ontology.web.api import Api
@@ -428,11 +434,13 @@ def _validation(exc: Exception) -> Any:
     return ApiError(400, "invalid_request", _validation_text(exc))
 
 
-def _slug(slug: str) -> str:
+def _slug(slug: str, current: str | None = None) -> str:
+    """*slug* when a project may take it (:func:`validate_new_slug`); the project's
+    *current* slug, resent unchanged, only needs to be well-formed."""
     from ontology.web.api import ApiError
 
     try:
-        return validate_slug(slug)
+        return (validate_slug if slug == current else validate_new_slug)(slug)
     except ValueError as exc:
         raise ApiError(400, "invalid_slug", str(exc)) from exc
 
@@ -452,7 +460,7 @@ def rename_project(api: Api, ctx: ProjectContext, patch: ProjectPatch) -> Projec
     store = api.store
     if patch.name is not None and not patch.name.strip():
         raise ApiError(400, "invalid_request", "name: must not be blank")
-    new_slug = _slug(patch.slug) if patch.slug is not None else None
+    new_slug = _slug(patch.slug, ctx.slug) if patch.slug is not None else None
     if new_slug is None or new_slug == ctx.slug:
         try:
             return store.rename_project(ctx.id, name=patch.name, description=patch.description)

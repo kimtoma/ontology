@@ -133,6 +133,9 @@ def test_source_validation_errors_are_structured(env, isolated_env):
     # structured names follow the T2 rule: no "-"
     resp = c.post(f"{API}/sources", json={"name": "a-b", "kind": "files", "locator": "/x"})
     assert resp.json()["error"] == "invalid_name"
+    # names that could spell another project's database ("__", leading/trailing "_")
+    resp = c.post(f"{API}/sources", json={"name": "a__b", "kind": "files", "locator": "/x"})
+    assert resp.json()["error"] == "invalid_name" and "__" in resp.json()["detail"]
     resp = c.post(f"{API}/sources", json={"name": "a", "kind": "nope", "locator": "/x"})
     assert resp.status_code == 400 and resp.json()["error"] == "invalid_request"
     resp = c.post(

@@ -39,6 +39,13 @@ def test_rejects_bad_names(store, data, name):
         pipeline.add_source(store, str(data), name=name)
 
 
+@pytest.mark.parametrize("name", ["a__b", "_a", "a_", "__"])
+def test_rejects_names_that_make_database_names_ambiguous(store, data, name):
+    with pytest.raises(SourceError, match="invalid source name"):
+        pipeline.add_source(store, str(data), name=name)
+    assert store.list_sources() == []
+
+
 def test_rejects_missing_or_empty(store, tmp_path):
     with pytest.raises(LoadError):
         pipeline.add_source(store, str(tmp_path / "nope"), name="x")

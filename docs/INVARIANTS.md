@@ -15,7 +15,7 @@ stores, FastAPI `TestClient`, fakes and pure functions.
 
 | # | Invariant | Result |
 |---|-----------|--------|
-| 1 | Database names | holds; `source_database_name` is not injective (guarded at registration) |
+| 1 | Database names | holds; ambiguous names fixed at creation (existing names unchanged) |
 | 2 | Revisions 1..n | holds |
 | 3 | Review decide/undo | holds, with documented metadata drift after undo |
 | 4 | Viewer cannot write | holds |
@@ -45,7 +45,7 @@ Commits are on branch `quality`; fixes reference the property that found them.
 - **Checked**: `tests/property/test_inv_db_names.py`: Hypothesis against the oracle
   `re.fullmatch(r"ontology(_src_[a-z0-9_]+)?", s) and len(s.encode()) <= 63`; an
   exhaustive check of every tail of up to 4 characters over `_sa0Aé\n-` after `ontology`
-  and `ontology_src` (>9000 names); every valid (slug, source name) maps to a valid name;
+  and `ontology_src` (>9000 names); every valid (slug, source name) maps to a valid name, and distinct pairs allowed at creation map to distinct names;
   a static AST scan of `ontology/` that every function holding `CREATE DATABASE` /
   `DROP DATABASE` SQL calls `validate_pg_database_name` or `assert_source_database`
   (finds the four sites above). CrossHair:
@@ -55,15 +55,23 @@ Commits are on branch `quality`; fixes reference the property that found them.
   it is weak here: a deliberately wrong oracle without the 63-byte bound was *not*
   falsified within 90 s (it needs a 64+ character string through a regex), so the
   Hypothesis and exhaustive checks carry this invariant.
-- **Counterexample (documented, not fixed)**: `source_database_name` is not injective,
-  because the `__` separator can also occur inside a slug (`-` becomes `_`) and a source
-  name: `("cd__ef", "ab")` and `("ef", "ab--cd")` both give
-  `ontology_src_ab__cd__ef`; `("_x", "ab")` equals `("x", "ab-")`; the default project's
-  `ab__x` equals project `ab`'s `x`. Changing the mapping would rename existing
-  databases, and rejecting such names would invalidate sources that are valid today. It is
-  harmless because `ontology/structured/pipeline.py:381` (`add_source`) refuses a database
-  that any source of any project already uses (pinned by
-  `test_registration_refuses_a_colliding_database`).
+- **Counterexample (fixed at creation; existing names unchanged)**: `source_database_name`
+  was not injective, because the `__` separator could also occur inside a slug (`-`
+  becomes `_`) and a source name: `("cd__ef", "ab")` and `("ef", "ab--cd")` both gave
+  `ontology_src_ab__cd__ef`; `("_x", "ab")` equalled `("x", "ab-")`; the default
+  project's `ab__x` equalled project `ab`'s `x`. The mapping is unchanged (changing it
+  would rename existing databases). Instead new names follow stricter rules:
+  `ontology/structured/pipeline.py` `validate_source_name` (create paths only:
+  `add_source`, `web/api.py` `validate_name`) refuses a name with `__` or a leading or
+  trailing `_`, and `ontology/store/db.py` `validate_new_slug` (`create_project`, a
+  rename to a different slug, `web/projects.py` `_slug`) refuses `--` and a trailing `-`.
+  Rows are never re-validated on load and resending a project's unchanged slug passes, so
+  existing sources and projects keep working. Under these rules the mapping is injective
+  over (slug, name) (`test_source_database_names_are_injective_under_the_creation_rules`,
+  with the three former counterexamples as explicit examples). The registration guard
+  stays for rows created before the rule and for renames:
+  `ontology/structured/pipeline.py` `add_source` refuses a database that any source of
+  any project already uses (`test_registration_refuses_a_colliding_database`).
 
 ## 2. A project's revisions are 1..n with no gap
 

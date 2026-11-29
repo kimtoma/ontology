@@ -1310,6 +1310,21 @@ def validate_slug(slug: str) -> str:
     return slug
 
 
+def validate_new_slug(slug: str) -> str:
+    """:func:`validate_slug` for a slug a project is about to take (create, or a rename
+    to a different slug): additionally no ``--`` and no trailing ``-``. A project slug
+    goes into its source database names as ``ontology_src_<slug_>__<name>`` (``-``
+    becomes ``_``), so ``--`` or a trailing ``-`` would collide with a source name that
+    holds ``__`` (docs/INVARIANTS.md #1). Existing rows are never re-validated."""
+    validate_slug(slug)
+    if "--" in slug or slug.endswith("-"):
+        raise ValueError(
+            f"invalid project slug {slug!r}: no '--' and it must not end with '-' (the slug "
+            "goes into the project's database names)"
+        )
+    return slug
+
+
 def _project(row: sqlite3.Row) -> Project:
     return Project(**{k: row[k] for k in row.keys()})
 
@@ -1538,7 +1553,7 @@ class Store:
     def create_project(
         self, slug: str, *, name: str | None = None, description: str = ""
     ) -> ProjectStore:
-        validate_slug(slug)
+        validate_new_slug(slug)
         project_id = "prj_" + uuid.uuid4().hex[:12]
         try:
             with self._conn() as conn:
@@ -1565,10 +1580,11 @@ class Store:
         slug: str | None = None,
         description: str | None = None,
     ) -> Project:
-        """Change a project's display name, slug and/or description."""
+        """Change a project's display name, slug and/or description. A new slug follows
+        :func:`validate_new_slug`; resending the unchanged slug is not a change."""
         current = self._require_project(ref)
         if slug is not None:
-            validate_slug(slug)
+            (validate_slug if slug == current.slug else validate_new_slug)(slug)
         if name is not None and not name.strip():
             raise ValueError("a project name cannot be empty")
         try:

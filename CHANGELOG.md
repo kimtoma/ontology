@@ -71,6 +71,14 @@ behaviour).
   the new favicon. `.webmanifest` is served as `application/manifest+json`, `.ico` as
   `image/x-icon`. See "Brand assets" in the README.
 
+### Fixed
+
+- **New source names and project slugs can no longer spell another source's database.**
+  A structured source name may not contain `__` or start or end with `_`, and a new or
+  changed project slug may not contain `--` or end with `-` (`ontology_src_<slug_>__<name>`
+  is now unambiguous). Existing sources and projects keep their names, and resending a
+  project's unchanged slug still works.
+
 ### Deprecated
 
 - **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.4.0.** Rename each

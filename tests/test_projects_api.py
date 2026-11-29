@@ -650,3 +650,18 @@ def test_cli_project_option_routes_service_calls(cli_env, monkeypatch):
         f"/api/runs/{run_id}",
         f"/api/projects/beta/runs/{run_id}/cancel",
     ]
+
+
+def test_new_slugs_refuse_double_and_trailing_dashes_but_unchanged_ones_pass(web_env):
+    c, store = web_env["c"], web_env["store"]
+    for slug in ("ab-", "ab--cd"):
+        resp = c.post(f"{API}/projects", json={"slug": slug, "name": "X"})
+        assert resp.status_code == 400 and resp.json()["error"] == "invalid_slug", resp.text
+        assert c.patch(BETA, json={"slug": slug}).json()["error"] == "invalid_slug"
+    beta = store.project("beta")
+    with store._conn() as conn:
+        conn.execute("UPDATE projects SET slug = 'beta-' WHERE id = ?", (beta.id,))
+    legacy = f"{API}/projects/beta-"
+    resp = c.patch(legacy, json={"slug": "beta-", "name": "Legacy"})
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["slug"], resp.json()["name"]) == ("beta-", "Legacy")

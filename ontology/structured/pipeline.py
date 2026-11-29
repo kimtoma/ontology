@@ -51,12 +51,19 @@ def database_slug(store: Store | ProjectStore) -> str | None:
 
 def validate_source_name(name: str, slug: str | None = None) -> str:
     """*name* when it can name a structured source of the project with *slug* (None: the
-    default project): ``[a-z0-9_]+`` and short enough for its database name to fit
+    default project): ``[a-z0-9_]+`` without ``__`` or a leading/trailing ``_`` (so that
+    :func:`ontology.config.source_database_name` stays injective; existing sources are
+    never re-validated) and short enough for its database name to fit
     Postgres' 63-byte identifier limit (:func:`ontology.config.source_name_max_len`)."""
     if not SOURCE_NAME_RE.fullmatch(name or ""):
         raise SourceError(
             f"invalid source name {name!r}: use lowercase letters, digits and _ only "
             "(the local database is named ontology_src_<name>)"
+        )
+    if "__" in name or name.startswith("_") or name.endswith("_"):
+        raise SourceError(
+            f"invalid source name {name!r}: no '__' and it must not start or end with _ "
+            "('__' separates the project from the source in database names)"
         )
     limit = source_name_max_len(slug)
     if len(name) > limit:

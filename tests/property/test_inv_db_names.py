@@ -15,7 +15,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from ontology import config
-from ontology.store.db import SLUG_RE
+from ontology.store.db import SLUG_RE, validate_new_slug, validate_slug
 from ontology.structured.pipeline import SOURCE_NAME_RE, SourceError, validate_source_name
 
 PACKAGE = Path(__file__).resolve().parents[2] / "ontology"
@@ -87,21 +87,56 @@ def test_every_valid_source_name_maps_to_a_valid_database(slug, name):
     assert oracle(db) and db.startswith(config.SOURCE_DB_PREFIX)
 
 
-def test_source_database_names_are_not_injective():
-    """A counterexample (docs/INVARIANTS.md): the ``__`` separator also occurs inside
-    slugs (``-`` -> ``_``) and names. Not fixed in the name function (it would rename
-    existing databases); ``pipeline.add_source`` refuses a database another source of any
-    project already uses (``source_for_database``), so no two sources share one."""
-    assert config.source_database_name("cd__ef", "ab") == config.source_database_name(
-        "ef", "ab--cd"
-    )
-    assert config.source_database_name("_x", "ab") == config.source_database_name("x", "ab-")
-    assert config.source_database_name("ab__x") == config.source_database_name("x", "ab")
+@pytest.mark.parametrize(
+    ("name", "slug"),
+    [("cd__ef", "ab"), ("_x", "ab"), ("x_", "ab"), ("ab__x", None), ("_x", None)],
+)
+def test_creation_refuses_names_that_make_database_names_ambiguous(name, slug):
+    """The former counterexamples (docs/INVARIANTS.md #1): ``("cd__ef", "ab")`` vs
+    ``("ef", "ab--cd")``, ``("_x", "ab")`` vs ``("x", "ab-")`` and the default project's
+    ``ab__x`` vs project ``ab``'s ``x``. New names and slugs can no longer spell them;
+    existing rows keep their names (``pipeline.add_source`` still refuses a database
+    another source already uses)."""
+    with pytest.raises(SourceError, match="__|start or end with _"):
+        validate_source_name(name, slug)
+
+
+@pytest.mark.parametrize("slug", ["ab--cd", "ab-", "a-b-"])
+def test_new_slugs_refuse_double_and_trailing_dashes(slug):
+    assert validate_slug(slug) == slug  # an existing project keeps working
+    with pytest.raises(ValueError, match="'--'|end with '-'"):
+        validate_new_slug(slug)
+
+
+def _new_slug_ok(slug):
+    return accepted(validate_new_slug, slug)
+
+
+_NEW_SLUG = st.from_regex(r"[a-z][a-z0-9-]{1,23}", fullmatch=True).filter(_new_slug_ok) | (
+    st.sampled_from(["ab", "ab-cd", "a-b-c", "ab0", "x9"])
+)
+_NEW_NAME = st.text(st.sampled_from("ab_0"), min_size=1, max_size=12) | _NAME
+
+
+@given(st.one_of(st.none(), _NEW_SLUG), _NEW_NAME, st.one_of(st.none(), _NEW_SLUG), _NEW_NAME)
+@example(None, "ab__x", "ab", "x")
+@example("ab", "cd__ef", "ab--cd", "ef")
+@example("ab", "_x", "ab-", "x")
+def test_source_database_names_are_injective_under_the_creation_rules(s1, n1, s2, n2):
+    for slug, name in ((s1, n1), (s2, n2)):
+        if slug is not None and not _new_slug_ok(slug):
+            return
+        if not accepted(validate_source_name, name, slug):
+            return
+    if (s1, n1) != (s2, n2):
+        assert config.source_database_name(n1, s1) != config.source_database_name(n2, s2)
 
 
 def test_registration_refuses_a_colliding_database(tmp_path):
-    """The guard that makes the collision harmless: a second source whose database name
-    equals another project's is refused at registration (SQLite store, no Postgres)."""
+    """The guard kept for sources registered before the creation rule (their names are
+    never re-validated) and for a project renamed onto such a database: a second source
+    whose database name equals another's is refused at registration (SQLite store, no
+    Postgres)."""
     from ontology.store.db import Store
     from ontology.structured import pipeline
 
@@ -110,7 +145,12 @@ def test_registration_refuses_a_colliding_database(tmp_path):
     (data / "t.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     store = Store(tmp_path / "ontology.db")
     store.create_project("ab", name="AB")
-    pipeline.add_source(store, str(data), name="ab__x")
+    legacy = pipeline.add_source(store, str(data), name="legacy")
+    with store._conn() as conn:  # a row written before names with "__" were refused
+        conn.execute(
+            "UPDATE sources SET name = 'ab__x', pg_database = 'ontology_src_ab__x' WHERE id = ?",
+            (legacy.id,),
+        )
     project = store.project("ab")
     with pytest.raises(SourceError, match="already registered"):
         pipeline.add_source(project, str(data), name="x")

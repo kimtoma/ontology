@@ -501,3 +501,28 @@ def test_compat_wrappers_use_the_default_project(two):
     two.b.save_snapshot("r", FakeModel())
     assert two.store.latest_revision() == 1
     assert two.store.latest_snapshot().revision == 1
+
+
+@pytest.mark.parametrize("slug", ["ab-", "ab--cd"])
+def test_new_and_changed_slugs_refuse_double_and_trailing_dashes(tmp_path, slug):
+    store = Store(tmp_path / "ontology.db")
+    with pytest.raises(ValueError, match="'--'|end with '-'"):
+        store.create_project(slug)
+    beta = store.create_project("beta")
+    with pytest.raises(ValueError, match="'--'|end with '-'"):
+        store.rename_project(beta.id, slug=slug)
+    assert store.get_project(beta.id).slug == "beta"
+
+
+def test_an_existing_ambiguous_slug_keeps_working(tmp_path):
+    """Rows written before the creation rule load without validation, and resending the
+    unchanged slug (a rename form that posts every field) is not a change."""
+    store = Store(tmp_path / "ontology.db")
+    beta = store.create_project("beta")
+    with store._conn() as conn:
+        conn.execute("UPDATE projects SET slug = 'ab-' WHERE id = ?", (beta.id,))
+    assert store.get_project("ab-").id == beta.id
+    assert store.rename_project(beta.id, slug="ab-", name="B").name == "B"
+    with pytest.raises(ValueError, match="'--'"):
+        store.rename_project(beta.id, slug="ab--x")
+    assert store.rename_project(beta.id, slug="ab-cd").slug == "ab-cd"

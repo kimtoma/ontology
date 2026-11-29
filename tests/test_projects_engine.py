@@ -246,9 +246,18 @@ def test_new_sources_of_another_project_get_slugged_databases(store, tmp_path):
     assert pipeline.catalog_database_name(legacy) == "ontology_src_legacy"
     with pytest.raises(SourceError, match="at most 40 characters in project 'sales-eu'"):
         pipeline.add_source(beta, str(data), name="x" * 41)
-    # a default-project name that spells a project database is refused there too
+    # a default-project name that spells a project database is refused at creation; a
+    # source registered before that rule still blocks the project's colliding database
     store.create_project("beta")
-    pipeline.add_source(store, str(data), name="beta__x")
+    with pytest.raises(SourceError, match="no '__'"):
+        pipeline.add_source(store, str(data), name="beta__x")
+    old = pipeline.add_source(store, str(data), name="beta_x")
+    with store._conn() as conn:
+        conn.execute(
+            "UPDATE sources SET name = 'beta__x', pg_database = 'ontology_src_beta__x' "
+            "WHERE id = ?",
+            (old.id,),
+        )
     with pytest.raises(SourceError, match="already registered by source 'beta__x'"):
         pipeline.add_source(store.project("beta"), str(data), name="x")
 
