@@ -19,6 +19,17 @@ behaviour).
   and shown as a removable chip. The 3D map stays as the second view (`?view=3d`; links with
   `?layer=` or `?renderer=2d` still open it). URL state: `?view`, `?focus`, `?depth`,
   `?rel`, `?f`.
+- **The graph page gains a Mind map view** between Explore and the 3D map (`?view=mindmap`,
+  `?group=source|term|isa`): the whole ontology as a left-to-right tree (Cytoscape dagre)
+  grouped by source → kind → concept, Term → linked concepts → evidence documents, or
+  broader → narrower, with collapsible branches and concept counts, two levels open at first,
+  Expand all / Collapse all, at most 25 children per branch behind "+N more", and an indented
+  tree with a filter box that shares the open state (a drawer on phones). A concept opens the
+  node card with "Explore from here". New API routes `GET /api/ontology/graph/tree` and
+  `GET /api/ontology/graph/neighborhood` (the exact neighbourhood of one node, which Explore
+  now uses when `/ontology/graph` is truncated). The canvas buttons (fit, fullscreen,
+  auto-rotate) moved from the toolbar to a stack at the canvas's corner, so the toolbar keeps
+  search and the three views on one row.
 - **The language switch, theme switch and account menu moved from the header to the foot of the
   sidebar** (above the service line): a profile row with the initials, name and email opens the
   account menu, and the globe and sun/moon buttons sit below it; the collapsed icon sidebar stacks

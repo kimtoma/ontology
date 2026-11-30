@@ -462,7 +462,7 @@ origin and kind.
 
 ### Graph
 
-Two views, switched at the top left. **Explore** (the default) puts one concept in the middle
+Three views, switched at the top left. **Explore** (the default) puts one concept in the middle
 and shows only its neighbours: the most connected Term, or the concept a "Show in graph" link
 points to. **Depth** 1-3 reaches neighbours of neighbours; a concept with more than 25
 neighbours shows the 25 best connected and a **+N more** node that opens the rest. The
@@ -474,7 +474,22 @@ double-click it, or press **Explore from here**, to move the center. **Back**, *
 and **Start over** walk the visited concepts. Clicking a legend entry dims that kind (it
 stays in place, faint) and lists it as a filter you can remove. **Find node** searches names
 and synonyms. The address bar keeps the view, so a link opens the same picture
-(`?focus=`, `?depth=`, `?rel=`, `?f=`).
+(`?focus=`, `?depth=`, `?rel=`, `?f=`). On a very large ontology, where the server sends only
+the 1,500 best-connected nodes, Explore asks for each neighbourhood separately, so nothing
+near the center is missing.
+
+**Mind map** lays the whole ontology out as a tree from left to right. **Group by** picks
+the tree: *source → kind → concept* (the default), *Term → linked concepts → documents*
+(each Term with the concepts linked to it, alignment links first, and the documents that
+ground each one), or *broader → narrower* (the is-a hierarchy, then the concepts in none).
+Every branch shows how many concepts it holds; click it to open or close it, or use
+**Expand all** and **Collapse all**. Two levels are open at first, and a branch with more
+than 25 children shows 25 and a **+N more** item. The indented tree at the left is the same
+tree: opening a branch there opens it on the map, and its filter box finds a concept and
+opens its branch. Clicking a concept opens its card; **Explore from here** switches to
+Explore around it. **Find node** opens the branch of the concept you pick. The legend dims
+kinds here too. On a phone the tree opens from the tree button at the top (`?view=mindmap`,
+`?group=source|term|isa`).
 
 **3D map** shows the whole ontology at once as a 3D network (a 2D view is used when the
 browser has no 3D support). Under **View**, the **Layer** switch shows everything, only the
