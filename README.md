@@ -1379,6 +1379,9 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+The repository has one branch, `main`. The earlier Knowledge OS line is archived on the
+branches `archive/knowledge-os` and `codex/ontology-ops-local`.
+
 ### Brand assets
 
 The mark (concept 7-O1 "Two-half O"): two halves close into one O and continue as one stem.

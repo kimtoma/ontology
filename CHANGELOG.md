@@ -5,7 +5,12 @@ All notable changes to Ontology (named AutoOntology before 0.3.0). The format fo
 [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may change
 behaviour).
 
-## Unreleased
+## 0.4.0 - 2026-12-01
+
+One-command setup (`onto init` starts Postgres and Ollama in Docker, pulls the models and
+loads a demo), an LLM response cache for faster rebuilds, a Geist-based web UI with the new
+7-O1 logo, and a graph page with Explore, Mind map and 3D map views. The repository now has
+one branch, `main`; the earlier Knowledge OS line is archived on `archive/knowledge-os`.
 
 ### Changed
 
@@ -138,11 +143,11 @@ behaviour).
   credentials or a used link.
 - `docs/INVARIANTS.md` records three decisions to keep current behaviour: a viewer may
   still `POST /playground/index`, review undo keeps its documented metadata drift, and
-  the `AUTOONTOLOGY_*` fallback stays until 0.4.0.
+  the `AUTOONTOLOGY_*` fallback stays until 0.5.0.
 
 ### Deprecated
 
-- **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.4.0.** Rename each
+- **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.5.0.** Rename each
   `AUTOONTOLOGY_X` in `.env` or the shell to `ONTOLOGY_X`; until then the old names keep
   working and print a warning.
 

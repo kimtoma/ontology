@@ -1288,6 +1288,9 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 
 [CONTRIBUTING.md](CONTRIBUTING.md)(영문)를 보세요.
 
+저장소의 브랜치는 `main` 하나입니다. 이전 Knowledge OS 계열은 `archive/knowledge-os`와
+`codex/ontology-ops-local` 브랜치에 보관돼 있습니다.
+
 ### 브랜드 에셋
 
 마크(콘셉트 7-O1 "두 반쪽 O"): 두 반쪽이 하나의 O로 닫히고 하나의 줄기로 이어집니다. 전경색(Geist
