@@ -27,6 +27,8 @@ export const keys = {
   concept: (id: string) => [...scope(), "concept", id] as const,
   get exports() { return [...scope(), "exports"] as const },
   get graph() { return [...scope(), "graph"] as const },
+  graphNeighborhood: (id: string, depth: number, rels: string) => [...scope(), "graph", "neighborhood", id, depth, rels] as const,
+  graphTree: (group: string) => [...scope(), "graph", "tree", group] as const,
   get samples() { return [...scope(), "samples"] as const },
   get review() { return [...scope(), "review"] as const },
   reviewPage: (p: object) => [...scope(), "review", p] as const,

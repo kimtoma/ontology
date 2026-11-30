@@ -1,6 +1,6 @@
 import type { GraphEdgeJson, GraphJson, GraphNodeJson } from "@/lib/api"
 import {
-  adjacency, DEFAULT_RELS, dimmedIds, explore, exploreElements, layoutFor, MORE_CAP, pickCenter,
+  adjacency, conceptDegree, DEFAULT_RELS, dimmedIds, GRAPH_VIEWS, explore, exploreElements, layoutFor, MORE_CAP, pickCenter,
   readGraphUrl, relKind, searchNodes, toggleKey, writeGraphUrl,
 } from "@/lib/graph-explore"
 import { buildGraph } from "@/lib/graph-data"
@@ -99,6 +99,20 @@ describe("explore", () => {
     expect(open.depth.size).toBe(31)
     expect(open.more).toEqual([])
   })
+
+  it("ranks a neighbourhood response by the whole graph's link counts", () => {
+    // l29 has few links in this part of the graph but many in the whole one: it comes first
+    const hub = node("hub", { kind: "term", degree: 30 })
+    const leaves = Array.from({ length: 30 }, (_, i) => node(`l${String(i).padStart(2, "0")}`, { degree: i === 29 ? 99 : 1 }))
+    const part: GraphJson = { ...G, nodes: [hub, ...leaves], edges: leaves.map((l, i) => edge(`e${i}`, "hub", l.id, "document")) }
+    const partAdj = adjacency(part)
+    expect(conceptDegree(partAdj, "l29")).toBe(99)
+    const nh = explore(part, partAdj, { center: "hub", depth: 1, rels: all })
+    expect(nh.depth.has("l29")).toBe(true)
+    expect(nh.depth.has("l28")).toBe(false)
+    // a whole-graph response (no degree field) still counts its own links
+    expect(adjacency(G).degree).toBeUndefined()
+  })
 })
 
 describe("exploreElements", () => {
@@ -163,7 +177,7 @@ describe("searchNodes", () => {
 describe("URL state", () => {
   it("reads defaults and old links", () => {
     expect(readGraphUrl(new URLSearchParams(""))).toEqual({
-      view: "explore", focus: null, depth: 1, rels: new Set(DEFAULT_RELS), dimmed: new Set(),
+      view: "explore", focus: null, depth: 1, rels: new Set(DEFAULT_RELS), dimmed: new Set(), group: "source",
     })
     // links made for the 3D graph keep opening it
     expect(readGraphUrl(new URLSearchParams("layer=structured")).view).toBe("3d")
@@ -178,16 +192,26 @@ describe("URL state", () => {
   it("round-trips, keeping unrelated params and omitting defaults", () => {
     const state = {
       view: "explore" as const, focus: "term-1", depth: 2, rels: new Set(["isa", "fk"] as const),
-      dimmed: new Set(["document", "a,b"]),
+      dimmed: new Set(["document", "a,b"]), group: "source" as const,
     }
     const out = writeGraphUrl(state, new URLSearchParams("lang=ko&layer=aligned"))
     expect(out.get("lang")).toBe("ko")
     expect(out.get("layer")).toBe("aligned")
     expect(readGraphUrl(out)).toEqual(state)
-    const plain = writeGraphUrl({ view: "explore", focus: null, depth: 1, rels: new Set(DEFAULT_RELS), dimmed: new Set() },
-                                new URLSearchParams("view=3d&depth=2&rel=fk&f=x"))
+    const plain = writeGraphUrl({ view: "explore", focus: null, depth: 1, rels: new Set(DEFAULT_RELS), dimmed: new Set(), group: "source" },
+                                new URLSearchParams("view=3d&depth=2&rel=fk&f=x&group=isa"))
     expect(plain.toString()).toBe("")
     const threeD = writeGraphUrl({ ...readGraphUrl(new URLSearchParams("")), view: "3d" }, new URLSearchParams(""))
     expect(threeD.toString()).toBe("view=3d")
+  })
+
+  it("reads and writes the mind map view and its grouping", () => {
+    const mind = readGraphUrl(new URLSearchParams("view=mindmap&group=term&f=document"))
+    expect(mind).toMatchObject({ view: "mindmap", group: "term", dimmed: new Set(["document"]) })
+    expect(writeGraphUrl(mind, new URLSearchParams("")).toString()).toBe("view=mindmap&f=document&group=term")
+    expect(readGraphUrl(new URLSearchParams("view=mindmap&group=bogus")).group).toBe("source")
+    expect(GRAPH_VIEWS).toEqual(["explore", "mindmap", "3d"])
+    // the default grouping is left out of the URL
+    expect(writeGraphUrl({ ...mind, group: "source" }, new URLSearchParams("group=isa")).get("group")).toBeNull()
   })
 })

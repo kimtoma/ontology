@@ -2,16 +2,20 @@
    legend filter and the node search. Pure (no Cytoscape import), so the tests and the page
    share it; the canvas (components/graph/explore-canvas.tsx) only draws what this returns. */
 
-import type { GraphEdgeJson, GraphJson, GraphNodeJson } from "@/lib/api"
+import type { GraphEdgeJson, GraphJson, GraphNodeJson, MindGroup } from "@/lib/api"
 import type { GNode } from "@/lib/graph-data"
 import { t } from "@/i18n"
 
 /* --- views and relation chips ------------------------------------------------------------ */
 
-/** The page's views. Phase B adds "mindmap" between the two. */
-export type GraphView = "explore" | "3d"
-export const GRAPH_VIEWS: readonly GraphView[] = ["explore", "3d"]
+/** The page's views. */
+export type GraphView = "explore" | "mindmap" | "3d"
+export const GRAPH_VIEWS: readonly GraphView[] = ["explore", "mindmap", "3d"]
 const isView = (v: string | null): v is GraphView => GRAPH_VIEWS.includes(v as GraphView)
+
+/** The mind map's groupings; the first is the default. */
+export const MIND_GROUPS: readonly MindGroup[] = ["source", "term", "isa"]
+const isGroup = (v: string | null): v is MindGroup => MIND_GROUPS.includes(v as MindGroup)
 
 /** One chip per kind of link. */
 export type RelKind = "document" | "related" | "isa" | "fk" | "same" | "evidence"
@@ -38,12 +42,17 @@ export function layoutFor(rels: ReadonlySet<RelKind>): "dagre" | "fcose" {
 /* --- neighbourhood ----------------------------------------------------------------------- */
 
 export interface Adj { other: string; rel: RelKind; edge: GraphEdgeJson }
-export type Adjacency = Map<string, Adj[]>
+/** Links per node. *degree*: concept links in the whole graph, when the server sent only a
+    part of it (a neighbourhood): neighbours are ranked as the whole graph would rank them. */
+export type Adjacency = Map<string, Adj[]> & { degree?: Map<string, number> }
 
 /** Links per node, both directions; links to a node the server did not send are dropped. */
 export function adjacency(g: GraphJson): Adjacency {
   const ids = new Set(g.nodes.map((n) => n.id))
   const out: Adjacency = new Map()
+  if (g.nodes.some((n) => typeof n.degree === "number")) {
+    out.degree = new Map(g.nodes.map((n) => [n.id, n.degree ?? 0]))
+  }
   const push = (id: string, a: Adj) => {
     const list = out.get(id)
     if (list) list.push(a)
@@ -60,6 +69,8 @@ export function adjacency(g: GraphJson): Adjacency {
 
 /** Concept links of a node (evidence links to source documents do not count). */
 export function conceptDegree(adj: Adjacency, id: string): number {
+  const known = adj.degree?.get(id)
+  if (known !== undefined) return known
   return (adj.get(id) ?? []).filter((a) => a.rel !== "evidence").length
 }
 
@@ -236,6 +247,8 @@ export interface GraphUrlState {
   rels: Set<RelKind>
   /** legend keys drawn dimmed */
   dimmed: Set<string>
+  /** the mind map's grouping */
+  group: MindGroup
 }
 
 const defaultRels = (params: URLSearchParams): Set<RelKind> =>
@@ -243,8 +256,8 @@ const defaultRels = (params: URLSearchParams): Set<RelKind> =>
 /** Links made for the 3D graph (?layer=, ?renderer=2d) without a ?view keep opening it. */
 const legacy3d = (params: URLSearchParams) => params.has("layer") || params.has("renderer")
 
-/** ?view=explore|3d&focus=&depth=1..3&rel=a,b&f=key&f=key (+ the 3D view's ?layer, ?evidence,
-    ?renderer). */
+/** ?view=explore|mindmap|3d&focus=&depth=1..3&rel=a,b&f=key&f=key&group=source|term|isa
+    (+ the 3D view's ?layer, ?evidence, ?renderer). */
 export function readGraphUrl(params: URLSearchParams): GraphUrlState {
   const v = params.get("view")
   const rel = params.get("rel")
@@ -255,6 +268,7 @@ export function readGraphUrl(params: URLSearchParams): GraphUrlState {
     rels: rel === null ? defaultRels(params)
       : new Set(rel.split(",").filter((r): r is RelKind => REL_KINDS.includes(r as RelKind))),
     dimmed: new Set(params.getAll("f").filter(Boolean)),
+    group: isGroup(params.get("group")) ? params.get("group") as MindGroup : MIND_GROUPS[0],
   }
 }
 
@@ -274,5 +288,7 @@ export function writeGraphUrl(state: GraphUrlState, prev: URLSearchParams): URLS
   else next.set("rel", REL_KINDS.filter((r) => state.rels.has(r)).join(","))
   next.delete("f")
   for (const k of state.dimmed) next.append("f", k)
+  if (state.group !== MIND_GROUPS[0]) next.set("group", state.group)
+  else next.delete("group")
   return next
 }

@@ -742,6 +742,46 @@ def test_graph_explore_and_3d_map(live, browser):
     detail.locator("[data-section=evidence]").wait_for()  # the concept detail loaded
     assert page.evaluate(NO_HSCROLL)
 
+    # the toolbar keeps search and the three views on one row
+    search_box = page.locator("#graph-search-open").bounding_box()
+    views_box = page.locator("#graph-views").bounding_box()
+    assert (
+        abs(search_box["y"] + search_box["height"] / 2 - views_box["y"] - views_box["height"] / 2)
+        < 4
+    )
+
+    # Mind map: the server's tree, branches that open and close, the indented tree in step
+    page.goto(f"{url}/ui/graph?view=mindmap")
+    page.wait_for_function(
+        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
+    )
+    page.locator("#graph-canvas canvas").first.wait_for()
+    mind = page.evaluate(STATS)
+    assert mind["group"] == "source" and mind["open"] >= 2, mind
+    closed = page.locator("#graph-tree [data-tree-toggle][aria-expanded=false]").first
+    branch = closed.get_attribute("data-tree-toggle")
+    closed.click()
+    page.wait_for_function(f"{STATS}.nodes > {mind['nodes']}")
+    toggle = page.locator(f"#graph-tree [data-tree-toggle='{branch}']")
+    assert toggle.get_attribute("aria-expanded") == "true"
+    page.locator("#graph-tree [data-ref]").first.click()  # a concept opens its card
+    page.locator("#graph-detail").wait_for()
+    page.wait_for_function(f"{STATS}.selected >= 1")
+    page.click("#graph-collapse-all")
+    page.wait_for_function(f"{STATS}.open === 1")
+    page.click("#graph-expand-all")
+    page.wait_for_function(f"{STATS}.open > {mind['open']}")
+    page.click("#graph-mind-groups [data-group=term]")
+    page.wait_for_function(f"{STATS}.group === 'term' && {STATS}.nodes > 1", timeout=30000)
+    assert "group=term" in page.url
+    page.click("#graph-mind-groups [data-group=isa]")
+    page.wait_for_function(f"{STATS}.group === 'isa' && {STATS}.nodes > 1", timeout=30000)
+    page.locator("#graph-tree [data-ref]").first.click()
+    ref = page.locator("#graph-detail").get_attribute("data-node")
+    page.click("#graph-explore-here")  # switches to Explore around it
+    page.wait_for_function(f"{STATS}.view === 'explore' && {STATS}.center === {ref!r}")
+    assert page.evaluate(NO_HSCROLL)
+
     # 3D map: the whole graph, unchanged
     page.goto(f"{url}/ui/graph?view=3d")
     page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
@@ -784,6 +824,13 @@ def test_graph_mobile_sheets(live, browser):
     page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
     page.click("#graph-controls-open")
     page.locator("[data-slot=sheet-content] #graph-controls #graph-depth").wait_for()  # Explore
+    assert page.evaluate(NO_HSCROLL)
+    page.goto(f"{url}/ui/graph?view=mindmap")  # the tree is a drawer
+    page.wait_for_function(
+        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
+    )
+    page.click("#graph-tree-open")
+    page.locator("[data-slot=sheet-content] #graph-tree").wait_for()
     assert page.evaluate(NO_HSCROLL)
     page.goto(f"{url}/ui/graph?view=3d")
     page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)

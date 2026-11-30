@@ -483,6 +483,8 @@ export interface GraphNodeJson {
   evidence_count?: number
   metric?: boolean
   path?: string
+  /** neighbourhood responses: concept links in the whole graph */
+  degree?: number
 }
 export interface GraphEdgeJson {
   id: string
@@ -512,6 +514,39 @@ export interface GraphJson {
   structured_sources: string[]
   documents_sources: string[]
 }
+
+/** `/ontology/graph/neighborhood`: the exact neighbourhood of one node. */
+export interface GraphNeighborhoodJson extends GraphJson {
+  center: string
+  depth: number
+  rels: string[]
+  limit: number
+}
+
+export type MindGroup = "source" | "term" | "isa"
+/** One node of the mind map hierarchy (`/ontology/graph/tree`). */
+export interface MindTreeNode {
+  /** unique in the tree */
+  id: string
+  label: string
+  /** distinct concepts below it */
+  count: number
+  children?: MindTreeNode[]
+  /** children left out by the server's per-branch cap */
+  hidden?: number
+  /** a concept: its graph node and the fields the colours and the legend need */
+  ref?: string
+  type?: GraphNodeJson["type"]
+  kind?: string
+  origin?: Origin
+  source?: string
+  /** term grouping: the relation chip that links it to its Term */
+  rel?: string
+  /** a grouping branch */
+  group?: "root" | "source" | "kind" | "unlinked" | "flat"
+  key?: string
+}
+export interface MindTreeJson { group: MindGroup; revision: number; tree: MindTreeNode }
 
 /* --- exports ------------------------------------------------------------------------------ */
 
@@ -1322,6 +1357,12 @@ export const api = {
     request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`),
   /** The whole unified graph with the evidence layer; the page filters layers client-side. */
   graph: () => request<GraphJson>("/ontology/graph?layer=all&evidence=true"),
+  /** Explore when the whole graph was truncated: every node near *id*, uncapped. */
+  graphNeighborhood: (id: string, depth: number, rels: readonly string[]) =>
+    request<GraphNeighborhoodJson>(`/ontology/graph/neighborhood?${new URLSearchParams({
+      id, depth: String(depth), rel: rels.join(","),
+    })}`),
+  graphTree: (group: MindGroup) => request<MindTreeJson>(`/ontology/graph/tree?group=${group}`),
   exports: () => request<{ exports: ExportEntry[] }>("/exports").then((r) => r.exports),
   exportFileUrl: (dir: string, file: string) => `${projectApiBase()}/exports/${enc(dir)}/${encPath(file)}`,
   /** The whole revision folder as one zip (exactly the listed files). */
