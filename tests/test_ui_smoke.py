@@ -6,13 +6,18 @@ built and exported once).
 Run with: ONTOLOGY_INTEGRATION=1 uv run pytest -m integration tests/test_ui_smoke.py
 (browsers: ``uv run playwright install chromium``). With ``ONTOLOGY_SCREENSHOTS=1`` the
 last test also rewrites ``docs/screenshots/{home,overview,review,ontology,graph,exports}.png``
-and their Korean
-``*.ko.png`` versions at 1280 px.
+and ``home-building.png`` (it starts one rebuild and shoots the checklist while it runs and shows its progress),
+with their Korean ``*.ko.png`` versions at 1280 px. ``home-start.png`` shows the checklist
+before any data, so ``test_screenshot_home_start`` runs only against a service with no
+source yet: run it right after ``uv run onto init --no-demo``, then load, build and export
+``hanbit`` (``uv run onto demo --set hanbit --no-open``) and run the screenshots test (it
+exports the rebuilt revision again at the end, so it can be re-run).
 """
 
 import json
 import os
 import re
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -1146,7 +1151,7 @@ def test_screenshots(live, browser):
         "overview": ("/ui/", "#ops-delta[data-to]"),
         "review": ("/ui/review", "#review-list [data-review-item]"),
         "ontology": ("/ui/ontology", "#concept-list [data-concept]"),
-        "graph": ("/ui/graph", "#graph-canvas canvas"),
+        "graph": ("/ui/graph", "#graph-detail[data-node]"),  # Explore, its center's card open
         "exports": ("/ui/exports", "[data-validation=okf][data-ok=true]"),
     }
     for (name, (path, ready)), lang in [
@@ -1154,14 +1159,82 @@ def test_screenshots(live, browser):
     ]:
         page.goto(f"{url}{path}?lang={lang}")
         page.locator(ready).first.wait_for(timeout=30000)
+        if name == "overview":  # the source freshness check answers last
+            page.locator("#ops-freshness [data-source]").first.wait_for(timeout=60000)
         if name == "graph":
-            page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
-            page.wait_for_timeout(9000)  # layout settled, intro rotation over
+            page.wait_for_function(
+                f"{STATS} && {STATS}.view === 'explore' && {STATS}.nodes > 0", timeout=30000
+            )
+            page.locator("#graph-canvas canvas").first.wait_for()
+            page.wait_for_timeout(3000)  # the force layout has settled
         if name == "exports":
             page.locator("[data-dir=ossie] > summary").first.click()
         page.wait_for_timeout(500)
-        out = SCREENSHOTS / (f"{name}.png" if lang == "en" else f"{name}.{lang}.png")
-        page.screenshot(path=str(out))
-        assert out.stat().st_size <= 300 * 1024, (out, out.stat().st_size)
+        _shoot(page, name, lang)
+
+    # last, as it adds a run: the checklist while a rebuild runs (the LLM cache answers the
+    # repeated model calls, but the tables are compiled again: minutes on hanbit, enough for
+    # both languages)
+    run_id = httpx.post(f"{url}/api/runs", json={"kind": "build"}).json()["run_id"]
+    try:
+        for lang in ("en", "ko"):
+            page.goto(f"{url}/ui/setup?lang={lang}")
+            page.locator("[data-step=models][data-state=done]").wait_for(timeout=30000)
+            page.locator("#last-build[data-status=running] #last-build-elapsed").wait_for(
+                timeout=30000
+            )
+            if lang == "en":  # show its progress (stage counts), as the guide says
+                page.locator("#last-build[data-status=running] span.text-xs").wait_for(
+                    timeout=300000
+                )
+            else:
+                page.locator("#last-build[data-status=running] span.text-xs").wait_for()
+            page.evaluate(
+                "document.querySelector('[data-step=build]').scrollIntoView({block: 'center'})"
+            )
+            page.wait_for_timeout(500)
+            _shoot(page, "home-building", lang)
+    finally:
+        run = _wait_run(url, run_id)  # leave the service idle again
+    assert run["status"] == "succeeded", run.get("error")
+    # export the new revision, so the next run's checklist again shows all five steps done
+    export_id = httpx.post(f"{url}/api/runs", json={"kind": "export"}).json()["run_id"]
+    run = _wait_run(url, export_id)
+    assert run["status"] == "succeeded", run.get("error")
+    assert page.errors == []
+    page.close()
+
+
+def _wait_run(url, run_id, seconds=1800):
+    """The run once it has ended (or after *seconds*)."""
+    for _ in range(seconds):
+        run = httpx.get(f"{url}/api/runs/{run_id}").json()
+        if run["status"] not in ("pending", "running"):
+            break
+        time.sleep(1)
+    return run
+
+
+def _shoot(page, name, lang):
+    out = SCREENSHOTS / (f"{name}.png" if lang == "en" else f"{name}.{lang}.png")
+    page.screenshot(path=str(out))
+    assert out.stat().st_size <= 300 * 1024, (out, out.stat().st_size)
+
+
+@pytest.mark.skipif(not os.environ.get("ONTOLOGY_SCREENSHOTS"), reason="ONTOLOGY_SCREENSHOTS unset")
+def test_screenshot_home_start(service, browser):
+    """``home-start.png``: the checklist right after ``onto init --no-demo`` (models
+    connected, no source yet). Skips once a source exists."""
+    if httpx.get(f"{service}/api/sources").json()["sources"]:
+        pytest.skip("needs a service with no source yet (right after onto init --no-demo)")
+    SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+    page = new_page(browser, VIEWPORTS["desktop"])
+    page.emulate_media(color_scheme="light")
+    for lang in ("en", "ko"):
+        page.goto(f"{service}/ui/setup?lang={lang}")
+        page.locator("[data-step=models][data-state=done]").wait_for(timeout=30000)
+        page.locator("[data-step=sources][data-state=active]").wait_for(timeout=30000)
+        page.wait_for_timeout(500)
+        _shoot(page, "home-start", lang)
     assert page.errors == []
     page.close()

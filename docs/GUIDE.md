@@ -478,6 +478,8 @@ and synonyms. The address bar keeps the view, so a link opens the same picture
 the 1,500 best-connected nodes, Explore asks for each neighbourhood separately, so nothing
 near the center is missing.
 
+![Graph page, Explore view](screenshots/graph.png)
+
 **Mind map** lays the whole ontology out as a tree from left to right. **Group by** picks
 the tree: *source → kind → concept* (the default), *Term → linked concepts → documents*
 (each Term with the concepts linked to it, alignment links first, and the documents that
@@ -497,8 +499,6 @@ tables' Terms (Structured), only the document concepts (Documents) or only what 
 (Aligned); **Evidence** adds the source documents as nodes. Clicking a node opens its card
 with **Neighbours only** and **Explore from here**. Moving dots on a link mean an accepted
 *same* match.
-
-![Graph page](screenshots/graph.png)
 
 ### Playground
 
