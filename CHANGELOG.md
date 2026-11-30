@@ -5,6 +5,17 @@ All notable changes to Ontology (named AutoOntology before 0.3.0). The format fo
 [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may change
 behaviour).
 
+## Unreleased
+
+### Fixed
+
+- A no-change rebuild after the first build no longer re-judges alignments: the align
+  step embedded each Term with the synonyms and description its own apply had written,
+  so the second build retrieved other candidates and sent new prompts the LLM cache had
+  never seen (hanbit: 114 of 195 concepts judged again, every call `cache=miss`). Term
+  retrieval texts now leave out Ontology's own writes, as the judge key already did;
+  a person's or upstream edit still re-embeds the Term.
+
 ## 0.4.0 - 2026-12-01
 
 One-command setup (`onto init` starts Postgres and Ollama in Docker, pulls the models and

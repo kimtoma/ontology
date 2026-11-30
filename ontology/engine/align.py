@@ -243,8 +243,11 @@ def _step_candidates(ctx: _AlignCtx) -> dict[str, Any]:
     model = ctx.backends.embed_model()
     term_vectors: dict[str, list[float] | None] = {}
     missing: list[tuple[str, str, str]] = []
+    # apply's own writes are no retrieval input (as they are no judge-key input)
+    auto_added = ctx.aligns.alias_additions()
+    auto_descriptions = ctx.aligns.auto_descriptions()
     for t in snap.terms:
-        text = al.term_text(t)
+        text = al.term_text(t, auto_added=auto_added, auto_descriptions=auto_descriptions)
         sha = al.text_sha256(text)
         cached = ctx.aligns.get_term_embedding(t.id, sha, model)
         if cached is not None:

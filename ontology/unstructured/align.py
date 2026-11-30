@@ -4,7 +4,9 @@
 1. Candidate retrieval: every entity/metric/attribute concept is embedded as a query
    (``"{name} ({name_en}): {definition}"``), every Term as a passage
    (``"{name}: {description} | synonyms: ... | columns: ..."``, cached by text hash and
-   model); the top-k Terms by cosine above a floor are the candidates.
+   model; minus what ``apply`` wrote, as in the judge key, so Ontology's own writes never
+   move the next run's candidates); the top-k Terms by cosine above a floor are the
+   candidates.
 2. LLM judge (:class:`AlignmentVerdict`), post-validated fail-closed
    (:func:`validate_verdict`).
 3. Identity policy (:func:`apply_identity_policy`, versioned): ``same`` needs confidence
@@ -137,9 +139,24 @@ def concept_text(c: ConceptInfo) -> str:
     return f"{head}: {c.definition}"
 
 
-def term_text(t: TermInfo) -> str:
+def term_text(
+    t: TermInfo,
+    *,
+    auto_added: dict[str, Sequence[str]] | None = None,
+    auto_descriptions: dict[str, set[str]] | None = None,
+) -> str:
+    """The Term's retrieval passage. With *auto_added* (the provenance store at hand), what
+    ``apply`` wrote is left out exactly as in :func:`judge_key` (its synonyms, a
+    description it set or the upstream fallback it may replace), so a re-run retrieves the
+    candidates the first run saw instead of re-judging every concept whose candidates
+    moved because of Ontology's own writes."""
+    if auto_added is None:
+        description, synonyms = t.description, list(t.synonyms)
+    else:
+        judged = _judged_term(candidate_payload(t), auto_added, auto_descriptions)
+        description, synonyms = judged["description"], judged["synonyms"]
     columns = ", ".join(a.get("name") or "" for a in t.attributes if a.get("name"))
-    return f"{t.name}: {t.description} | synonyms: {', '.join(t.synonyms)} | columns: {columns}"
+    return f"{t.name}: {description} | synonyms: {', '.join(synonyms)} | columns: {columns}"
 
 
 def text_sha256(text: str) -> str:

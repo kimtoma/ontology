@@ -9,7 +9,7 @@ import pytest
 
 from ontology.config import Settings
 from ontology.engine import align as aj
-from ontology.engine.jobs import JobError
+from ontology.engine.jobs import FALLBACK_TERM_PREFIX, JobError
 from ontology.store.alignments import AlignmentStore
 from ontology.store.db import Store
 from ontology.store.documents import ConceptRecord, DocumentStore, EvidenceRecord
@@ -398,11 +398,84 @@ def test_run_align_end_to_end_idempotent(env):
     again = _align(settings, store, client, judge, calls, writer=writer)
     assert again.status == "succeeded" and judge.calls == 3
     assert again.details["judge"]["cached"] == 3
-    assert again.details["candidates"]["term_embeddings"]["computed"] == 2  # texts changed
+    # apply's own synonyms/description are no retrieval input: the texts did not change
+    assert again.details["candidates"]["term_embeddings"] == {"cached": 2, "computed": 0}
     assert again.details["apply"]["applied"] == 0 and writer.calls == writes_before
     assert client.terms["t-contract"]["synonyms"] == ["계약", "계약서"]
     third = _align(settings, store, client, judge, calls, writer=writer)
     assert third.details["candidates"]["term_embeddings"] == {"cached": 2, "computed": 0}
+
+
+def synonym_sensitive_embed(calls):
+    """Like :func:`fake_embed`, but a Term passage whose synonyms are not empty points
+    elsewhere, as a real embedder's would: what the Term text says changes its vector."""
+
+    def embed(texts, input_type):
+        calls.append((input_type, len(texts)))
+        out = []
+        for t in texts:
+            vec = list(VECS[t.split(":")[0].split(" (")[0]])
+            m = re.search(r"\| synonyms: ([^|]*) \|", t)
+            if input_type == "passage" and m and m.group(1).strip():
+                vec[2] += 1.0
+            out.append(vec)
+        return out
+
+    return embed
+
+
+def test_rerun_retrieval_ignores_ontologys_own_term_writes(env):
+    """The second build of unchanged inputs must see the candidates the first one saw:
+    synonyms and descriptions apply wrote are no input of the retrieval (as they are no
+    input of the judge key), otherwise every concept whose candidates move is judged
+    again by the model (seen: 114 of 195 concepts on a no-change hanbit rebuild)."""
+    settings, store = env
+    client, judge, calls = FakeClient(), FakeJudge(), []
+    writer = ClientWriter(client)
+
+    def run():
+        backends = aj.AlignBackends(
+            settings, judge_llm=judge, embedder=synonym_sensitive_embed(calls), model="fake"
+        )
+        return aj.run_align(
+            "hanbit-docs",
+            settings=settings,
+            store=store,
+            client=client,
+            backends=backends,
+            writer=writer,
+            check_service=False,
+        )
+
+    first = run()
+    assert first.status == "succeeded" and judge.calls == 3
+    assert client.terms["t-contract"]["synonyms"] == ["계약", "계약서"]  # apply wrote them
+    candidates = first.details["candidates"]["candidates"]
+
+    again = run()
+    assert again.details["candidates"]["candidates"] == candidates
+    assert again.details["candidates"]["term_embeddings"] == {"cached": 2, "computed": 0}
+    assert judge.calls == 3 and again.details["judge"]["cached"] == 3
+
+    # a person's (upstream) synonym is input: that Term is embedded again
+    client.terms["t-contract"]["synonyms"].append("약정")
+    third = run()
+    assert third.details["candidates"]["term_embeddings"] == {"cached": 1, "computed": 1}
+
+
+def test_retrieval_text_leaves_out_what_apply_wrote():
+    t = al.TermInfo(
+        "t", "Contract", "계약 상대방", ["약정", "계약서"], attributes=[{"name": "계약id"}]
+    )
+    own = {"t": ["계약서"]}
+    assert (
+        al.term_text(t, auto_added=own, auto_descriptions={"t": {"계약 상대방"}})
+        == "Contract:  | synonyms: 약정 | columns: 계약id"
+    )
+    fallback = al.TermInfo("t", "Customer", FALLBACK_TERM_PREFIX + " customers", [])
+    assert al.term_text(fallback, auto_added={}) == "Customer:  | synonyms:  | columns: "
+    # without provenance (no store at hand) the text is the Term's as it stands
+    assert al.term_text(t) == "Contract: 계약 상대방 | synonyms: 약정, 계약서 | columns: 계약id"
 
 
 def test_dry_run_plans_without_writing(env):
