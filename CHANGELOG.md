@@ -61,6 +61,12 @@ behaviour).
   skipped), and a context graph (`.json` with `schema_version: structured-context-source/N`):
   tables and columns, declared joins, grains with their parents, and the node and edge
   types of a document knowledge graph. Topics and inferred join paths are not imported.
+- Imported concepts that name each other are linked. A glossary is one file per term, so
+  its terms used to arrive connected to nothing; now a relation is added wherever an
+  imported concept's definition names another concept or one of its synonyms verbatim
+  (`depends_on` inside a formula, `related_to` otherwise), with the definition as its
+  evidence. No model is called. Column concepts, names under three characters and names
+  two concepts share link nothing. Existing imports get the links at their next build.
 
 ### Fixed
 

@@ -265,8 +265,12 @@ merge -> snapshot
     never a model call, not limited by `--max-chunks`), and the fact line or the definition
     is the verified evidence quote. A source whose chunks are all imported consolidates
     without the embedder and the judge (`config.semantic_merge: false`): by name and
-    synonym only. Align, merge and everything later see an ordinary documents source. In a
-    folder, a `.yaml`/`.json` file that is not an Ossie document is not discovered.
+    synonym only. After consolidation, imported concepts whose definition names another
+    concept verbatim are linked (`unstructured/mention_links.py`: `depends_on` inside a
+    formula, else `related_to`; the definition quote is the evidence; `stats.mention_links`,
+    `config.mention_links` is the rules' version). Align, merge and everything later see an
+    ordinary documents source. In a folder, a `.yaml`/`.json` file that is not an Ossie
+    document is not discovered.
 - **Align.** Each documents source is aligned against the union of all structured
   sources' Terms: embedding retrieval, then an LLM judge, then the identity policy
   (`identity-v2.2`, `unstructured/align.py`). Accepted `same` verdicts add the concept's

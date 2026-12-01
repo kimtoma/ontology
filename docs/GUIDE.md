@@ -388,7 +388,9 @@ alignment with the tables.
   imported the same way: an OKF glossary (Markdown files whose header says `type: Business
   Term` or `Metric`; put the unzipped bundle in the folder) and a context graph export
   (`.json`, `schema_version: structured-context-source/...`) with tables, columns, joins,
-  grains and node and edge types.
+  grains and node and edge types. Imported terms that name each other in their definitions
+  ("bid rate = bid amount / estimated price") are linked, with the definition as evidence:
+  a glossary does not arrive as a list of unconnected terms.
 - `.doc` is read without extra tools, text and tables only (no images, text boxes or
   footnotes). Encrypted files fail with "save as .docx".
 - A CSV in a documents source is read as one table section of at most 200 rows

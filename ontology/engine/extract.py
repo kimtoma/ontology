@@ -37,7 +37,14 @@ from ontology.engine.jobs import (
 )
 from ontology.store.db import Run, Source, Store, now_iso, scoped
 from ontology.store.documents import DocumentStore
-from ontology.unstructured import chunker, consolidate, ossie_import, readers, report
+from ontology.unstructured import (
+    chunker,
+    consolidate,
+    mention_links,
+    ossie_import,
+    readers,
+    report,
+)
 from ontology.unstructured.extractor import (
     ChunkJob,
     ChunkOutcome,
@@ -721,6 +728,9 @@ def _step_consolidate(ctx: _ExtractCtx) -> dict[str, Any]:
     import_only = bool(chunks) and all(c.doc_id in imported_docs for c in chunks)
     if import_only:
         config = {**config, "semantic_merge": False}
+    imported_chunks = {c.id for c in chunks if c.doc_id in imported_docs}
+    if imported_chunks:
+        config = {**config, "mention_links": mention_links.VERSION}
     previous = _last_consolidation(ctx)
     current = ctx.docs.ontology_identity(ctx.source.id)
     # cache identity = extractions + config (a consolidation recorded without a config
@@ -750,8 +760,16 @@ def _step_consolidate(ctx: _ExtractCtx) -> dict[str, Any]:
         threshold=threshold,
         max_judge=max_judge,
     )
+    # imported concepts that name each other in their definitions (a glossary is one file
+    # per term and states no relations): linked without a model call
+    mentions = (
+        mention_links.link_mentions(result.concepts, result.relations, imported_chunks)
+        if imported_chunks
+        else []
+    )
+    result.relations.extend(mentions)
     counts = ctx.docs.replace_ontology(ctx.source.id, result.concepts, result.relations)
-    stats = result.stats.to_dict()
+    stats = {**result.stats.to_dict(), "mention_links": len(mentions)}
     logger.info(
         "  %d candidate(s) -> %d concept(s), %d relation(s); merges: %d exact, %d "
         "judged (%d judge call(s))",
