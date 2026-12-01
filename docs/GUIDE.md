@@ -619,7 +619,11 @@ or rotate a token it shows the token once, with ready-to-copy settings for Claud
 Claude Desktop / Cursor and curl already filled in. Below that are the tools an agent can
 call and the last 30 days of usage. With accounts on (chapter 9), managing tokens needs the
 editor role or higher, and a token stops working when the person who created it is disabled
-or leaves the project. The README's
+or leaves the project. Every answer an agent gets says which revision it came from and
+whether any source changed since (`basis`), and each concept says how far to trust it:
+`confirmed` (a person decided it), `table` (from your data), `model_verified` (a model read
+it and every quote was found in the document) or `model_unverified`, with the document's
+title, fingerprint (`sha256`), page and quote. The README's
 [Connect outside agents](../README.md#connect-outside-agents) has the details.
 
 ## 8. Operating a living ontology

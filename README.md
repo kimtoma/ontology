@@ -889,7 +889,17 @@ synonym), `sparql_query` (the Playground's read-only SPARQL checks, timeout and 
 and `list_exports`; for the [actionable ontology](#actionable-ontology) also
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
 `list_actions`, `preview_action`, `get_action_run` and the one write tool,
-`submit_action`. Every result carries the `revision` it was answered from.
+`submit_action`. Every result carries the `revision` it was answered from and a `basis`:
+`{revision, revision_created_at, stale_sources, stale}`, where `stale_sources` names the
+sources whose files or tables changed since that revision was built (the Sources page's
+freshness, reused for 60 s per revision; if it cannot be had, `stale` and `stale_sources`
+are `null` and `basis_error` says why, and the call still succeeds). `search_concepts`
+items and `get_concept` also carry a trust `status` and their evidence entries (document
+title and `sha256`, page, quote, `verified`): `confirmed` (a person's accept or
+acknowledge decision was applied to this revision or earlier), `table` (a Term from a
+table or column), `model_verified` (extracted from documents, every quote found verbatim
+in its document) or `model_unverified`. `GET /api/ontology/concepts[/{id}]` returns the
+same `status`, and its evidence entries the document `sha256`.
 `get_concept`'s `decisions` show the current review state, also when an older revision is
 asked. An MCP request may batch at most 20 messages, and every tool call in a batch counts
 towards the token's rate limit.

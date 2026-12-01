@@ -18,6 +18,15 @@ behaviour).
 
 ### Added
 
+- Evidence on agent answers. Every agent tool result (MCP and `/agent/v1`) keeps `revision`
+  and adds `basis` (`revision`, `revision_created_at`, `stale_sources`, `stale`; a freshness
+  failure yields nulls and `basis_error`, never a failed call). Concepts carry a trust
+  `status` (`confirmed`, `table`, `model_verified`, `model_unverified`) derived from the
+  snapshot and review decisions, and evidence entries with the document's `sha256`:
+  `search_concepts` items (up to 3 entries), `get_concept` and
+  `GET /api/ontology/concepts[/{id}]` (additive fields). The agent skill procedure lists
+  every tool and these fields; tool input schemas are pinned by a test.
+
 - `expected_sha256` on submit (API, agent tool `submit_action`; `onto action run --expect`):
   409 `payload_changed` when the plan differs from the preview that was seen.
   `preview_action` returns `payload_sha256`. The approval card shows the first 12

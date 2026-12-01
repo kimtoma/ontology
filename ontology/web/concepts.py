@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ontology.ontology import trust
 from ontology.ontology.model import MergedOntology
 
 KIND_ORDER = {"term": 0, "entity": 1, "metric": 2, "attribute": 3, "process": 4, "rule": 5}
@@ -186,30 +187,7 @@ def concept_detail(
     cls = model.classes.get(local)
     ind = model.individuals.get(local)
     merge = next((m for m in model.merges if m.concept_local == local), None)
-    grounds = (
-        cls.derived_from
-        if cls
-        else ind.derived_from
-        if ind
-        else merge.derived_from
-        if merge
-        else []
-    )
-    evidence = []
-    for ev in dict.fromkeys(grounds):
-        row = model.evidence.get(ev)
-        if row is None:
-            continue
-        doc = model.documents.get(row.document)
-        evidence.append(
-            {
-                "quote": row.quote,
-                "verified": row.verified,
-                "page": row.page,
-                "document": doc.title if doc else "",
-                "path": doc.path if doc else "",
-            }
-        )
+    evidence = trust.evidence_entries(model, local)
     node = merge.term_local if merge else local
     attributes = [
         {

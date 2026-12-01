@@ -318,8 +318,9 @@ read-only.
 4. Before any change: `preview_action` (name, key, params). Check every precondition,
    the effects (old -> new value), whether approval is needed and whether your token may
    submit.
-5. Only when the user asked for the change: `submit_action` with the same arguments and
-   an `idempotency_key` (retries return the first run).
+5. Only when the user asked for the change: `submit_action` with the same arguments, an
+   `idempotency_key` (retries return the first run) and `expected_sha256` = the
+   `payload_sha256` of your preview (409 `payload_changed` when the plan differs now).
 6. Never assume approval. A run in `pending_approval` waits for a person; check it with
    `get_action_run` later. Report the run id (`act_...`) and its status to the user.
 7. If a call fails with `precondition_failed`, explain the failed preconditions' messages
@@ -328,8 +329,17 @@ read-only.
 
 Tools: `list_object_types`, `search_objects`, `get_object`, `list_functions`,
 `call_function`, `list_actions`, `preview_action`, `submit_action`, `get_action_run`
-(also `search_concepts`, `get_concept`, `sparql_query` for the ontology itself). The same
-tools are under REST at `{{ONTOLOGY_URL}}/agent/v1/...`.
+(also `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept`,
+`sparql_query` and `list_exports` for the ontology itself). The same tools are under
+REST at `{{ONTOLOGY_URL}}/agent/v1/...`.
+
+Evidence: every answer has `revision` and `basis` (`revision_created_at`, `stale_sources`:
+sources whose files or tables changed since that revision was built, `stale`). When
+`stale` is true, say the answer may be out of date and name the sources. Concepts carry
+a `status`: `confirmed` (a person decided it), `table` (from a table or column),
+`model_verified` (extracted by a model, every quote verified in its document) or
+`model_unverified` (treat as a lead, not a fact). Cite evidence by document title and
+`sha256`, with its quote.
 
 Your token's scope decides what `submit_action` may do: `read` cannot submit, `propose`
 always creates a run that waits for approval, `execute` follows each action's approval

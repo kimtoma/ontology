@@ -145,6 +145,13 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   playground questions and the read-only POSTs (`/logic/validate`, `/logic/test`,
   `/logic/functions/{name}/test|call`, `/actions/{name}/preview`);
   `ONTOLOGY_ARCHIVED_PLAYGROUND=deny` refuses the playground questions too.
+- Agent evidence (`web/agent_api.py::AgentService.basis`, `ontology/trust.py`): every tool
+  result gets `basis` from the project's source freshness (`Api.freshness`), cached per
+  (project, revision) for 60 s and never failing the call; concepts get a `status`
+  derived from the snapshot model and `review_decisions` only (a Term is `table`; a document
+  concept is `confirmed` when an accept/acknowledge/definition decision was applied to a
+  revision <= the served one, else `model_verified` when it has evidence and every quote is
+  verified, else `model_unverified`). The concept API returns the same `status`.
 - Outside agents keep their bearer tokens; with accounts on a token stops working when
   its `created_by` user is disabled or no longer a member of the token's project (tokens
   without a creator keep working).

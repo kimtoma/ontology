@@ -824,7 +824,14 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 시간 제한, 행 상한), `list_exports`이고, [실행 가능한 온톨로지](#실행-가능한-온톨로지)용으로
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
 `list_actions`, `preview_action`, `get_action_run`과 유일한 쓰기 도구 `submit_action`이 있습니다.
-모든 결과에는 답한 리비전 `revision`이 들어 있습니다.
+모든 결과에는 답한 리비전 `revision`과 근거 `basis`(`{revision, revision_created_at,
+stale_sources, stale}`)가 들어 있습니다. `stale_sources`는 그 리비전을 빌드한 뒤 파일이나 테이블이
+바뀐 소스의 이름이고(소스 화면의 최신성 검사를 리비전마다 60초 재사용), 얻지 못하면 `stale`과
+`stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은 그대로 성공합니다.
+`search_concepts` 항목과 `get_concept`에는 신뢰 `status`와 근거 항목(문서 제목·`sha256`, 쪽, 인용문,
+`verified`)도 들어 있습니다: `confirmed`(사람의 수락·확인 결정이 이 리비전 이전에 반영됨), `table`(테이블·컬럼에서 온
+Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에서 그대로 확인됨), `model_unverified`.
+`GET /api/ontology/concepts[/{id}]`도 같은 `status`를 돌려주며, 근거 항목에는 문서 `sha256`이 있습니다.
 `get_concept`의 `decisions`는 이전 리비전을 물어도 현재 검토 상태를 보여 줍니다. MCP 요청 하나에는
 메시지를 최대 20개까지 묶을 수 있고, 묶음 안의 도구 호출도 하나하나 토큰의 요청 수 제한에 들어갑니다.
 

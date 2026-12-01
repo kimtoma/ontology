@@ -12,6 +12,14 @@ One tool layer (:data:`TOOLS`, :meth:`AgentService.run_tool`) behind two surface
 * ``/agent/v1/*`` -- the same tools as REST (``GET /openapi.json`` describes them), plus
   ``GET /exports/{rev}.zip``.
 
+Every tool result has ``revision`` and ``basis`` (``{revision, revision_created_at,
+stale_sources, stale}``: the sources whose inputs changed since the build, from the
+sources' freshness, reused 60 s per revision; when it cannot be had the two are null and
+``basis_error`` says why -- it never fails the call). ``search_concepts`` items and
+``get_concept`` carry ``status`` (:mod:`ontology.ontology.trust`: ``confirmed`` |
+``table`` | ``model_verified`` | ``model_unverified``) and evidence entries with the
+document's title and sha256, page, quote and verified.
+
 Every request needs ``Authorization: Bearer aok_...`` -- from localhost too -- and is
 answered 401 without a valid (unrevoked, unexpired) token. A token with a revision pin is
 served at that revision only (another explicit revision: ``revision_pinned``). The object
@@ -100,6 +108,31 @@ def rate_per_min() -> int:
     except ValueError:
         value = DEFAULT_RATE_PER_MIN
     return max(1, value)
+
+
+#: how long a computed ``basis`` (the sources' freshness) is reused, and how many are kept
+BASIS_TTL_S = 60.0
+BASIS_CACHE_SIZE = 256
+#: evidence entries each ``search_concepts`` item carries (``get_concept`` has them all)
+SEARCH_EVIDENCE = 3
+
+
+def _basis(
+    revision: int | None,
+    created_at: str | None,
+    stale_sources: list[str] | None,
+    stale: bool | None,
+    error: str | None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "revision": revision,
+        "revision_created_at": created_at,
+        "stale_sources": stale_sources,
+        "stale": stale,
+    }
+    if error:
+        out["basis_error"] = error
+    return out
 
 
 # --- tools -------------------------------------------------------------------------------
@@ -462,6 +495,9 @@ class AgentService:
         self._mailer = mailer or (lambda: None)
         self._hits: dict[str, deque[float]] = {}
         self._hits_lock = threading.Lock()
+        #: ``basis`` per (project id, revision): (monotonic time, basis), BASIS_TTL_S
+        self._basis: dict[tuple[str, int | None], tuple[float, dict[str, Any]]] = {}
+        self._basis_lock = threading.Lock()
 
     @property
     def tokens(self) -> AgentTokens:
@@ -579,13 +615,60 @@ class AgentService:
         except ValidationError as exc:
             raise ToolError(400, "invalid_arguments", _validation_text(exc)) from exc
         try:
-            return getattr(self, f"_tool_{name}")(token, args)
+            data = getattr(self, f"_tool_{name}")(token, args)
+            data["basis"] = self.basis(token, data.get("revision"))
+            return data
         except ApiError as exc:
             raise ToolError(exc.status, exc.error, exc.detail) from exc
         except SparqlError as exc:
             raise ToolError(exc.status, exc.code, exc.message) from exc
         except ObjectError as exc:
             raise ToolError(exc.status, exc.code, exc.message) from exc
+
+    def basis(self, token: AgentToken, revision: Any) -> dict[str, Any]:
+        """The evidence envelope of an answer served from *revision*: ``{revision,
+        revision_created_at, stale_sources, stale}``. ``stale_sources`` names the sources
+        whose inputs changed (or were never built) since their last build, as the
+        freshness check of the project's sources says now; it is computed at most once per
+        (project, revision) every :data:`BASIS_TTL_S`. Never raises: when the freshness
+        cannot be had, ``stale_sources`` and ``stale`` are None and ``basis_error`` says
+        why (``freshness_failed``; ``freshness_unknown``: some source could not be
+        checked and none is known stale)."""
+        rev = revision if isinstance(revision, int) else None
+        try:
+            view = self.project(token)
+            key = (view.id, rev)
+            now = time.monotonic()
+            with self._basis_lock:
+                hit = self._basis.get(key)
+            if hit is not None and now - hit[0] < BASIS_TTL_S:
+                return dict(hit[1])
+            basis = self._compute_basis(view, rev)
+            with self._basis_lock:
+                if len(self._basis) >= BASIS_CACHE_SIZE:
+                    self._basis.pop(next(iter(self._basis)))
+                self._basis[key] = (now, basis)
+            return dict(basis)
+        except Exception:  # noqa: BLE001 - a basis failure never breaks a tool call
+            logger.exception("agent basis failed")
+            return _basis(rev, None, None, None, "freshness_failed")
+
+    def _compute_basis(self, view: ProjectStore, rev: int | None) -> dict[str, Any]:
+        created = None
+        if rev is not None:
+            snap = view.get_snapshot(rev, with_model=False)
+            created = snap.created_at if snap is not None else None
+        try:
+            rows = self.api.freshness(project=view)[0]
+        except Exception:  # noqa: BLE001
+            logger.exception("agent basis: freshness failed")
+            return _basis(rev, created, None, None, "freshness_failed")
+        stale = [str(r["name"]) for r in rows if r.get("stale") is True]
+        if stale:
+            return _basis(rev, created, stale, True, None)
+        if any(r.get("stale") is None for r in rows):
+            return _basis(rev, created, [], None, "freshness_unknown")
+        return _basis(rev, created, [], False, None)
 
     def _revision(self, token: AgentToken, asked: int | None) -> int | None:
         pin = token.revision_pin
@@ -622,6 +705,7 @@ class AgentService:
             page=1,
             size=args.limit,
             revision=self._revision(token, args.revision),
+            evidence=SEARCH_EVIDENCE,
             project=self.project(token),
         )
         return {k: found[k] for k in ("revision", "items", "total")}
@@ -825,7 +909,10 @@ class AgentService:
             + scope
             + (
                 "Start with get_ontology_summary or search_concepts, then get_concept for "
-                "definitions, relations and evidence; sparql_query runs SPARQL over the "
+                "definitions, relations and evidence (every answer has `basis`: its revision "
+                "and the sources changed since it was built; concepts have a `status`: "
+                "confirmed, table, model_verified or model_unverified); sparql_query runs "
+                "SPARQL over the "
                 "RDF/OWL graph. list_object_types, search_objects and get_object read the "
                 "business objects (source rows) of bound classes; list_functions and "
                 "call_function evaluate their defined functions; list_actions, "
@@ -1228,7 +1315,10 @@ def openapi_schema() -> dict[str, Any]:
         return {
             "summary": summary,
             "parameters": params or [],
-            "responses": {"200": {"description": "OK (JSON with `revision`)"}, **errors},
+            "responses": {
+                "200": {"description": "OK (JSON with `revision` and `basis`)"},
+                **errors,
+            },
             **extra,
         }
 

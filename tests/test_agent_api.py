@@ -562,3 +562,167 @@ def test_rate_buckets_are_dropped_on_rotate_and_revoke(agent):
     assert tid in service._hits
     c.delete(f"/api/agent/tokens/{tid}")
     assert tid not in service._hits
+
+
+# --- evidence: basis and concept status --------------------------------------------------
+
+BASIS_KEYS = {"revision", "revision_created_at", "stale_sources", "stale"}
+SCHEMA_FIXTURE = Path(__file__).parent / "fixtures" / "agent_tool_schemas.json"
+
+
+def test_tool_input_schemas_are_pinned():
+    """A tool's arguments are a contract with outside agents: change them on purpose, by
+    regenerating tests/fixtures/agent_tool_schemas.json (and the docs that list them)."""
+    pinned = json.loads(SCHEMA_FIXTURE.read_text("utf-8"))
+    current = {t["name"]: t["inputSchema"] for t in agent_api.TOOLS}
+    assert set(current) == set(pinned)  # the tool set (their order: the tools/list test)
+    for name, schema in current.items():
+        assert schema == pinned[name], f"{name}: input schema changed"
+
+
+def test_every_read_tool_answers_with_revision_and_basis(agent):
+    c, _, made = agent
+    t = made["token"]
+    calls = [
+        ("list_revisions", {}),
+        ("get_ontology_summary", {"revision": 1}),
+        ("search_concepts", {"query": "계약", "revision": 1}),
+        ("get_concept", {"id": "term-t-c", "revision": 1}),
+        ("sparql_query", {"query": "ASK { ?s a owl:Class }"}),
+        ("list_exports", {}),
+        ("list_object_types", {}),
+        ("list_functions", {}),
+        ("list_actions", {}),
+    ]
+    for name, args in calls:
+        data = _tool(c, t, name, args)["structuredContent"]
+        basis = data["basis"]
+        assert BASIS_KEYS <= set(basis) <= BASIS_KEYS | {"basis_error"}, (name, basis)
+        assert basis["revision"] == data["revision"], name
+        assert basis["revision_created_at"], name
+        assert isinstance(basis["stale_sources"], list) or basis["stale_sources"] is None
+        assert basis["stale"] in (True, False, None)
+    rest = c.get(f"{REST}/concepts/term-t-c", headers=_auth(t)).json()
+    assert rest["basis"]["revision"] == rest["revision"] == 2
+
+
+def test_basis_names_stale_sources_and_is_cached_per_revision(agent, monkeypatch):
+    from ontology.web import freshness as freshness_mod
+
+    c, _, made = agent
+    t = made["token"]
+    calls = []
+
+    def fake(store, settings):
+        calls.append(1)
+        return [
+            {"name": "hanbit", "stale": True, "state": "stale"},
+            {"name": "hanbit-docs", "stale": False, "state": "fresh"},
+            {"name": "gone", "stale": True, "state": "never_built"},
+        ]
+
+    monkeypatch.setattr(freshness_mod, "freshness", fake)
+    first = _tool(c, t, "get_ontology_summary", {"revision": 1})["structuredContent"]["basis"]
+    assert first["stale"] is True and first["stale_sources"] == ["hanbit", "gone"]
+    assert first["revision"] == 1 and "basis_error" not in first
+    again = _tool(c, t, "get_ontology_summary", {"revision": 1})["structuredContent"]["basis"]
+    other = _tool(c, t, "get_ontology_summary")["structuredContent"]["basis"]
+    assert (
+        again == first
+        and other["revision"] == 2
+        and other["stale_sources"] == first["stale_sources"]
+    )
+    assert len(calls) == 1  # the freshness is computed once; the basis once per revision
+
+
+def test_a_freshness_failure_never_breaks_a_tool_call(agent, monkeypatch):
+    from ontology.web import freshness as freshness_mod
+
+    c, _, made = agent
+
+    def boom(store, settings):
+        raise RuntimeError("database unreachable")
+
+    monkeypatch.setattr(freshness_mod, "freshness", boom)
+    res = _tool(c, made["token"], "get_ontology_summary")
+    assert res["isError"] is False
+    data = res["structuredContent"]
+    assert data["workspace"] == "default"
+    assert data["basis"]["stale_sources"] is None and data["basis"]["stale"] is None
+    assert data["basis"]["basis_error"] == "freshness_failed"
+    assert data["basis"]["revision"] == 2 and "database unreachable" not in json.dumps(data)
+
+
+def test_unreadable_sources_leave_stale_unknown(agent, monkeypatch):
+    from ontology.web import freshness as freshness_mod
+
+    c, _, made = agent
+    rows = [{"name": "a", "stale": False}, {"name": "b", "stale": None, "state": "unknown"}]
+    monkeypatch.setattr(freshness_mod, "freshness", lambda store, settings: rows)
+    basis = _tool(c, made["token"], "get_ontology_summary")["structuredContent"]["basis"]
+    assert basis["stale"] is None and basis["stale_sources"] == []
+    assert basis["basis_error"] == "freshness_unknown"
+
+
+def test_concepts_carry_status_and_evidence_with_the_document_fingerprint(agent):
+    from ontology.store.decisions import Decision
+
+    c, settings, made = agent
+    t = made["token"]
+    found = _tool(c, t, "search_concepts", {"query": "", "revision": 1})["structuredContent"]
+    items = {i["name"]: i for i in found["items"]}
+    assert items["Contracts"]["status"] == "table" and items["Customers"]["status"] == "table"
+    folded = items["계약"]
+    assert folded["status"] == "model_verified" and folded["evidence_count"] == 1
+    assert folded["evidence"] == [
+        {
+            "quote": "계약은 고객과 맺는 약정",
+            "verified": True,
+            "page": 3,
+            "document": "계약관리규정",
+            "path": folded["evidence"][0]["path"],
+            "sha256": "ab" * 32,
+        }
+    ]
+    assert (
+        items["승인 기준"]["status"] == "model_unverified" and items["승인 기준"]["evidence"] == []
+    )
+    detail = _tool(c, t, "get_concept", {"id": folded["id"], "revision": 1})["structuredContent"]
+    assert detail["status"] == "model_verified"
+    assert detail["evidence"][0]["sha256"] == "ab" * 32 and detail["evidence"][0]["quote"]
+    assert detail["decisions"] == []  # existing fields stay
+    # a person's applied decision confirms it, from the revision it was applied to on
+    decisions = Store.for_home(settings.home).project().decisions()
+    key = folded["id"].removeprefix("concept-")
+    decisions.put(Decision("concept", key, "acknowledge", note="ok"))
+    pending = _tool(c, t, "get_concept", {"id": folded["id"], "revision": 1})["structuredContent"]
+    assert pending["status"] == "model_verified"  # decided, not applied yet
+    decisions.mark_applied([decisions.get("concept", key)], 2)
+    r1 = _tool(c, t, "get_concept", {"id": folded["id"], "revision": 1})["structuredContent"]
+    r2 = _tool(c, t, "get_concept", {"id": folded["id"], "revision": 2})
+    assert r1["status"] == "model_verified"  # applied to a later revision than the one served
+    assert r2["isError"] is True  # the concept is not in r2 at all (Terms only)
+    listed = c.get("/api/ontology/concepts", params={"revision": 1}).json()["items"]
+    assert {i["name"]: i["status"] for i in listed}["Contracts"] == "table"
+    ui = c.get(f"/api/ontology/concepts/{folded['id']}", params={"revision": 1}).json()
+    assert ui["status"] == "model_verified" and ui["evidence"][0]["sha256"] == "ab" * 32
+
+
+def test_applied_decision_confirms_for_the_ui_and_agents(agent):
+    from ontology.store.decisions import Decision
+
+    c, settings, made = agent
+    t = made["token"]
+    listed = c.get("/api/ontology/concepts", params={"revision": 1}).json()["items"]
+    rule = next(i for i in listed if i["name"] == "승인 기준")
+    assert rule["status"] == "model_unverified" and "evidence" not in rule
+    decisions = Store.for_home(settings.home).project().decisions()
+    key = rule["id"].removeprefix("concept-")
+    decisions.put(Decision("concept", key, "acknowledge"))
+    decisions.mark_applied([decisions.get("concept", key)], 1)
+    ui = c.get(f"/api/ontology/concepts/{rule['id']}", params={"revision": 1}).json()
+    assert ui["status"] == "confirmed"
+    agent_view = _tool(c, t, "get_concept", {"id": rule["id"], "revision": 1})
+    assert agent_view["structuredContent"]["status"] == "confirmed"
+    found = _tool(c, t, "search_concepts", {"query": "승인", "revision": 1})["structuredContent"]
+    assert [i["status"] for i in found["items"]] == ["confirmed"]

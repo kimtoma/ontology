@@ -1378,12 +1378,17 @@ def concept_listing(
     page: int = 1,
     size: int = 50,
     revision: int | None = None,
+    evidence: int = 0,
     project: ProjectStore | None = None,
 ) -> dict[str, Any]:
-    """``GET /api/ontology/concepts``: the concept index filtered and paged."""
+    """``GET /api/ontology/concepts``: the concept index filtered and paged. Every item
+    carries its trust ``status`` (:mod:`ontology.ontology.trust`); *evidence* > 0 adds up
+    to that many ``evidence`` entries (document title and sha256, page, quote, verified)."""
+    from ontology.ontology import trust
+
     if origin and origin not in ORIGINS:
         raise ApiError(400, "invalid_origin", f"origin must be one of {', '.join(ORIGINS)}")
-    head, _, index = api.concepts(revision, project=project)
+    head, model, index = api.concepts(revision, project=project)
     items = index.items
     needle = q.strip().casefold()
     if needle:
@@ -1396,9 +1401,18 @@ def concept_listing(
         items = [i for i in items if i["source"] == source]
     total = len(items)
     chunk = items[(page - 1) * size : page * size]
+    confirmed = trust.load_confirmed(api._view(project), head.revision)
+
+    def shown(i: dict[str, Any]) -> dict[str, Any]:
+        out = {k: v for k, v in i.items() if not k.startswith("_")}
+        out["status"] = trust.concept_status(model, i["id"], confirmed)
+        if evidence > 0:
+            out["evidence"] = trust.evidence_entries(model, i["id"])[:evidence]
+        return out
+
     return {
         "revision": head.revision,
-        "items": [{k: v for k, v in i.items() if not k.startswith("_")} for i in chunk],
+        "items": [shown(i) for i in chunk],
         "total": total,
         "page": page,
         "size": size,
@@ -1414,6 +1428,7 @@ def concept_body(
     project: ProjectStore | None = None,
 ) -> dict[str, Any]:
     """``GET /api/ontology/concepts/{id}``: relations, evidence, alignments, decisions."""
+    from ontology.ontology import trust
     from ontology.web.concept_decisions import concept_decisions
     from ontology.web.concepts import concept_detail
 
@@ -1423,8 +1438,14 @@ def concept_body(
     detail = concept_detail(model, concept_id, index)
     if detail is None:
         raise ApiError(404, "unknown_concept", f"unknown concept {concept_id!r}")
-    decisions = concept_decisions(api._view(project), concept_id)
-    return {"revision": head.revision, **detail, "decisions": decisions}
+    view = api._view(project)
+    status = trust.concept_status(model, concept_id, trust.load_confirmed(view, head.revision))
+    return {
+        "revision": head.revision,
+        **detail,
+        "status": status,
+        "decisions": concept_decisions(view, concept_id),
+    }
 
 
 def export_listing(settings: Settings, project: Any) -> list[dict[str, Any]]:
