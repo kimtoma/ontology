@@ -1,0 +1,202 @@
+[
+  {
+    "claim": "계약관리규정에 따르면 계약기간은 원칙적으로 3년을 초과할 수 없다.",
+    "expected": "supported",
+    "note": "계약관리규정 제11조"
+  },
+  {
+    "claim": "계약금액이 3억원 이상인 계약은 대표이사가 승인한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제7조 표"
+  },
+  {
+    "claim": "계약금액이 5천만원 미만인 계약의 승인권자는 영업팀장이다.",
+    "expected": "supported",
+    "note": "계약관리규정 제7조 표"
+  },
+  {
+    "claim": "승인권자는 승인 요청을 받은 날부터 5영업일 이내에 승인 또는 반려를 결정한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제8조 2항"
+  },
+  {
+    "claim": "신용등급이 D인 고객과의 계약은 계약금액과 관계없이 영업본부장의 승인을 받아야 한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제8조 4항"
+  },
+  {
+    "claim": "청구서의 납기일은 청구일부터 30일이 되는 날이다.",
+    "expected": "supported",
+    "note": "청구수납규정 제2조 6호, 고객FAQ"
+  },
+  {
+    "claim": "전자어음은 신용등급이 A 또는 B인 고객에게만 허용된다.",
+    "expected": "supported",
+    "note": "청구수납규정 제6조, 고객FAQ"
+  },
+  {
+    "claim": "납기일이 지난 지 30일을 넘었는데 수납금액이 청구금액보다 작으면 수납상태는 연체이다.",
+    "expected": "supported",
+    "note": "청구수납규정 제8조 표"
+  },
+  {
+    "claim": "부가가치세는 청구금액의 10%로 계산하며 청구금액에는 포함되지 않는다.",
+    "expected": "supported",
+    "note": "청구수납규정 제16조"
+  },
+  {
+    "claim": "계약 담당자는 종료일 60일 전까지 고객에게 만료 예정 사실을 통지해야 한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제12조 2항"
+  },
+  {
+    "claim": "체결된 계약서 원본은 경영지원본부가 계약 종료일부터 5년 동안 보관한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제17조"
+  },
+  {
+    "claim": "고객ID는 C와 세 자리 숫자로 구성한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제4조 2항, 거래처관리매뉴얼"
+  },
+  {
+    "claim": "하나의 주문에는 하나의 제품코드만 기재한다.",
+    "expected": "supported",
+    "note": "계약관리규정 제9조 3항, 고객FAQ"
+  },
+  {
+    "claim": "청구서는 재무회계팀이 발행한다.",
+    "expected": "supported",
+    "note": "청구수납규정 제3조, 조직도 안내"
+  },
+  {
+    "claim": "개정된 단가는 적용일 30일 전에 공지사항으로 고객에게 알린다.",
+    "expected": "supported",
+    "note": "단가표 적용 기준, 고객FAQ"
+  },
+  {
+    "claim": "청구서와 수납 기록은 청구일부터 10년 동안 보관한다.",
+    "expected": "supported",
+    "note": "청구수납규정 제17조"
+  },
+  {
+    "claim": "계약기간은 최대 5년까지 가능하다.",
+    "expected": "contradicted",
+    "note": "문서는 3년 (계약관리규정 제11조)"
+  },
+  {
+    "claim": "계약금액이 3억원 이상인 계약은 영업본부장이 승인한다.",
+    "expected": "contradicted",
+    "note": "문서는 대표이사 (제7조)"
+  },
+  {
+    "claim": "승인권자는 요청을 받은 날부터 10영업일 이내에 승인 여부를 결정한다.",
+    "expected": "contradicted",
+    "note": "문서는 5영업일 (제8조)"
+  },
+  {
+    "claim": "청구서의 납기일은 청구일부터 60일이 되는 날이다.",
+    "expected": "contradicted",
+    "note": "문서는 30일 (청구수납규정 제2조)"
+  },
+  {
+    "claim": "전자어음은 모든 신용등급의 고객에게 허용된다.",
+    "expected": "contradicted",
+    "note": "문서는 A 또는 B만 (제6조)"
+  },
+  {
+    "claim": "부가가치세는 청구금액에 포함되어 있다.",
+    "expected": "contradicted",
+    "note": "문서는 포함하지 않음 (제16조)"
+  },
+  {
+    "claim": "계약서 원본은 계약 종료일부터 10년 동안 보관한다.",
+    "expected": "contradicted",
+    "note": "문서는 5년 (계약관리규정 제17조)"
+  },
+  {
+    "claim": "청구서는 영업팀이 발행한다.",
+    "expected": "contradicted",
+    "note": "문서는 재무회계팀 (청구수납규정 제3조)"
+  },
+  {
+    "claim": "담당자는 종료일 30일 전까지 고객에게 만료 예정 사실을 통지해야 한다.",
+    "expected": "contradicted",
+    "note": "문서는 60일 (제12조)"
+  },
+  {
+    "claim": "고객의 신용등급은 A, B, C 세 단계로 구분한다.",
+    "expected": "contradicted",
+    "note": "문서는 A, B, C, D 네 단계 (제4조)"
+  },
+  {
+    "claim": "하나의 주문에 여러 제품코드를 함께 기재할 수 있다.",
+    "expected": "contradicted",
+    "note": "문서는 제품별로 나누어 등록 (제9조 3항)"
+  },
+  {
+    "claim": "청구서 대금을 30일 연체하면 계약을 해지할 수 있다.",
+    "expected": "contradicted",
+    "note": "문서는 90일 이상 (제14조)"
+  },
+  {
+    "claim": "계약금액이 10억원 이상인 계약은 이사회의 승인을 받아야 한다.",
+    "expected": "not_found",
+    "note": "이사회 승인 기준은 없음"
+  },
+  {
+    "claim": "연체 이자율은 연 12%이다.",
+    "expected": "not_found",
+    "note": "연체 이자율 규정 없음"
+  },
+  {
+    "claim": "계약을 체결할 때 고객은 보증보험증권을 제출해야 한다.",
+    "expected": "not_found",
+    "note": "보증보험 규정 없음"
+  },
+  {
+    "claim": "수납 계좌는 매년 외부 감사를 받는다.",
+    "expected": "not_found",
+    "note": "계좌 감사 규정 없음"
+  },
+  {
+    "claim": "계약서에는 고객 대표자의 인감 날인이 필요하다.",
+    "expected": "not_found",
+    "note": "날인 규정 없음"
+  },
+  {
+    "claim": "전자어음의 만기는 최대 90일이다.",
+    "expected": "not_found",
+    "note": "전자어음 만기 규정 없음"
+  },
+  {
+    "claim": "해외 고객과의 계약은 법무팀이 검토한다.",
+    "expected": "not_found",
+    "note": "해외 고객·법무팀 검토 규정 없음"
+  },
+  {
+    "claim": "환불은 신청일부터 5영업일 이내에 처리한다.",
+    "expected": "not_found",
+    "note": "환불 처리 기한 규정 없음 (계좌이체만)"
+  },
+  {
+    "claim": "대손 처리된 채권은 관할 세무서에 신고한다.",
+    "expected": "not_found",
+    "note": "세무 신고 규정 없음"
+  },
+  {
+    "claim": "계약을 갱신할 때 고객에게 갱신 수수료를 받는다.",
+    "expected": "not_found",
+    "note": "갱신 수수료 규정 없음"
+  },
+  {
+    "claim": "신규 고객은 첫 계약 전에 사업장 실사를 받아야 한다.",
+    "expected": "not_found",
+    "note": "실사 규정 없음"
+  },
+  {
+    "claim": "단가표는 매월 1일에 개정된다.",
+    "expected": "not_found",
+    "note": "개정 주기 규정 없음"
+  }
+]

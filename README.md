@@ -885,7 +885,7 @@ For clients configured with JSON (`mcpServers`), the same server is:
 Replace `http://127.0.0.1:7800` with the origin the agent reaches the service on (for
 example your Tailscale hostname). The tools, the same over MCP and REST, are
 `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept` (by id, name or
-synonym), `sparql_query` (the Playground's read-only SPARQL checks, timeout and row cap)
+synonym), `verify_claim` (check one statement against the evidence; see below), `sparql_query` (the Playground's read-only SPARQL checks, timeout and row cap)
 and `list_exports`; for the [actionable ontology](#actionable-ontology) also
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
 `list_actions`, `preview_action`, `get_action_run` and the one write tool,
@@ -904,6 +904,28 @@ same `status`, and its evidence entries the document `sha256`.
 asked. An MCP request may batch at most 20 messages, and every tool call in a batch counts
 towards the token's rate limit.
 
+**Claim check.** `verify_claim` (`{statement, concept_ids?, revision?}`, a statement of 1 to
+500 characters) answers "does the ontology's own evidence back this up?" without writing
+anything. It retrieves, deterministically at one revision, the concepts whose name or
+synonym the statement mentions (plus `concept_ids`, at most 8 concepts), their relations (20)
+and their evidence quotes (24, each with an id `E1`..`En`), then makes **one** call to the
+configured chat provider (through the LLM response cache; no call when nothing was
+retrieved). The model is told the retrieved text is untrusted data and must answer
+`{verdict, citations, explanation}`. The result has `verdict` `supported`, `contradicted`,
+`not_found` or `stale` (every cited source changed since the build), `explanation`,
+`citations` (id, concept, the stored `quote`, `document`, `sha256`, `page`, `verified`,
+`status`), the matched `concepts`, `basis`, `model_called` and, when the check fails
+closed, a `reason`: `no_match`, `no_evidence` (no model call), `model_error` (provider
+error or an answer off the schema after one retry), `unverifiable_citation` (an id that was
+not retrieved, or only unverified quotes) or `no_citation`; all of them are `not_found`.
+`not_found` means the evidence does not settle the statement, not that it is false. Concepts
+that come only from tables have no quotes to cite. A call counts as 5 requests in the
+token's rate limit. The Web UI's console uses `POST /api/projects/<slug>/verify` (`/api/verify`
+for the default project; `{statement, concept_ids?}`, needs `project.read`, 10 checks a
+minute per user, `ONTOLOGY_VERIFY_RATE_PER_MIN`). `scripts/eval_verify.py` scores the check on
+40 labelled claims about the hanbit sample (`tests/fixtures/verify_eval_hanbit.json`): it
+fails below 0.9 precision of `supported` or on any fabricated citation.
+
 | Method and path | Tool |
 |---|---|
 | `POST /mcp` | MCP over Streamable HTTP (JSON-RPC 2.0, protocol `2025-06-18`, JSON answers, no SSE stream or session): `initialize`, `ping`, `tools/list`, `tools/call`. |
@@ -911,6 +933,7 @@ towards the token's rate limit.
 | `GET /agent/v1/ontology[?revision=]` | `get_ontology_summary` |
 | `GET /agent/v1/concepts?q=&limit=&kind=&revision=` | `search_concepts` (`limit` at most 50) |
 | `GET /agent/v1/concepts/{id}[?revision=]` | `get_concept` |
+| `POST /agent/v1/verify` | `verify_claim`: `{statement, concept_ids?, revision?}` |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; one revision folder as a zip |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |

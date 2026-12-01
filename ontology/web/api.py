@@ -1320,6 +1320,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
     add_logic_routes(router, api, ctx_dep)
 
+    # claim check (ontology/web/verify_api.py) ------------------------------------------
+    from ontology.web.verify_api import add_verify_routes
+
+    add_verify_routes(router, api, ctx_dep)
+
     # actions: preview, submit, approve, revert (ontology/web/actions_api.py) ---------
     from ontology.web.actions_api import add_action_routes
 

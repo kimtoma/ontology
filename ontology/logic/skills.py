@@ -330,7 +330,7 @@ read-only.
 Tools: `list_object_types`, `search_objects`, `get_object`, `list_functions`,
 `call_function`, `list_actions`, `preview_action`, `submit_action`, `get_action_run`
 (also `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept`,
-`sparql_query` and `list_exports` for the ontology itself). The same tools are under
+`verify_claim`, `sparql_query` and `list_exports` for the ontology itself). The same tools are under
 REST at `{{ONTOLOGY_URL}}/agent/v1/...`.
 
 Evidence: every answer has `revision` and `basis` (`revision_created_at`, `stale_sources`:
@@ -340,6 +340,13 @@ a `status`: `confirmed` (a person decided it), `table` (from a table or column),
 `model_verified` (extracted by a model, every quote verified in its document) or
 `model_unverified` (treat as a lead, not a fact). Cite evidence by document title and
 `sha256`, with its quote.
+
+To check a statement before you repeat it as fact, call `verify_claim` (statement, optional
+`concept_ids`): `supported` and `contradicted` come with cited quotes (document title,
+`sha256`, page) -- quote them, never go beyond them; `not_found` means the evidence does not
+settle it (look at `reason`), not that the statement is false; `stale` means every cited
+source changed since the build. It is a model judgment and counts as several calls in the
+rate limit: use it for claims that matter, not for every sentence.
 
 Your token's scope decides what `submit_action` may do: `read` cannot submit, `propose`
 always creates a run that waits for approval, `execute` follows each action's approval

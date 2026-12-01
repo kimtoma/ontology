@@ -141,6 +141,7 @@ ROUTES = [
     ("GET", f"{BETA}/agent/tokens", None, "agent.tokens"),
     ("GET", f"{BETA}/agent/usage", None, "agent.tokens"),
     ("GET", f"{BETA}/agent/tools", None, "project.read"),
+    ("POST", f"{BETA}/verify", {"statement": "계약"}, "project.read"),
     ("GET", f"{BETA}/exports/r1.zip", None, "exports.read"),
     ("POST", f"{BETA}/playground/sparql", SPARQL, "playground.ask"),
     ("GET", f"{BETA}/playground/conversations", None, "playground.ask"),

@@ -287,5 +287,33 @@
       "key"
     ],
     "type": "object"
+  },
+  "verify_claim": {
+    "additionalProperties": false,
+    "properties": {
+      "concept_ids": {
+        "description": "Concepts to check against besides the ones the text mentions (at most 10; ids from search_concepts).",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 50,
+        "type": "array"
+      },
+      "revision": {
+        "description": "Snapshot revision (default: the latest, or the token's pinned one).",
+        "minimum": 1,
+        "type": "integer"
+      },
+      "statement": {
+        "description": "The claim to check.",
+        "maxLength": 500,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "statement"
+    ],
+    "type": "object"
   }
 }

@@ -623,7 +623,13 @@ or leaves the project. Every answer an agent gets says which revision it came fr
 whether any source changed since (`basis`), and each concept says how far to trust it:
 `confirmed` (a person decided it), `table` (from your data), `model_verified` (a model read
 it and every quote was found in the document) or `model_unverified`, with the document's
-title, fingerprint (`sha256`), page and quote. The README's
+title, fingerprint (`sha256`), page and quote. An agent can also check a statement before it
+repeats it: `verify_claim` retrieves the matching concepts and their quotes and answers
+`supported`, `contradicted`, `not_found` or `stale`, always with the stored quotes it rests
+on; if the model's answer cannot be tied to a retrieved quote, the result is `not_found` with
+a `reason`. It never writes, and `not_found` does not mean false. The project's console route
+(`POST /api/projects/<slug>/verify`, viewers and up, 10 a minute per person) offers the same
+check. The README's
 [Connect outside agents](../README.md#connect-outside-agents) has the details.
 
 ## 8. Operating a living ontology

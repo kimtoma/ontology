@@ -18,7 +18,9 @@ sources' freshness, reused 60 s per revision; when it cannot be had the two are 
 ``basis_error`` says why -- it never fails the call). ``search_concepts`` items and
 ``get_concept`` carry ``status`` (:mod:`ontology.ontology.trust`: ``confirmed`` |
 ``table`` | ``model_verified`` | ``model_unverified``) and evidence entries with the
-document's title and sha256, page, quote and verified.
+document's title and sha256, page, quote and verified. ``verify_claim`` checks one
+statement against that evidence (:mod:`ontology.ontology.verify`): one model call at most,
+read-only, fail-closed, counted as :data:`TOOL_WEIGHTS` requests in the rate limit.
 
 Every request needs ``Authorization: Bearer aok_...`` -- from localhost too -- and is
 answered 401 without a valid (unrevoked, unexpired) token. A token with a revision pin is
@@ -96,6 +98,9 @@ MAX_BODY_BYTES = 1024 * 1024
 #: JSON-RPC messages one MCP request may batch
 MAX_BATCH = 20
 DEFAULT_RATE_PER_MIN = 120
+#: requests a tool call counts as in the rate limit (default 1): ``verify_claim`` may make a
+#: model call, so it counts as 5
+TOOL_WEIGHTS = {"verify_claim": 5}
 RATE_WINDOW_S = 60.0
 RATE_ENV = "ONTOLOGY_AGENT_RATE_PER_MIN"
 
@@ -135,6 +140,25 @@ def _basis(
     return out
 
 
+def compute_basis(api: Api, view: ProjectStore, rev: int | None) -> dict[str, Any]:
+    """The evidence envelope of an answer from *rev* of *view* (see :meth:`AgentService.basis`)."""
+    created = None
+    if rev is not None:
+        snap = view.get_snapshot(rev, with_model=False)
+        created = snap.created_at if snap is not None else None
+    try:
+        rows = api.freshness(project=view)[0]
+    except Exception:  # noqa: BLE001
+        logger.exception("agent basis: freshness failed")
+        return _basis(rev, created, None, None, "freshness_failed")
+    stale = [str(r["name"]) for r in rows if r.get("stale") is True]
+    if stale:
+        return _basis(rev, created, stale, True, None)
+    if any(r.get("stale") is None for r in rows):
+        return _basis(rev, created, [], None, "freshness_unknown")
+    return _basis(rev, created, [], False, None)
+
+
 # --- tools -------------------------------------------------------------------------------
 
 
@@ -160,6 +184,12 @@ class SearchArgs(_Args):
 class ConceptArgs(_Args):
     id: str | None = Field(None, max_length=120)
     name: str | None = Field(None, min_length=1, max_length=200)
+    revision: int | None = Field(None, ge=1)
+
+
+class VerifyArgs(_Args):
+    statement: str = Field(min_length=1, max_length=500)
+    concept_ids: list[str] = Field(default_factory=list, max_length=50)
     revision: int | None = Field(None, ge=1)
 
 
@@ -279,6 +309,34 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
             "revision": _REVISION,
         },
         ConceptArgs,
+    ),
+    (
+        "verify_claim",
+        "Check one statement (at most 500 characters) against the ontology's own evidence, "
+        "read-only. Retrieves the concepts the statement mentions (plus concept_ids), their "
+        "relations and evidence quotes at one revision, then makes one model judgment: "
+        "verdict supported, contradicted, not_found or stale (every cited source changed "
+        "since the build). Citations are stored quotes with document title, sha256, page and "
+        "verified; a verdict without a verifiable citation is not_found with a `reason`. "
+        "Counts as several calls in the rate limit. Never treat supported as more than the "
+        "cited quotes say.",
+        {
+            "statement": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "The claim to check.",
+            },
+            "concept_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 50,
+                "description": "Concepts to check against besides the ones the text mentions "
+                "(at most 10; ids from search_concepts).",
+            },
+            "revision": _REVISION,
+        },
+        VerifyArgs,
     ),
     (
         "sparql_query",
@@ -440,6 +498,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
 _REQUIRED = {
     "sparql_query": ["query"],
     "search_concepts": ["query"],
+    "verify_claim": ["statement"],
     "search_objects": ["type"],
     "get_object": ["type", "key"],
     "call_function": ["name", "key"],
@@ -580,6 +639,23 @@ class AgentService:
             hits.append(now)
         return None
 
+    def charge(self, token_id: str, tool: str) -> int | None:
+        """Charge *tool*'s weight beyond the one request :meth:`retry_after` counted: None
+        when it fits in the token's window, else the seconds until it would."""
+        extra = TOOL_WEIGHTS.get(tool, 1) - 1
+        if extra <= 0:
+            return None
+        limit, now = rate_per_min(), time.monotonic()
+        with self._hits_lock:
+            hits = self._hits.setdefault(token_id, deque())
+            while hits and now - hits[0] >= RATE_WINDOW_S:
+                hits.popleft()
+            if len(hits) + extra > limit:
+                oldest = hits[min(len(hits) - 1, len(hits) + extra - limit - 1)] if hits else now
+                return max(1, math.ceil(oldest + RATE_WINDOW_S - now))
+            hits.extend([now] * extra)
+        return None
+
     def forget(self, token_id: str) -> None:
         """Drop *token_id*'s rate window (the token was rotated or revoked)."""
         with self._hits_lock:
@@ -654,21 +730,7 @@ class AgentService:
             return _basis(rev, None, None, None, "freshness_failed")
 
     def _compute_basis(self, view: ProjectStore, rev: int | None) -> dict[str, Any]:
-        created = None
-        if rev is not None:
-            snap = view.get_snapshot(rev, with_model=False)
-            created = snap.created_at if snap is not None else None
-        try:
-            rows = self.api.freshness(project=view)[0]
-        except Exception:  # noqa: BLE001
-            logger.exception("agent basis: freshness failed")
-            return _basis(rev, created, None, None, "freshness_failed")
-        stale = [str(r["name"]) for r in rows if r.get("stale") is True]
-        if stale:
-            return _basis(rev, created, stale, True, None)
-        if any(r.get("stale") is None for r in rows):
-            return _basis(rev, created, [], None, "freshness_unknown")
-        return _basis(rev, created, [], False, None)
+        return compute_basis(self.api, view, rev)
 
     def _revision(self, token: AgentToken, asked: int | None) -> int | None:
         pin = token.revision_pin
@@ -731,6 +793,23 @@ class AgentService:
         if match is None:
             raise ToolError(404, "unknown_concept", f"no concept named {args.name[:80]!r}")
         return concept_body(self.api, match["id"], revision, project=self.project(token))
+
+    def _tool_verify_claim(self, token: AgentToken, args: VerifyArgs) -> dict[str, Any]:
+        from ontology.ontology.verify import VerifyError
+        from ontology.web.verify_api import verify_claim
+
+        view = self.project(token)
+        try:
+            return verify_claim(
+                self.api,
+                view,
+                args.statement,
+                args.concept_ids,
+                self._revision(token, args.revision),
+                basis=lambda rev: self.basis(token, rev),
+            )
+        except VerifyError as exc:
+            raise ToolError(exc.status, exc.code, exc.message) from exc
 
     def _tool_sparql_query(self, token: AgentToken, args: SparqlArgs) -> dict[str, Any]:
         from ontology.web.playground_api import sparql_answer
@@ -911,7 +990,10 @@ class AgentService:
                 "Start with get_ontology_summary or search_concepts, then get_concept for "
                 "definitions, relations and evidence (every answer has `basis`: its revision "
                 "and the sources changed since it was built; concepts have a `status`: "
-                "confirmed, table, model_verified or model_unverified); sparql_query runs "
+                "confirmed, table, model_verified or model_unverified); verify_claim checks "
+                "one statement against that evidence (supported, contradicted, not_found or "
+                "stale, with cited quotes; a model judgment, so use it sparingly); "
+                "sparql_query runs "
                 "SPARQL over the "
                 "RDF/OWL graph. list_object_types, search_objects and get_object read the "
                 "business objects (source rows) of bound classes; list_functions and "
@@ -998,6 +1080,11 @@ def build_router(service: AgentService) -> APIRouter:
         """Run *tool* in a worker thread and record the call (domain errors included)."""
         start, ok = time.monotonic(), False
         try:
+            wait = service.charge(token.id, tool)
+            if wait is not None:
+                raise ToolError(
+                    429, "rate_limited", f"at most {rate_per_min()} requests a minute per token"
+                )
             data = await anyio.to_thread.run_sync(service.run_tool, token, tool, arguments)
             ok = True
             return data
@@ -1158,6 +1245,10 @@ def build_router(service: AgentService) -> APIRouter:
         except ToolError as exc:
             return _error(exc.status, exc.code, exc.message)
         return JSONResponse(data)
+
+    @router.post(f"{REST_PREFIX}/verify", include_in_schema=False)
+    async def rest_verify(request: Request) -> Response:
+        return await rest_body(request, "verify_claim", {})
 
     @router.get(f"{REST_PREFIX}/objects/types", include_in_schema=False)
     async def rest_object_types(request: Request) -> Response:
@@ -1364,6 +1455,17 @@ def openapi_schema() -> dict[str, Any]:
             "get": op(
                 tools["get_concept"]["description"],
                 [param("concept_id", "path", {"type": "string"}, required=True), revision],
+            )
+        },
+        f"{REST_PREFIX}/verify": {
+            "post": op(
+                tools["verify_claim"]["description"],
+                requestBody={
+                    "required": True,
+                    "content": {
+                        "application/json": {"schema": tools["verify_claim"]["inputSchema"]}
+                    },
+                },
             )
         },
         f"{REST_PREFIX}/sparql": {

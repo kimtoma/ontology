@@ -143,7 +143,7 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   `settings.manage` (settings, provider test, restart), `users.manage`, `audit.read_all`.
 - Archived projects refuse writes (409 `project_archived`) except archive/unarchive,
   playground questions and the read-only POSTs (`/logic/validate`, `/logic/test`,
-  `/logic/functions/{name}/test|call`, `/actions/{name}/preview`);
+  `/logic/functions/{name}/test|call`, `/actions/{name}/preview`, `/verify`);
   `ONTOLOGY_ARCHIVED_PLAYGROUND=deny` refuses the playground questions too.
 - Agent evidence (`web/agent_api.py::AgentService.basis`, `ontology/trust.py`): every tool
   result gets `basis` from the project's source freshness (`Api.freshness`), cached per
@@ -152,6 +152,21 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   concept is `confirmed` when an accept/acknowledge/definition decision was applied to a
   revision <= the served one, else `model_verified` when it has evidence and every quote is
   verified, else `model_unverified`). The concept API returns the same `status`.
+- Claim check (`ontology/verify.py`, `web/verify_api.py`; tool `verify_claim`, route
+  `POST /api/projects/<slug>/verify`, permission `project.read`): read-only. Retrieval is
+  deterministic over the served snapshot (concepts whose name/synonym the statement mentions
+  plus the caller's ids, <= 8; relations <= 20; evidence quotes <= 24 with ids `E1`..`En`);
+  nothing retrieved, or no quote to cite, answers `not_found` without a model call. One call
+  goes through the service's own `/v1` router (`playground/llm.py`: provider setting, deadlines
+  and the response cache apply; the prompt is `prompts.VERIFY_SYSTEM_PROMPT`, data is passed as
+  JSON strings) and must be `{verdict, citations, explanation}` (pydantic, one retry that shows
+  the refusal). Fail closed to `not_found` + `reason`: provider error / bad schema
+  (`model_error`), an id that was not retrieved or only unverified quotes
+  (`unverifiable_citation`), a verdict without citations (`no_citation`); `stale` when every
+  cited source is in `basis.stale_sources`. The agent tool weighs 5 requests in the token's rate
+  window (`TOOL_WEIGHTS`); the console route allows `ONTOLOGY_VERIFY_RATE_PER_MIN` (10) per
+  user. `scripts/eval_verify.py` + `tests/fixtures/verify_eval_hanbit.json` is the ship gate
+  (precision of `supported` >= 0.9, zero fabricated citations).
 - Outside agents keep their bearer tokens; with accounts on a token stops working when
   its `created_by` user is disabled or no longer a member of the token's project (tokens
   without a creator keep working).
@@ -527,6 +542,7 @@ never written.
 | Workflows | `logic/workflows.py`, `logic/scheduler.py`, `web/workflows_api.py` |
 | Logic extraction | `logic/extract.py`, `logic/candidates.py`, `unstructured/prompts.py` |
 | Agent tools and scopes, skill export | `web/agent_api.py`, `store/agent_tokens.py`, `logic/skills.py` |
+| Claim check (`verify_claim`, console route, eval) | `ontology/verify.py`, `web/verify_api.py`, `unstructured/prompts.py`, `scripts/eval_verify.py` |
 
 ### Object types
 

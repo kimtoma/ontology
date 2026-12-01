@@ -820,7 +820,7 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 
 `http://127.0.0.1:7800`은 에이전트가 서비스에 닿는 주소(예: Tailscale 호스트 이름)로 바꾸세요.
 도구는 MCP와 REST에서 같으며 `list_revisions`, `get_ontology_summary`, `search_concepts`,
-`get_concept`(id, 이름 또는 동의어로), `sparql_query`(플레이그라운드와 같은 읽기 전용 검사,
+`get_concept`(id, 이름 또는 동의어로), `verify_claim`(진술 하나를 근거에 대조, 아래 참고), `sparql_query`(플레이그라운드와 같은 읽기 전용 검사,
 시간 제한, 행 상한), `list_exports`이고, [실행 가능한 온톨로지](#실행-가능한-온톨로지)용으로
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
 `list_actions`, `preview_action`, `get_action_run`과 유일한 쓰기 도구 `submit_action`이 있습니다.
@@ -835,6 +835,23 @@ Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에�
 `get_concept`의 `decisions`는 이전 리비전을 물어도 현재 검토 상태를 보여 줍니다. MCP 요청 하나에는
 메시지를 최대 20개까지 묶을 수 있고, 묶음 안의 도구 호출도 하나하나 토큰의 요청 수 제한에 들어갑니다.
 
+**주장 검사.** `verify_claim`(`{statement, concept_ids?, revision?}`, 진술은 1~500자)은 "온톨로지가
+가진 근거가 이 진술을 뒷받침하는가"를 아무것도 쓰지 않고 답합니다. 한 리비전에서 결정적으로,
+진술이 이름이나 동의어로 언급한 개념(`concept_ids` 포함, 최대 8개)과 그 관계(20개), 근거 인용문(24개,
+각각 `E1`~`En` id)을 가져온 뒤 설정된 채팅 제공자를 **한 번** 호출합니다(LLM 응답 캐시를 거치며, 가져온
+것이 없으면 호출하지 않음). 모델에는 가져온 글이 신뢰할 수 없는 데이터라고 알리고 `{verdict, citations,
+explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, `contradicted`, `not_found`, 인용한
+소스가 모두 빌드 뒤 바뀌었으면 `stale`), `explanation`, `citations`(id, 개념, 저장된 `quote`, `document`,
+`sha256`, `page`, `verified`, `status`), 맞춘 `concepts`, `basis`, `model_called`가 있고, 검사가 안전 쪽으로
+실패하면 `reason`이 붙습니다: `no_match`, `no_evidence`(모델 호출 없음), `model_error`(제공자 오류, 또는
+한 번 재시도 뒤에도 스키마에 안 맞는 답), `unverifiable_citation`(가져오지 않은 id 또는 검증 안 된
+인용문뿐), `no_citation`. 모두 `not_found`입니다. `not_found`는 근거가 진술을 가리지 못한다는 뜻이지
+거짓이라는 뜻이 아닙니다. 테이블에서만 온 개념에는 인용할 문장이 없습니다. 호출 한 번은 토큰 요청 수
+제한에서 5회로 셉니다. 웹 UI 콘솔은 `POST /api/projects/<slug>/verify`(기본 프로젝트는 `/api/verify`;
+`{statement, concept_ids?}`, `project.read` 필요, 사용자당 분당 10회, `ONTOLOGY_VERIFY_RATE_PER_MIN`)를
+씁니다. `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`tests/fixtures/verify_eval_hanbit.json`)으로
+점수를 매기며, `supported` 정밀도가 0.9 미만이거나 조작된 인용이 하나라도 있으면 실패합니다.
+
 | 메서드와 경로 | 도구 |
 |---|---|
 | `POST /mcp` | Streamable HTTP MCP(JSON-RPC 2.0, 프로토콜 `2025-06-18`, JSON 응답, SSE 스트림·세션 없음): `initialize`, `ping`, `tools/list`, `tools/call`. |
@@ -842,6 +859,7 @@ Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에�
 | `GET /agent/v1/ontology[?revision=]` | `get_ontology_summary` |
 | `GET /agent/v1/concepts?q=&limit=&kind=&revision=` | `search_concepts`(`limit` 최대 50) |
 | `GET /agent/v1/concepts/{id}[?revision=]` | `get_concept` |
+| `POST /agent/v1/verify` | `verify_claim`: `{statement, concept_ids?, revision?}` |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; 리비전 폴더 하나를 zip으로 |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |

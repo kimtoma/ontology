@@ -18,6 +18,19 @@ behaviour).
 
 ### Added
 
+- Claim check. The agent tool `verify_claim` (`POST /agent/v1/verify`) and the console route
+  `POST /api/projects/<slug>/verify` (`project.read`; `/api/verify` for the default project;
+  10 a minute per user, `ONTOLOGY_VERIFY_RATE_PER_MIN`) check one statement (1-500 characters)
+  against the served revision's evidence without writing anything: deterministic retrieval of
+  matching concepts, relations and quotes, then one model judgment through the configured
+  provider and the LLM response cache. The verdict is `supported`, `contradicted`,
+  `not_found` or `stale`, with the cited stored quotes (document, `sha256`, page, `verified`,
+  concept `status`); an unknown citation, a verdict without citations, a model or schema
+  failure all fail closed to `not_found` with a `reason`, and no model is called when nothing
+  is retrieved. A `verify_claim` call counts as 5 requests in a token's rate limit.
+  `scripts/eval_verify.py` scores it on 40 labelled hanbit claims and fails below 0.9
+  precision of `supported` or on a fabricated citation.
+
 - Evidence on agent answers. Every agent tool result (MCP and `/agent/v1`) keeps `revision`
   and adds `basis` (`revision`, `revision_created_at`, `stale_sources`, `stale`; a freshness
   failure yields nulls and `basis_error`, never a failed call). Concepts carry a trust
