@@ -894,8 +894,10 @@ and `list_exports`; for the [actionable ontology](#actionable-ontology) also
 below). Every result carries the `revision` it was answered from and a `basis`:
 `{revision, revision_created_at, stale_sources, stale}`, where `stale_sources` names the
 sources whose files or tables changed since that revision was built (the Sources page's
-freshness, reused for 60 s per revision; if it cannot be had, `stale` and `stale_sources`
-are `null` and `basis_error` says why, and the call still succeeds). `search_concepts`
+freshness, reused for 60 s per revision; on a revision older than the latest, also the
+sources rebuilt after it; if it cannot be had, `stale` and `stale_sources` are `null` and
+`basis_error` says why, and the call still succeeds; an unknown basis is never cached and a
+`supported` verdict is not a statement that the sources are current). `search_concepts`
 items and `get_concept` also carry a trust `status` and their evidence entries (document
 title and `sha256`, page, quote, `verified`): `confirmed` (a person's accept or
 acknowledge decision was applied to this revision or earlier), `table` (a Term from a
@@ -925,7 +927,7 @@ not retrieved, or only unverified quotes) or `no_citation`; all of them are `not
 that come only from tables have no quotes to cite. A call counts as 5 requests in the
 token's rate limit. The Web UI's console uses `POST /api/projects/<slug>/verify` (`/api/verify`
 for the default project; `{statement, concept_ids?}`, needs `project.read`, 10 checks a
-minute per user, `ONTOLOGY_VERIFY_RATE_PER_MIN`). `scripts/eval_verify.py` scores the check on
+minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`). `scripts/eval_verify.py` scores the check on
 40 labelled claims about the hanbit sample (`tests/fixtures/verify_eval_hanbit.json`): it
 fails below 0.9 precision of `supported` or on any fabricated citation.
 
@@ -952,9 +954,11 @@ fails below 0.9 precision of `supported` or on any fabricated citation.
 statement of at most 500 characters that stored evidence contradicts a concept). A `read` token
 is refused like `submit_action` (403 `scope_required`). Every proposal needs 1 to 5 evidence
 items `{sha256, quote}`: the `sha256` must be a stored document of the project (the
-fingerprint evidence entries carry) and the quote (at most 400 characters, whitespace
-normalised) must appear verbatim in one stored chunk of it, else 400
-`unverifiable_evidence` and nothing is stored. Text with control or invisible characters is
+fingerprint evidence entries carry) and the quote (12 to 400 characters, whitespace
+normalised: shorter is 400 `quote_too_short`) must appear verbatim in one stored chunk of it,
+else 400 `unverifiable_evidence` and nothing is stored. A synonym must itself appear in one of
+the cited quotes (400 `value_not_in_evidence`), and a suggestion a person already rejected is
+409 `already_rejected`. Text with control or invisible characters is
 refused (`invalid_value`). The result is `{proposal, duplicate}`: an identical pending
 proposal is returned (`duplicate: true`) instead of a second one, and a token holds at most
 50 pending proposals (429 `proposal_quota`). A proposal is stored in the `agent_proposals`

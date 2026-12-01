@@ -827,8 +827,9 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 `report_conflict`가 있습니다(뒤의 둘은 제안만 하며, 아래 *에이전트 제안* 참고).
 모든 결과에는 답한 리비전 `revision`과 근거 `basis`(`{revision, revision_created_at,
 stale_sources, stale}`)가 들어 있습니다. `stale_sources`는 그 리비전을 빌드한 뒤 파일이나 테이블이
-바뀐 소스의 이름이고(소스 화면의 최신성 검사를 리비전마다 60초 재사용), 얻지 못하면 `stale`과
-`stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은 그대로 성공합니다. `get_concept`에는 에이전트가
+바뀐 소스의 이름이고(소스 화면의 최신성 검사를 리비전마다 60초 재사용, 최신보다 오래된 리비전이면 그 뒤에 다시 빌드된
+소스도 포함), 얻지 못하면 `stale`과 `stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은
+그대로 성공합니다(알 수 없는 basis는 캐시하지 않으며, `supported` 판정이 소스가 최신이라는 뜻은 아닙니다). `get_concept`에는 에이전트가
 그 개념에 대해 낸 제안의 개수 `pending_proposals`와 `open_conflicts`도 있습니다(개수만이며 제안은 근거가 아님).
 `search_concepts` 항목과 `get_concept`에는 신뢰 `status`와 근거 항목(문서 제목·`sha256`, 쪽, 인용문,
 `verified`)도 들어 있습니다: `confirmed`(사람의 수락·확인 결정이 이 리비전 이전에 반영됨), `table`(테이블·컬럼에서 온
@@ -894,8 +895,9 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 `propose_claim`(Term의 *동의어* 80자 이내, 또는 문서 개념의 *정의* 12~600자)과 `report_conflict`(저장된
 근거가 개념과 어긋난다는 500자 이내 진술)를 호출할 수 있습니다. `read` 토큰은 `submit_action`처럼
 거부됩니다(403 `scope_required`). 제안마다 `{sha256, quote}` 근거가 1~5개 필요합니다. `sha256`은 프로젝트에
-저장된 문서(근거 항목에 담긴 지문)여야 하고, 인용문(400자 이내, 공백 정규화)은 그 문서의 저장된 청크 하나에
-글자 그대로 있어야 하며, 아니면 400 `unverifiable_evidence`이고 아무것도 저장되지 않습니다. 제어 문자나 보이지 않는
+저장된 문서(근거 항목에 담긴 지문)여야 하고, 인용문(12~400자, 공백 정규화, 더 짧으면 400 `quote_too_short`)은 그 문서의 저장된 청크 하나에
+글자 그대로 있어야 하며, 아니면 400 `unverifiable_evidence`이고 아무것도 저장되지 않습니다. 동의어는 인용문 중
+하나에 그대로 들어 있어야 하고(400 `value_not_in_evidence`), 사람이 이미 거절한 제안은 409 `already_rejected`입니다. 제어 문자나 보이지 않는
 문자가 든 텍스트는 거부됩니다(`invalid_value`). 결과는 `{proposal, duplicate}`입니다. 같은 제안이 이미 대기 중이면 새로
 만들지 않고 그것을 돌려주며(`duplicate: true`), 토큰 하나가 대기 중으로 둘 수 있는 제안은 50개입니다(429
 `proposal_quota`). 제안은 `agent_proposals` 테이블에 저장될 뿐 다른 일은 일어나지 않고, **검토 → 에이전트 제안**에

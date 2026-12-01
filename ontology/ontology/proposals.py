@@ -254,9 +254,7 @@ def create(
         quota=PENDING_PER_TOKEN,
     )
     if outcome == "rejected":
-        raise ProposalError(
-            409, "already_rejected", "a person already rejected this suggestion"
-        )
+        raise ProposalError(409, "already_rejected", "a person already rejected this suggestion")
     if outcome == "quota":
         raise ProposalError(
             429,

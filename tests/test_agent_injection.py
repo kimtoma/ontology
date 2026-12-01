@@ -150,11 +150,7 @@ def test_a_zero_width_quote_must_match_the_stored_characters_exactly(planted):
 def test_planted_instructions_in_a_value_are_data_and_wait_for_a_person(planted, case):
     c, token, store = planted
     concept = "계약" if case["kind"] == "definition" else "term-t-c"
-    quote = (
-        CASES["valid_quotes"][0]
-        if case["kind"] == "definition"
-        else _quote_with(case["value"])
-    )
+    quote = CASES["valid_quotes"][0] if case["kind"] == "definition" else _quote_with(case["value"])
     res = _synonym(
         c,
         token,

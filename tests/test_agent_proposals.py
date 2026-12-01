@@ -97,7 +97,9 @@ def test_propose_synonym_stores_a_pending_row_audits_and_dedupes(svc):  # noqa: 
     again = _ok(_synonym(c, token, value="계약은 고객과"))  # same suggestion, other spacing
     assert again["duplicate"] is True and again["proposal"]["id"] == p["id"]
     other, _ = _token(c, name="second")
-    assert _ok(_synonym(c, other, value="계약은 고객과"))["proposal"]["id"] == p["id"]  # dedupe is per project
+    assert (
+        _ok(_synonym(c, other, value="계약은 고객과"))["proposal"]["id"] == p["id"]
+    )  # dedupe is per project
     db = sqlite3.connect(Path(c.app.state.api.settings.home) / "ontology.db")
     rows = db.execute(
         "SELECT kind, concept_id, token_id, status, revision, fingerprint, requested_for "
@@ -269,7 +271,7 @@ def test_a_token_holds_at_most_fifty_pending_proposals(svc, monkeypatch):  # noq
     monkeypatch.setattr(props, "PENDING_PER_TOKEN", 2)
     token, _ = _token(c)
     for n in range(2):
-        _ok(_synonym(c, token, value=["계약은","고객과"][n]))
+        _ok(_synonym(c, token, value=["계약은", "고객과"][n]))
     res = _synonym(c, token, value="맺는")
     assert _err(res)["error"] == "proposal_quota"
     rest = c.post(
@@ -758,7 +760,9 @@ def test_undoing_an_accepted_proposal_restores_the_decision_it_overwrote(api):  
     cid = item["concept"]["id"]
     decisions = DecisionStore(api["store"])
     human = "사람이 직접 쓴 수납의 정의, 열두 자 이상."
-    decisions.put(Decision("definition", cid, "accept", {"text": human}, note="mine", decided_by="me"))
+    decisions.put(
+        Decision("definition", cid, "accept", {"text": human}, note="mine", decided_by="me")
+    )
     url = f"{API}/review/ag:{pid}/decision"
     assert c.post(url, json={"decision": "accept"}).status_code == 200
     assert decisions.get("definition", cid).payload["text"] == text

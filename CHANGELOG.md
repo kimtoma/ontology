@@ -7,6 +7,23 @@ behaviour).
 
 ## Unreleased
 
+### Fixed
+
+- `basis`: when the sources' freshness is still being computed, the basis is unknown
+  (`basis_error: freshness_unknown`, `stale: null`) and is no longer cached or reported as
+  fresh. On a revision older than the latest, sources rebuilt after that revision count as
+  stale.
+- Agent proposals: a quote must hold at least 12 characters (`quote_too_short`), a synonym must
+  appear in a cited quote (`value_not_in_evidence`), a suggestion a person rejected is refused
+  (409 `already_rejected`), and the 50-pending quota is checked and inserted atomically.
+- Accepting an agent proposal that overwrote an existing decision (a person's definition) is
+  undone by restoring that decision.
+- The console claim check limit (`/api/verify`) is one per user across projects.
+- Approving a run plans with the date it was submitted for (`preview.as_of`), so approving after
+  midnight no longer fails on a `today()`-based effect or notification. Changes to the
+  recipients (role membership) still fail a pending approval, as they are part of what the
+  approver saw.
+
 ### Changed
 
 - Approvals are sealed. A run that waits for approval now carries `payload_sha256` (SHA-256 of

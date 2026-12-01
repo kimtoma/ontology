@@ -284,8 +284,12 @@ Commits are on branch `quality`; fixes reference the property that found them.
   `action.fail`). `submit(expected_sha256=...)` (API, `onto action run --expect`, agent
   tool) refuses with 409 `payload_changed` before a run exists. Four-eyes and role checks
   run before any of this, so an approver who may not decide cannot fail a run by trying.
-  Limits: runs created before the freeze have no stored fingerprint and keep the old
-  re-plan behaviour; the fingerprint covers what the plan computes, so a change that does
+  `as_of`: submit stores the date `today()` meant (`preview_json.as_of`, ISO date) and
+  `approve` re-plans with it, so a run approved after midnight is compared on the day the
+  approver saw (runs without `as_of` use today's date). Recipients are part of the
+  fingerprint on purpose (the approver saw them): a change of role membership while a run
+  waits fails it with `payload_changed`; submit again. Limits: runs created before the
+  freeze have no stored fingerprint and keep the old re-plan behaviour; the fingerprint covers what the plan computes, so a change that does
   not alter effects or notifications (another object's data, a function the action does not
   use) still approves; an unrelated edit to the same object that changes a shown old value
   does fail the run. Checked by `test_approval_refuses_when_notification_changed`,
@@ -301,7 +305,12 @@ Commits are on branch `quality`; fixes reference the property that found them.
   no tool reads a proposal as evidence (`get_concept` / the concept API return only the
   `pending_proposals` and `open_conflicts` counts, `verify_claim` retrieval reads only the
   snapshot). A quote that is not verbatim in a stored chunk of a stored document of the
-  project is refused (`unverifiable_evidence`); text planted in a stored quote or value is
+  project is refused (`unverifiable_evidence`); a quote under 12 characters after whitespace
+  normalisation is refused (`quote_too_short`), a synonym must appear in a cited quote
+  (`value_not_in_evidence`), a suggestion that was rejected is refused (409
+  `already_rejected`), and the pending quota is counted and inserted in one immediate
+  transaction. Undoing an accepted proposal restores the decision it overwrote
+  (`payload.replaced`). Text planted in a stored quote or value is
   data, shown escaped and never interpreted.
 - **Enforced**: `ontology/ontology/proposals.py` (`verify_evidence`, `clean_text`,
   `create`), `ontology/store/agent_proposals.py` (the only writer; the unique pending

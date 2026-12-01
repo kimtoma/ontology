@@ -53,7 +53,6 @@ route) are added to the ``/api`` router by :func:`add_management_routes`.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 import logging
 import math
@@ -62,6 +61,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 import anyio
@@ -562,11 +562,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
         "propose_claim",
         "WRITE (proposal only): suggest a synonym for a Term (at most 80 characters) or a "
         "definition for a document concept (12 to 600 characters), with 1 to 5 verbatim "
-        "quotes from stored documents as evidence. Needs a token with the propose or execute "
-        "scope. The suggestion waits in the review inbox: it changes nothing until a person "
+        "quotes (12 to 400 characters) from stored documents as evidence; a synonym must appear "
+        "in one of the quotes (value_not_in_evidence). Needs a token with the propose or "
+        "execute scope. The suggestion waits in the review inbox: it changes nothing until a person "
         "accepts it, and is never evidence (no tool reads it as such). An identical pending "
         "proposal is returned with duplicate: true; at most 50 pending per token "
-        "(proposal_quota).",
+        "(proposal_quota); one a person rejected is refused (already_rejected).",
         {
             "kind": {"type": "string", "enum": ["synonym", "definition"]},
             "concept": {
