@@ -84,3 +84,34 @@ export const examplesFor = (sources: Pick<Source, "name">[] | undefined): Exampl
 
 /** The exact JSON an agent receives from the verify_claim tool. */
 export const agentJson = (r: VerifyResult) => JSON.stringify(r, null, 2)
+
+/* --- evidence markers in the explanation -------------------------------------------------- */
+
+export type ExplanationPart = { text: string } | { cite: string; n: number }
+
+const CITE_GROUP = /(\s*)(\(\s*)?((?<![A-Za-z0-9])E\d+(?![A-Za-z0-9])(?:\s*(?:,|;|and|&|및)\s*(?<![A-Za-z0-9])E\d+(?![A-Za-z0-9]))*)(\s*\))?/g
+
+/** The model's explanation split into plain text and evidence markers. Every "E<n>" id (alone,
+    in a list like "E3, E7" or in parentheses) that matches a returned citation becomes a marker
+    carrying that card's number (1-based, in card order); ids that match nothing are removed
+    together with their brackets so the sentence still reads. */
+export function explanationParts(explanation: string, citationIds: readonly string[]): ExplanationPart[] {
+  const parts: ExplanationPart[] = []
+  let last = 0
+  const push = (text: string) => { if (text) parts.push({ text }) }
+  for (const m of explanation.matchAll(CITE_GROUP)) {
+    const start = m.index ?? 0
+    push(explanation.slice(last, start))
+    last = start + m[0].length
+    const known = (m[3].match(/E\d+/g) ?? []).filter((id) => citationIds.includes(id))
+    if (known.length) {
+      push(m[1])
+      known.forEach((id, i) => {
+        if (i) push(" ")
+        parts.push({ cite: id, n: citationIds.indexOf(id) + 1 })
+      })
+    }
+  }
+  push(explanation.slice(last))
+  return parts
+}

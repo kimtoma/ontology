@@ -17,7 +17,7 @@ import { keys, useOntology } from "@/hooks/queries"
 import { tn, useT, type MessageKey } from "@/i18n"
 import { api, ApiError, errorMessage, type Verdict, type VerifyCitation, type VerifyResult } from "@/lib/api"
 import {
-  agentJson, clearHistory, examplesFor, fingerprint, highlight, MAX_CLAIM, pushHistory, readHistory,
+  agentJson, clearHistory, examplesFor, explanationParts, fingerprint, highlight, MAX_CLAIM, pushHistory, readHistory,
   type HistoryEntry,
 } from "@/lib/verify"
 import { cn } from "@/lib/utils"
@@ -74,11 +74,46 @@ function Fingerprint10({ sha }: { sha: string }) {
   )
 }
 
-function Citation({ c, claim, conceptId }: { c: VerifyCitation; claim: string; conceptId?: string }) {
+const FLASH_MS = 1600
+
+/** Scroll to an evidence card and light it up for a moment (no smooth scroll under
+    prefers-reduced-motion). */
+function revealCitation(id: string) {
+  const el = document.getElementById(`evidence-${id}`)
+  if (!el) return
+  const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  el.scrollIntoView?.({ behavior: calm ? "auto" : "smooth", block: "center" })
+  el.focus({ preventScroll: true })
+  el.setAttribute("data-flash", "")
+  window.setTimeout(() => el.removeAttribute("data-flash"), FLASH_MS)
+}
+
+/** The explanation with its "E3" ids turned into numbered markers that jump to the card. */
+function Explanation({ text, ids }: { text: string; ids: string[] }) {
+  const t = useT()
+  return (
+    <p className="max-w-prose text-copy-16 text-foreground [overflow-wrap:anywhere]" data-explanation>
+      {explanationParts(text, ids).map((p, i) => "cite" in p
+        ? (
+          <button key={i} type="button" data-cite-ref={p.cite} aria-label={t("verify.evidence.n", { n: p.n })}
+                  onClick={() => revealCitation(p.cite)}
+                  className="mx-0.5 inline-grid size-4 -translate-y-1 place-items-center rounded-full bg-gray-1000 align-baseline text-[10px] leading-none font-medium text-background-100 hover:bg-gray-900 focus-visible:focus-ring">
+            {p.n}
+          </button>
+        )
+        : <span key={i}>{p.text}</span>)}
+    </p>
+  )
+}
+
+function Citation({ c, n, claim, conceptId }: { c: VerifyCitation; n: number; claim: string; conceptId?: string }) {
   const t = useT()
   const parts = highlight(c.quote, claim)
   return (
-    <li data-citation={c.id} className="grid min-w-0 gap-3 rounded-xl p-4 shadow-border">
+    <li id={`evidence-${c.id}`} tabIndex={-1} data-citation={c.id}
+        className="grid min-w-0 gap-3 rounded-xl p-4 shadow-border outline-none transition-colors motion-reduce:transition-none data-[flash]:bg-blue-100 data-[flash]:ring-2 data-[flash]:ring-blue-600">
+      <span data-citation-number aria-label={t("verify.evidence.n", { n })}
+            className="grid size-5 place-items-center rounded-full bg-gray-1000 text-label-12 font-medium text-background-100">{n}</span>
       <blockquote className="border-l-2 border-gray-500 pl-3 text-copy-16 [overflow-wrap:anywhere]">
         {parts.map((p, i) => p.mark
           ? <mark key={i} data-match className="rounded-xs bg-blue-200 px-0.5 text-foreground">{p.text}</mark>
@@ -177,7 +212,7 @@ function Result({ r, claim, documents }: { r: VerifyResult; claim: string; docum
             {t(`verify.verdict.${r.verdict}` as MessageKey)}
           </h2>
         </div>
-        <p className="max-w-prose text-copy-16 text-foreground [overflow-wrap:anywhere]" data-explanation>{r.explanation}</p>
+        <Explanation text={r.explanation} ids={r.citations.map((c) => c.id)} />
         <p className="text-label-13 text-gray-900 [overflow-wrap:anywhere]">
           <span className="font-medium">{t("verify.verdict.claim")}</span> · {claim}
         </p>
@@ -186,7 +221,7 @@ function Result({ r, claim, documents }: { r: VerifyResult; claim: string; docum
         <h2 id="cite-title" className="text-heading-16">{t("verify.citations")}</h2>
         {r.citations.length ? (
           <ul className="grid gap-3">
-            {r.citations.map((c) => <Citation key={c.id} c={c} claim={claim} conceptId={conceptId(c.concept)} />)}
+            {r.citations.map((c, i) => <Citation key={c.id} c={c} n={i + 1} claim={claim} conceptId={conceptId(c.concept)} />)}
           </ul>
         ) : <p className="text-copy-14 text-gray-900">{t("verify.citations.none")}</p>}
       </section>

@@ -78,7 +78,7 @@ export const enOps = {
   "overview.activity.none": "Nothing has run yet.",
   "overview.activity.all": "All runs",
   "overview.notices": "Operations notices",
-  "overview.notices.none": "All clear: nothing to do right now.",
+  "overview.notices.none": "No warnings. Builds, sources and exports are fine.",
   "overview.notice.oldBuild.one": "The last build was 1 day ago. Sources may have changed since.",
   "overview.notice.oldBuild.other": "The last build was {n} days ago. Sources may have changed since.",
   "overview.openBuild": "Open Build",

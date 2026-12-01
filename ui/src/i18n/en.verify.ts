@@ -34,6 +34,7 @@ export const enVerify = {
 
   "verify.citations": "Evidence",
   "verify.citations.none": "No passage to show.",
+  "verify.evidence.n": "Evidence {n}",
   "verify.cite.page": "page {n}",
   "verify.cite.unverified": "Quote not found in the source",
   "verify.cite.concept": "Concept",

@@ -75,7 +75,7 @@ export const koOps: Record<keyof typeof enOps, string> = {
   "overview.activity.none": "아직 실행한 작업이 없습니다.",
   "overview.activity.all": "전체 실행 기록",
   "overview.notices": "운영 알림",
-  "overview.notices.none": "모두 정상입니다. 지금 할 일이 없습니다.",
+  "overview.notices.none": "경고가 없습니다. 빌드, 소스, 내보내기 모두 정상입니다.",
   "overview.notice.oldBuild.one": "마지막 빌드: 1일 전. 그 사이 소스가 바뀌었을 수 있습니다.",
   "overview.notice.oldBuild.other": "마지막 빌드: {n}일 전. 그 사이 소스가 바뀌었을 수 있습니다.",
   "overview.openBuild": "빌드 열기",

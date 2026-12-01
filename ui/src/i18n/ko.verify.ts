@@ -36,6 +36,7 @@ export const koVerify: Record<keyof typeof enVerify, string> = {
 
   "verify.citations": "근거",
   "verify.citations.none": "보여 줄 구절이 없습니다.",
+  "verify.evidence.n": "근거 {n}",
   "verify.cite.page": "{n}쪽",
   "verify.cite.unverified": "원문에서 인용문을 찾지 못함",
   "verify.cite.concept": "개념",

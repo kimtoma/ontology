@@ -649,8 +649,10 @@ on; if the model's answer cannot be tied to a retrieved quote, the result is `no
 a `reason`. It never writes, and `not_found` does not mean false. The project's console route
 (`POST /api/projects/<slug>/verify`, viewers and up, 10 a minute per person) offers the same
 check. Agents with a `propose` token may also suggest a synonym, a definition or a conflict
-(`propose_claim`, `report_conflict`): each needs quotes that really occur in your documents,
-lands on **Review → Agent proposals**, and changes nothing until a reviewer accepts it. The README's
+(`propose_claim`, `report_conflict`): each needs quotes that really occur in your documents
+(at least 12 characters each; a synonym must itself appear in one of its quotes), lands on
+**Review → Agent proposals**, and changes nothing until a reviewer accepts it. A suggestion a
+person rejected cannot be sent again. The README's
 [Connect outside agents](../README.md#connect-outside-agents) has the details.
 
 ## 8. Operating a living ontology
@@ -670,7 +672,8 @@ Once something is built, the start page (**Overview**, first in the sidebar) ans
 
 - **Operations notices** (at the top): decisions not applied yet (with **Apply**), changed
   sources, a build older than 7 days, an export older than the latest revision, a failed
-  run. When nothing needs doing it is one line, "All clear".
+  run. When there is no warning it is one line: "No warnings. Builds, sources and exports are
+  fine." (Items waiting in the review inbox are listed separately, below.)
 - **Ontology**: the revision, when it was built, the number of classes, relations,
   evidence sentences and documents, and what changed since the previous revision ("+2
   classes added −1 class removed ~3 classes changed"). **View changes** lists them.
@@ -1037,7 +1040,10 @@ Runs**). Open one to see the preview it was submitted with, then **Approve** or 
   activating or retiring a function an active action uses is the owner's call.
 - **When approved**, the preconditions are checked again on today's data and the action's
   current version. If one no longer holds, or the action was changed or retired meanwhile,
-  the run becomes **Failed** with the reason instead of applying.
+  the run becomes **Failed** with the reason instead of applying. The plan uses the date the
+  run was submitted for, so approving after midnight does not fail on a "today" value. A change
+  to who gets a notification (role membership) after the request fails the approval, because
+  it changes what the approver saw.
 - **Sealed preview**: the card shows a short fingerprint ("Sealed preview"). It covers
   exactly what you were shown: the effects and the notifications. If the data changed so
   that approving would do something else, the run fails with "The data changed after this

@@ -6,7 +6,7 @@ import { NAV } from "@/components/nav"
 import { TrustBadge } from "@/components/trust-badge"
 import { setLang } from "@/i18n/core"
 import type { VerifyResult } from "@/lib/api"
-import { fingerprint, HISTORY_KEY, highlight, pushHistory, readHistory } from "@/lib/verify"
+import { explanationParts, fingerprint, HISTORY_KEY, highlight, pushHistory, readHistory } from "@/lib/verify"
 import ConnectPage from "@/pages/connect"
 import { OverviewDashboard } from "@/pages/overview"
 import VerifyPage from "@/pages/verify"
@@ -318,5 +318,52 @@ describe("navigation and Connect", () => {
       expect(section.querySelector(`[data-trust-tool=${name}]`)).toBeInTheDocument()
     }
     expect(within(section).getByRole("link", { name: /Try it/ })).toHaveAttribute("href", "/verify")
+  })
+})
+
+describe("evidence markers in the explanation", () => {
+  const cite = (id: string) => ({
+    id, concept: "승인권자", quote: `인용 ${id}`, document: "규정.hwp", sha256: SHA, page: 1, verified: true, status: "model_verified" as const,
+  })
+  const flat = (parts: ReturnType<typeof explanationParts>) =>
+    parts.map((p) => ("cite" in p ? `[${p.n}]` : p.text)).join("")
+
+  it("numbers known ids by card order and strips unknown ones", () => {
+    expect(flat(explanationParts("승인합니다 (E9).", ["E1"]))).toBe("승인합니다.")
+    expect(flat(explanationParts("Approved (E7) by the CEO, see E3, E7 and E9.", ["E3", "E7"]))).toBe("Approved [2] by the CEO, see [1] [2].")
+    expect(flat(explanationParts("No ids here, and NOTE3 stays.", ["E1"]))).toBe("No ids here, and NOTE3 stays.")
+  })
+
+  it("renders accessible markers that scroll to and flash the card", async () => {
+    setLang("en")
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    mockFetch(routes(result({
+      explanation: "Approved by the CEO (E7), not by the board (E9).",
+      citations: [cite("E3"), cite("E7")],
+    })))
+    renderPage(<VerifyPage />)
+    const user = await ask()
+    const marker = await screen.findByRole("button", { name: "Evidence 2" })
+    expect(marker).toHaveTextContent("2")
+    expect(document.querySelector("[data-explanation]")).toHaveTextContent("Approved by the CEO 2, not by the board.")
+    expect(document.querySelector("[data-explanation]")).not.toHaveTextContent("E9")
+    const card = document.querySelector("[data-citation=E7]") as HTMLElement
+    expect(card.querySelector("[data-citation-number]")).toHaveTextContent("2")
+    await user.click(marker)
+    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "center" })
+    expect(card).toHaveAttribute("data-flash")
+    expect(card).toHaveFocus()
+  })
+
+  it("uses the Korean label", async () => {
+    setLang("ko")
+    mockFetch(routes(result({ explanation: "승인합니다 (E1).", citations: [cite("E1")] })))
+    renderPage(<VerifyPage />)
+    const user = userEvent.setup()
+    await user.type(await screen.findByRole("textbox"), CLAIM)
+    await user.click(screen.getByRole("button", { name: /확인|검증|Check/ }))
+    expect(await screen.findByRole("button", { name: "근거 1" })).toBeInTheDocument()
+    setLang("en")
   })
 })
