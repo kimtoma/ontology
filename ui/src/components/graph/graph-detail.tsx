@@ -4,6 +4,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 
 import { Chips, ConceptBody, OriginBadge, Section } from "@/components/concept-sheet"
 import { ErrorState } from "@/components/empty-state"
+import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -58,6 +59,7 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onExplore, i
             {node.source && <Badge variant="secondary" className="font-normal">{node.source}</Badge>}
             {node.enriched_by && <Badge variant="secondary" className="font-normal">+ {node.enriched_by}</Badge>}
             <Badge variant="outline" className="font-normal">{t("graph.links", { n: node.degree })}</Badge>
+            <TrustBadge status={q.data?.status} />
           </div>
         </div>
         {onClose && (

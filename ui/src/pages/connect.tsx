@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, Download, FolderOpen, KeyRound, Loader2, Plus, Plug, RotateCw, Sparkles, Trash2 } from "lucide-react"
+import { AlertTriangle, Download, FolderOpen, KeyRound, Loader2, Plus, Plug, RotateCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react"
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { CopyButton, CopyField } from "@/components/copy-field"
+import { ProjectLink } from "@/components/project-link"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import {
@@ -12,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -370,6 +371,44 @@ function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null;
 
 /* --- tools and usage ---------------------------------------------------------------------- */
 
+const TRUST_TOOLS: { name: string; text: MessageKey }[] = [
+  { name: "verify_claim", text: "connect.agent.verify" },
+  { name: "propose_claim", text: "connect.agent.propose" },
+  { name: "report_conflict", text: "connect.agent.conflict" },
+]
+
+/** The trust tools in a few lines: what they do, that every answer carries basis and status,
+    and the way to try the first one in the console. */
+function TrustToolsCard() {
+  return (
+    <Card className="gap-3 py-4" id="connect-trust">
+      <CardHeader className="px-4">
+        <CardTitle className="text-base">{t("connect.agent")}</CardTitle>
+        <CardDescription>{t("connect.agent.hint")}</CardDescription>
+        <CardAction>
+          <Button size="sm" variant="outline" asChild>
+            <ProjectLink to="/verify" id="btn-try-verify"><ShieldCheck aria-hidden /> {t("connect.agent.try")}</ProjectLink>
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-3 px-4">
+        <ul className="grid gap-2">
+          {TRUST_TOOLS.map((x) => (
+            <li key={x.name} className="grid gap-0.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3" data-trust-tool={x.name}>
+              <code className="font-mono text-sm font-semibold">{x.name}</code>
+              <p className="text-sm text-muted-foreground">{t(x.text)}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="flex flex-wrap gap-1.5 text-xs">
+          <Badge variant="outline" className="font-mono font-normal">{t("connect.agent.basis")}</Badge>
+          <Badge variant="outline" className="font-mono font-normal">{t("connect.agent.status")}</Badge>
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
 function toolDescription(tool: AgentTool): string {
   const key = `connect.tool.${tool.name}` as MessageKey
   const text = t(key)
@@ -598,6 +637,7 @@ export default function ConnectPage() {
 
         <SkillCard />
 
+        <TrustToolsCard />
         {tools.data && <ToolsCard tools={tools.data.tools} protocol={tools.data.protocol} writeTools={tools.data.write_tools ?? []} />}
         {usage.data && <UsageCard usage={usage.data} />}
       </div>

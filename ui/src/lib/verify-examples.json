@@ -1,0 +1,7 @@
+[
+  { "text": "계약금액이 3억원 이상인 계약은 대표이사가 승인한다.", "expected": "supported" },
+  { "text": "계약기간은 최대 5년까지 가능하다.", "expected": "contradicted" },
+  { "text": "청구서는 재무회계팀이 발행한다.", "expected": "supported" },
+  { "text": "전자어음은 모든 신용등급의 고객에게 허용된다.", "expected": "contradicted" },
+  { "text": "연체 이자율은 연 12%이다.", "expected": "not_found" }
+]

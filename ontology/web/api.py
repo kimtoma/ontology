@@ -1246,6 +1246,13 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             project=ctx.store,
         )
 
+    @router.get("/ontology/trust")
+    def ontology_trust(
+        revision: int | None = Query(None, ge=1), ctx: ProjectContext = Ctx
+    ) -> dict[str, Any]:
+        """How many concepts hold each trust status (the Overview's Trust card)."""
+        return trust_summary(api, revision, project=ctx.store)
+
     @router.get("/ontology/concepts/{concept_id}")
     def ontology_concept(
         concept_id: str, revision: int | None = Query(None, ge=1), ctx: ProjectContext = Ctx
@@ -1423,6 +1430,21 @@ def concept_listing(
         "size": size,
         "pages": max(1, -(-total // size)),
     }
+
+
+def trust_summary(
+    api: Any, revision: int | None = None, project: ProjectStore | None = None
+) -> dict[str, Any]:
+    """``GET /api/ontology/trust``: the number of concepts per trust ``status`` of a
+    revision (default: the latest), in the order of :data:`trust.STATUSES`."""
+    from ontology.ontology import trust
+
+    head, model, index = api.concepts(revision, project=project)
+    confirmed = trust.load_confirmed(api._view(project), head.revision)
+    by_status = dict.fromkeys(trust.STATUSES, 0)
+    for item in index.items:
+        by_status[trust.concept_status(model, item["id"], confirmed)] += 1
+    return {"revision": head.revision, "total": len(index.items), "by_status": by_status}
 
 
 def concept_body(

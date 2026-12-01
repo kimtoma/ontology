@@ -18,6 +18,16 @@ behaviour).
 
 ### Added
 
+- Check a claim: a new page (`/p/<project>/verify`, in the sidebar after Overview) over
+  `POST /api/verify`. A large verdict (supported, contradicted, no evidence, stale), the cited
+  passages with the matching words marked, document, page and a short SHA-256 fingerprint, the
+  trust level of each concept, a footer with the revision, the documents checked and the stale
+  sources, the exact JSON a `verify_claim` agent receives, a loading state, the last 8 checks
+  kept in the browser, and the hanbit example sentences. English and Korean.
+- Trust badges (confirmed, from a table, model with verified quotes, model unverified) on the
+  Ontology list and sheet, the Graph detail and the claim check. The Overview gets a Trust
+  card (concepts by status, agent proposals and sealed approvals waiting, agent calls in 7
+  days) over the new `GET /api/ontology/trust` (`project.read`). Connect lists the trust tools.
 - Agent proposals: agents may propose, people decide. The agent tools `propose_claim` (a
   synonym of at most 80 characters for a Term, or a definition of 12 to 600 characters for a
   document concept) and `report_conflict` (a statement of at most 500 characters), REST

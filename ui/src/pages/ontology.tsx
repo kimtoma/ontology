@@ -9,6 +9,7 @@ import { ConceptSheet, OriginBadge, RelationChip } from "@/components/concept-sh
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import { RevisionChanges } from "@/components/revision-changes"
+import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -219,6 +220,7 @@ export default function OntologyPage() {
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium">{c.name}</span>
                             <OriginBadge origin={c.origin} />
+                            <TrustBadge status={c.status} />
                             <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>
                             {c.source && <Badge variant="secondary" className="max-w-full font-normal"><span className="truncate">{c.source}</span></Badge>}
                             {c.folded_into && <RelationChip relation="same" term={c.folded_into.name} />}

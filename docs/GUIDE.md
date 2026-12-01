@@ -593,6 +593,25 @@ whole folder as one `ontology-r<revision>.zip`.
 
 ![Exports page](screenshots/exports.png)
 
+### Check a claim
+
+**Check a claim** in the sidebar (right after Overview) tests one sentence against what your
+documents say. Type a sentence about your business and press Ctrl+Enter (⌘+Enter on a Mac).
+The answer is one of four verdicts: *Supported by evidence*, *Contradicted by evidence*, *No
+evidence found* (the documents do not settle it, which is not the same as false) or
+*Evidence may be out of date* (the cited sources changed since the build). Under the verdict
+you see the exact passages with the matching words marked, the document, the page and a short
+fingerprint of the document file (the first 10 characters of its SHA-256), and how far to trust
+each concept: *Confirmed by a person*, *From a table*, *Model, quotes verified* or *Model,
+unverified*. The line at the bottom says which revision answered, how many documents stood
+behind it and whether any source is stale. **What the agent receives** shows the exact JSON an
+agent gets from the `verify_claim` tool, so you can see what it would act on. The last 8
+checks are kept in your browser. With the hanbit sample loaded, example sentences are offered.
+A check may call the chat model once; each person can run about 10 a minute.
+
+The Overview has a **Trust** card with the same four levels as one bar, the agent proposals
+and sealed approvals waiting for a person, and the agent calls of the last 7 days.
+
 ### Connect other agents
 
 Your own AI assistants can read the ontology too: Claude Code, Claude Desktop, Cursor or a

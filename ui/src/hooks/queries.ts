@@ -34,6 +34,7 @@ export const keys = {
   reviewPage: (p: object) => [...scope(), "review", p] as const,
   get pendingCount() { return [...scope(), "review-pending"] as const },
   get revisions() { return [...scope(), "revisions"] as const },
+  get trust() { return [...scope(), "trust"] as const },
   get quality() { return [...scope(), "quality"] as const },
   get playgroundChecks() { return [...scope(), "playground-checks"] as const },
   get diffAll() { return [...scope(), "diff"] as const },

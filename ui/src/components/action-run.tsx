@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, Check, CheckCircle2, Loader2, Undo2, X, XCircle } from "lucide-react"
+import { ArrowRight, Check, CheckCircle2, Loader2, ShieldCheck, Undo2, X, XCircle } from "lucide-react"
 import { useState } from "react"
 
 import { StateBadge, ViaBadge } from "@/components/logic-badges"
@@ -94,8 +94,10 @@ function Seal({ preview }: { preview: ActionPreview | null }) {
   const sha = preview?.payload_sha256
   if (!sha) return null
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-seal={sha} title={sha}>
-      {t("logic.run.sealed")} <code className="font-mono">{sha.slice(0, 12)}</code>
+    <span className="inline-flex items-center gap-1.5 rounded-md bg-gray-100 px-1.5 py-0.5 text-label-12 text-gray-900"
+          data-seal={sha} title={sha}>
+      <ShieldCheck className="size-3" aria-hidden />
+      {t("logic.run.sealed")} <code className="text-label-12-mono text-foreground">{sha.slice(0, 12)}</code>
     </span>
   )
 }

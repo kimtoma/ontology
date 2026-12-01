@@ -35,6 +35,7 @@ API = r".*/api(?:/projects/[a-z][a-z0-9-]+)?"
 GL_ARGS = ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader"]
 VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
 ROUTES = (
+    "verify",
     "review",
     "sources",
     "build",

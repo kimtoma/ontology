@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Download, Hammer, Info, Loader2, XCircle,
+  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Download, Hammer, Info, Loader2, ShieldCheck, XCircle,
 } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
@@ -12,6 +12,8 @@ import { PageHeader } from "@/components/page-header"
 import { ReviewCard } from "@/components/review-card"
 import { RunSheet } from "@/components/run-sheet"
 import { StatusChip } from "@/components/status-chip"
+import { TrustBadge } from "@/components/trust-badge"
+import { TRUST_TONE } from "@/lib/trust-tone"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,7 +23,7 @@ import { useRunEnd } from "@/hooks/use-run-events"
 import { useBuildChanged, useReviewActions } from "@/hooks/use-review"
 import { useNow } from "@/hooks/use-now"
 import { fmtDate, fmtNumber, tn, useT, type MessageKey } from "@/i18n"
-import { api, errorMessage, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
+import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
 import { fmtSeconds, RUN_LABEL, runSeconds } from "@/lib/labels"
 import { ago, deltaSummary, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
@@ -160,6 +162,67 @@ function QualityCard({ revision, className }: { revision: number; className?: st
             })}
           </ul>
         )}
+    </OpsCard>
+  )
+}
+
+/** How far the concepts of this revision can be trusted: one stacked bar by status, what
+    agents and approvals are waiting on a person, and the way into the claim check. */
+function TrustCard({ revision, className }: { revision: number; className?: string }) {
+  const t = useT()
+  const canUsage = useCan("agent.tokens")
+  // keyed by revision: a new snapshot is a new answer
+  const trust = useQuery({ queryKey: [...keys.trust, revision], queryFn: () => api.trust(), retry: retryServerErrors })
+  const pending = usePendingCount()
+  const usage = useQuery({ queryKey: [...keys.agentUsage, 7], queryFn: () => api.agent.usage(7), enabled: canUsage,
+                           retry: retryServerErrors })
+  const by = trust.data?.by_status
+  const total = trust.data?.total ?? 0
+  const stats: { id: string; label: MessageKey; value: number | undefined; to?: string }[] = [
+    { id: "proposals", label: "overview.trust.proposals", value: pending.data?.counts.agent, to: "/review?category=agent" },
+    { id: "approvals", label: "overview.trust.approvals", value: pending.data ? pending.data.approvals ?? 0 : undefined,
+      to: "/review?category=approvals" },
+    ...(canUsage && usage.data ? [{ id: "calls", label: "overview.trust.calls" as MessageKey, value: usage.data.total }] : []),
+  ]
+  return (
+    <OpsCard id="ops-trust" title={t("overview.trust")} className={className}
+             action={<Button size="sm" asChild><Link to="/verify" id="btn-check-claim"><ShieldCheck aria-hidden /> {t("overview.trust.check")}</Link></Button>}>
+      {trust.error ? <ErrorState error={trust.error} onRetry={() => trust.refetch()} />
+        : !by ? <Skeleton className="h-24" />
+        : total === 0 ? <p className="text-sm text-muted-foreground">{t("overview.trust.none")}</p>
+        : (
+          <>
+            <p className="text-xs text-muted-foreground">{t("overview.trust.hint", { n: fmtNumber(total) })}</p>
+            <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role="img" id="ops-trust-bar"
+                 aria-label={`${t("overview.trust.bar")}: ${TRUST_STATUSES.map((s) => `${t(`trust.${s}` as MessageKey)} ${by[s]}`).join(", ")}`}>
+              {TRUST_STATUSES.filter((s) => by[s] > 0).map((s) => (
+                <div key={s} data-segment={s} data-count={by[s]} className={cn("h-full min-w-1", TRUST_TONE[s].bar)}
+                     style={{ flexGrow: by[s], flexBasis: 0 }} />
+              ))}
+            </div>
+            <ul className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2" id="ops-trust-legend">
+              {TRUST_STATUSES.map((s) => (
+                <li key={s} data-status={s} data-count={by[s]} className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                  <TrustBadge status={s} variant="dot" />
+                  <b className="tabular-nums">{fmtNumber(by[s])}</b>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3" id="ops-trust-stats">
+        {stats.map((s) => {
+          const body = (
+            <>
+              <dt className="text-xs text-muted-foreground">{t(s.label)}</dt>
+              <dd className="text-heading-20 tabular-nums" data-stat={s.id}>{s.value == null ? "-" : fmtNumber(s.value)}</dd>
+            </>
+          )
+          return s.to ? (
+            <Link key={s.id} to={s.to} className="rounded-lg border px-3 py-2 hover:bg-accent focus-visible:focus-ring">{body}</Link>
+          ) : <div key={s.id} className="rounded-lg border px-3 py-2">{body}</div>
+        })}
+      </dl>
     </OpsCard>
   )
 }
@@ -380,18 +443,19 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   return (
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
-      {/* DOM order = phone order: what to do, the ontology, what needs a person, sources,
+      {/* DOM order = phone order: what to do, trust, the ontology, what needs a person, sources,
           activity. On wide screens the left column stacks Ontology, Quality, Sources and Activity and
           the confirmation card spans those rows on the right (no stretched cards). */}
       <div id="overview"
-           className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start">
+           className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start">
         <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2 lg:row-start-1" />
-        <OntologyCard o={ontology} now={now} className="lg:col-start-1 lg:row-start-2" />
-        <ConfirmCard onBuild={(s) => build.mutate(s)} className="lg:col-start-2 lg:row-span-4 lg:row-start-2" />
-        <QualityCard revision={ontology.revision} className="lg:col-start-1 lg:row-start-3" />
+        <TrustCard revision={ontology.revision} className="lg:col-span-2 lg:row-start-2" />
+        <OntologyCard o={ontology} now={now} className="lg:col-start-1 lg:row-start-3" />
+        <ConfirmCard onBuild={(s) => build.mutate(s)} className="lg:col-start-2 lg:row-span-4 lg:row-start-3" />
+        <QualityCard revision={ontology.revision} className="lg:col-start-1 lg:row-start-4" />
         <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now}
-                     className="lg:col-start-1 lg:row-start-4" />
-        <ActivityCard onOpen={setRunId} now={now} className="lg:col-start-1 lg:row-start-5" />
+                     className="lg:col-start-1 lg:row-start-5" />
+        <ActivityCard onOpen={setRunId} now={now} className="lg:col-start-1 lg:row-start-6" />
       </div>
       <RunSheet runId={runId} onClose={() => setRunId(null)} />
     </>

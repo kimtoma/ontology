@@ -21,7 +21,7 @@ checklist, the 10-minute path, how to prepare your own files, and a troubleshoot
 ![Overview page](docs/screenshots/overview.png)
 
 The web UI's sidebar: the **project switcher** at the top, then **Overview** (what changed,
-what needs you), **Review** (confirm what the models proposed), **Sources**, **Build**,
+what needs you, how far the concepts can be trusted), **Check a claim** (type a sentence, see whether the evidence backs it), **Review** (confirm what the models proposed), **Sources**, **Build**,
 **Ontology**, **Graph**, **Objects** and **Logic** (the [actionable ontology](#actionable-ontology)),
 **Playground**, **Exports**, **Connect** (outside agents over MCP and REST), **Status** and **Settings**. With [accounts](#accounts) on, Settings and
 **Users** are shown to admins only. Before the first build, the Overview is the

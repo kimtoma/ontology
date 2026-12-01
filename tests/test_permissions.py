@@ -138,6 +138,7 @@ ROUTES = [
     ("GET", f"{BETA}/runs", None, "project.read"),
     ("GET", f"{BETA}/ontology/graph/neighborhood?id=x", None, "project.read"),
     ("GET", f"{BETA}/ontology/graph/tree", None, "project.read"),
+    ("GET", f"{BETA}/ontology/trust", None, "project.read"),
     ("GET", f"{BETA}/agent/tokens", None, "agent.tokens"),
     ("GET", f"{BETA}/agent/usage", None, "agent.tokens"),
     ("GET", f"{BETA}/agent/tools", None, "project.read"),

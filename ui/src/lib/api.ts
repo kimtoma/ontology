@@ -211,6 +211,19 @@ export interface ConceptItem {
   enriched_by: string
   evidence_count: number
   alignment: { counts: Record<string, number>; best: AlignmentLink | null }
+  /** how far the concept can be trusted (older services: absent) */
+  status?: TrustStatus
+}
+
+/** Where a concept's content comes from and whether a person or a quote check backs it. */
+export type TrustStatus = "confirmed" | "table" | "model_verified" | "model_unverified"
+export const TRUST_STATUSES: readonly TrustStatus[] = ["confirmed", "table", "model_verified", "model_unverified"]
+
+/** `GET /api/ontology/trust`: concepts per trust status. */
+export interface TrustSummary {
+  revision: number
+  total: number
+  by_status: Record<TrustStatus, number>
 }
 
 export interface ConceptPage {
@@ -228,6 +241,8 @@ export interface Evidence {
   page: number | null
   document: string
   path: string
+  /** SHA-256 of the document the quote was read from (older services: absent) */
+  sha256?: string
 }
 
 export interface ConceptAttribute {
@@ -322,6 +337,37 @@ export interface AgentUsage {
     token_id: string; name: string | null; calls: number; ok: number
     by_surface: { mcp: number; rest: number }; last_call_at: string | null
   }[]
+}
+
+export type Verdict = "supported" | "contradicted" | "not_found" | "stale"
+
+/** `POST /api/verify` (and the agent tool `verify_claim`): a claim checked against the evidence. */
+export interface VerifyCitation {
+  id: string
+  concept: string
+  quote: string
+  document: string
+  sha256: string
+  page: number | null
+  verified: boolean
+  status: TrustStatus
+}
+
+export interface VerifyResult {
+  verdict: Verdict
+  explanation: string
+  citations: VerifyCitation[]
+  concepts: { id: string; label: string; status: TrustStatus }[]
+  basis: {
+    revision: number | null
+    revision_created_at?: string | null
+    stale_sources: string[] | null
+    stale: boolean | null
+    basis_error?: string
+  }
+  model_called: boolean
+  reason?: string
+  revision?: number | null
 }
 
 export interface AgentTool {
@@ -1483,6 +1529,8 @@ export const api = {
     if (params.revision) sp.set("revision", String(params.revision))
     return request<ConceptPage>(`/ontology/concepts?${sp}`)
   },
+  trust: () => request<TrustSummary>("/ontology/trust"),
+  verify: (statement: string) => request<VerifyResult>("/verify", json("POST", { statement })),
   concept: (id: string, revision?: number | null) =>
     request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`),
   /** The whole unified graph with the evidence layer; the page filters layers client-side. */

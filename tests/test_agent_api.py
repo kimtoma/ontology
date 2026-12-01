@@ -714,6 +714,24 @@ def test_concepts_carry_status_and_evidence_with_the_document_fingerprint(agent)
     assert ui["status"] == "model_verified" and ui["evidence"][0]["sha256"] == "ab" * 32
 
 
+def test_trust_summary_counts_every_concept_by_status(agent):
+    c, _settings, _made = agent
+    listed = c.get("/api/ontology/concepts", params={"revision": 1, "size": 200}).json()
+    summary = c.get("/api/ontology/trust", params={"revision": 1}).json()
+    expected = dict.fromkeys(("confirmed", "table", "model_verified", "model_unverified"), 0)
+    for item in listed["items"]:
+        expected[item["status"]] += 1
+    assert summary["revision"] == 1
+    assert summary["by_status"] == expected
+    assert summary["total"] == listed["total"] == sum(expected.values())
+    assert list(summary["by_status"]) == [
+        "confirmed",
+        "table",
+        "model_verified",
+        "model_unverified",
+    ]
+
+
 def test_applied_decision_confirms_for_the_ui_and_agents(agent):
     from ontology.store.decisions import Decision
 

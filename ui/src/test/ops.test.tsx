@@ -312,7 +312,7 @@ describe("Overview fixes", () => {
     renderPage(<IndexPage />)
     const review = await screen.findByRole("region", { name: "Needs your confirmation" })
     const ids = [...document.querySelectorAll("#overview > [id^=ops-]")].map((e) => e.id)
-    expect(ids).toEqual(["ops-notices", "ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity"])
+    expect(ids).toEqual(["ops-notices", "ops-trust", "ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity"])
     const card = (await within(review).findByText("계약ID1")).closest<HTMLElement>("[data-review-item]")!
     expect(within(card).getByRole("button", { name: "Accept" })).toHaveAttribute("title", "Accept as “related to”")
     await user.click(within(card).getByRole("button", { name: "Accept" }))
@@ -524,11 +524,11 @@ describe("Revision changes, paging, labels", () => {
 describe("Navigation", () => {
   it("lists Overview and Review first and Settings last; Get started is gone", () => {
     expect(NAV.map((n) => n.id)).toEqual(
-      ["overview", "review", "sources", "build", "ontology", "graph", "objects", "logic", "playground", "exports", "connect",
+      ["overview", "verify", "review", "sources", "build", "ontology", "graph", "objects", "logic", "playground", "exports", "connect",
        "status", "settings"])
     setLang("ko", false)
     expect(NAV.map((n) => n.label)).toEqual(
-      ["개요", "검토", "소스", "빌드", "온톨로지", "그래프", "개체", "로직", "플레이그라운드", "내보내기", "연결", "상태", "설정"])
+      ["개요", "주장 검증", "검토", "소스", "빌드", "온톨로지", "그래프", "개체", "로직", "플레이그라운드", "내보내기", "연결", "상태", "설정"])
   })
 
   it("badges Review with the pending count", async () => {

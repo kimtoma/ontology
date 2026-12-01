@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
 
 import { ErrorState } from "@/components/empty-state"
+import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -296,6 +297,7 @@ export function ConceptSheet({ conceptId, onClose, onOpen, revision }: {
               {c && (
                 <>
                   <OriginBadge origin={c.origin} />
+                  <TrustBadge status={c.status} />
                   <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>
                   <span className="text-xs">{t("concept.evidenceCount", { n: c.evidence_count })}</span>
                 </>
