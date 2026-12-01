@@ -907,6 +907,9 @@ def submit(
                 effects=plan.effect_errors,
             )
         preview_data = _preview_dict(plan, caller)
+        # the date `today()` meant: approval re-plans with it, so a run approved after
+        # midnight is judged against what the approver saw
+        preview_data["as_of"] = (when or functions.today()).isoformat()
         with view.store._immediate() as conn:
             if idempotency_key is not None:
                 found = runs.by_idempotency_key(idempotency_key, conn=conn)
@@ -976,6 +979,15 @@ def _fail(view: Any, run: ActionRun, caller: Caller, reason: str, code: str) -> 
     return failed
 
 
+def _as_of(run: ActionRun) -> dt.date | None:
+    """The date the run was submitted for (None: a run from before ``as_of`` was stored,
+    which is planned with today's date)."""
+    try:
+        return dt.date.fromisoformat(str(run.preview.get("as_of")))
+    except ValueError:
+        return None
+
+
 def approve(
     settings: Any,
     view: Any,
@@ -991,6 +1003,7 @@ def approve(
         raise _err(409, "not_pending", f"the run is {run.status}")
     _require_decide(run, caller)
     runs = view.action_runs()
+    when = when or _as_of(run)
     for _ in range(MAX_ATTEMPTS):
         try:
             plan = _plan(settings, view, run.action_name, run.object_key, run.params, when=when)

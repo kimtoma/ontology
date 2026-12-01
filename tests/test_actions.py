@@ -665,3 +665,26 @@ def test_four_eyes_is_checked_before_the_seal(setup):
         actions.approve(settings, view, run.id, OWNER)
     assert e.value.code == "self_approval"
     assert view.action_runs().get(run.id).status == "pending_approval"  # still decidable
+
+
+def test_approval_after_midnight_is_judged_on_the_submitted_date(setup, monkeypatch):
+    import datetime as dt
+
+    settings, view, _ = setup
+    run, _ = actions.submit(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)
+    assert run.status == "pending_approval" and run.preview["as_of"] == TODAY.isoformat()
+    # the next day: the notification text ("연체 N일") would differ if re-planned on it
+    monkeypatch.setattr(functions, "today", lambda: TODAY + dt.timedelta(days=1))
+    other = Caller("boss@x", role="owner", four_eyes=True)
+    done = actions.approve(settings, view, run.id, other)
+    assert done.status == "applied" and _value(settings, view, "INV-2", "독촉단계") == 4
+
+
+def test_a_run_without_as_of_is_approved_on_todays_date(setup):
+    settings, view, _ = setup
+    run, _ = actions.submit(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)
+    preview = {k: v for k, v in run.preview.items() if k != "as_of"}
+    view.action_runs().update(run.id, preview=preview)
+    assert actions._as_of(view.action_runs().get(run.id)) is None
+    other = Caller("boss@x", role="owner", four_eyes=True)
+    assert actions.approve(settings, view, run.id, other).status == "applied"
