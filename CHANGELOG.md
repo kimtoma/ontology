@@ -5,7 +5,13 @@ All notable changes to Ontology (named AutoOntology before 0.3.0). The format fo
 [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may change
 behaviour).
 
-## Unreleased
+## 0.5.0 - 2026-12-02
+
+This release adds the agent trust layer: approvals are sealed, every answer carries its
+evidence basis and a trust status, agents can check a claim with `verify_claim` and file
+proposals that a person reviews, and a new Check a claim page shows the same result in the UI.
+
+The `AUTOONTOLOGY_*` fallback removal moves to 0.6.0. The fallback code is unchanged.
 
 ### Fixed
 
@@ -329,11 +335,11 @@ one branch, `main`; the earlier Knowledge OS line is archived on `archive/knowle
   credentials or a used link.
 - `docs/INVARIANTS.md` records three decisions to keep current behaviour: a viewer may
   still `POST /playground/index`, review undo keeps its documented metadata drift, and
-  the `AUTOONTOLOGY_*` fallback stays until 0.5.0.
+  the `AUTOONTOLOGY_*` fallback stays until 0.6.0.
 
 ### Deprecated
 
-- **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.5.0.** Rename each
+- **The `AUTOONTOLOGY_*` environment fallback will be removed in 0.6.0.** Rename each
   `AUTOONTOLOGY_X` in `.env` or the shell to `ONTOLOGY_X`; until then the old names keep
   working and print a warning.
 

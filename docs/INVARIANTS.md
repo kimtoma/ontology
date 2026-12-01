@@ -334,7 +334,7 @@ Commits are on branch `quality`; fixes reference the property that found them.
 - **Review undo leaves the metadata drift of invariant 3**: kept. Restoring `updated_at`,
   `key_checked` and the column order faithfully would mean replaying object-type edits,
   which risks re-attaching them to other keys that changed since the decision.
-- **The `AUTOONTOLOGY_*` environment fallback stays until 0.5.0**: kept, as the changelog
+- **The `AUTOONTOLOGY_*` environment fallback stays until 0.6.0**: kept, as the changelog
   announces (Deprecated); the old names print a warning, and removing them before that
   release would break existing `.env` files without the promised notice period.
 
