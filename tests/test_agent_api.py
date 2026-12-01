@@ -750,3 +750,37 @@ def test_applied_decision_confirms_for_the_ui_and_agents(agent):
     assert agent_view["structuredContent"]["status"] == "confirmed"
     found = _tool(c, t, "search_concepts", {"query": "승인", "revision": 1})["structuredContent"]
     assert [i["status"] for i in found["items"]] == ["confirmed"]
+
+
+def test_unknown_freshness_is_not_reported_fresh_nor_cached(agent, monkeypatch):
+    from ontology.web.api import Api
+
+    c, _, made = agent
+    t = made["token"]
+    monkeypatch.setattr(Api, "freshness", lambda self, refresh=False, *, project=None: ([], None))
+    basis = _tool(c, t, "get_ontology_summary")["structuredContent"]["basis"]
+    assert basis["stale"] is None and basis["stale_sources"] is None
+    assert basis["basis_error"] == "freshness_unknown"
+    monkeypatch.setattr(
+        Api,
+        "freshness",
+        lambda self, refresh=False, *, project=None: ([{"name": "a", "stale": False}], 0.0),
+    )
+    again = _tool(c, t, "get_ontology_summary")["structuredContent"]["basis"]
+    assert again["stale"] is False and "basis_error" not in again  # the unknown was not cached
+
+
+def test_an_older_revision_is_stale_for_sources_rebuilt_after_it(agent, monkeypatch):
+    from ontology.web import freshness as freshness_mod
+
+    c, _, made = agent
+    pinned = c.post("/api/agent/tokens", json={"name": "pinned", "revision_pin": 1}).json()
+    rows = [
+        {"name": "rebuilt", "stale": False, "last_built_at": "2999-01-01T00:00:00+00:00"},
+        {"name": "old", "stale": False, "last_built_at": "2000-01-01T00:00:00+00:00"},
+    ]
+    monkeypatch.setattr(freshness_mod, "freshness", lambda store, settings: rows)
+    old = _tool(c, pinned["token"], "get_ontology_summary")["structuredContent"]["basis"]
+    assert old["revision"] == 1 and old["stale"] is True and old["stale_sources"] == ["rebuilt"]
+    latest = _tool(c, made["token"], "get_ontology_summary")["structuredContent"]["basis"]
+    assert latest["revision"] == 2 and latest["stale"] is False and latest["stale_sources"] == []

@@ -53,6 +53,7 @@ route) are added to the ``/api`` router by :func:`add_management_routes`.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import logging
 import math
@@ -153,16 +154,39 @@ def compute_basis(api: Api, view: ProjectStore, rev: int | None) -> dict[str, An
         snap = view.get_snapshot(rev, with_model=False)
         created = snap.created_at if snap is not None else None
     try:
-        rows = api.freshness(project=view)[0]
+        rows, age = api.freshness(project=view)
     except Exception:  # noqa: BLE001
         logger.exception("agent basis: freshness failed")
         return _basis(rev, created, None, None, "freshness_failed")
+    if age is None:  # another computation is still running: nothing is known (not cached)
+        return _basis(rev, created, None, None, "freshness_unknown")
     stale = [str(r["name"]) for r in rows if r.get("stale") is True]
+    # an older revision: the freshness compares the inputs with the *last* build, so a
+    # source rebuilt after that revision was made no longer matches what is served
+    if created and rev is not None:
+        latest = view.latest_revision()
+        if latest is not None and rev < latest:
+            served = _parse_ts(created)
+            for r in rows:
+                built = _parse_ts(r.get("last_built_at"))
+                name = str(r["name"])
+                if served and built and built > served and name not in stale:
+                    stale.append(name)
     if stale:
         return _basis(rev, created, stale, True, None)
     if any(r.get("stale") is None for r in rows):
         return _basis(rev, created, [], None, "freshness_unknown")
     return _basis(rev, created, [], False, None)
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        out = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return out if out.tzinfo else out.replace(tzinfo=timezone.utc)
 
 
 # --- tools -------------------------------------------------------------------------------
@@ -821,6 +845,8 @@ class AgentService:
             if hit is not None and now - hit[0] < BASIS_TTL_S:
                 return dict(hit[1])
             basis = self._compute_basis(view, rev)
+            if basis.get("basis_error") == "freshness_unknown" and basis["stale_sources"] is None:
+                return dict(basis)  # the freshness was still being computed: ask again
             with self._basis_lock:
                 if len(self._basis) >= BASIS_CACHE_SIZE:
                     self._basis.pop(next(iter(self._basis)))
