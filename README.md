@@ -131,7 +131,7 @@ uv run onto ui
 
 ### Language
 
-The web UI speaks English and Korean: pick one with the globe menu at the foot of the sidebar (or open
+The web UI speaks English and Korean: pick one with the globe menu at the foot of the sidebar (with accounts on, in the account menu under your name; or open
 `/ui/?lang=ko`). The choice is remembered in the browser; without one the UI follows the
 browser language. The onboarding commands (`init`, `demo`, `provider`, `setup`, `doctor`)
 print Korean when `ONTOLOGY_LANG=ko` is set (shell or `.env`) or the locale (`LANG`,

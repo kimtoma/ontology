@@ -16,6 +16,8 @@ const enCore = {
 
   // app shell
   "shell.lang.label": "Language: {lang}",
+  "shell.lang": "Language",
+  "shell.theme.title": "Theme",
   "shell.theme": "Change theme",
   "shell.theme.light": "Light",
   "shell.theme.dark": "Dark",

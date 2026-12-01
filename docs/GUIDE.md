@@ -449,7 +449,7 @@ and **Audit log** here). Below it are the pages, each for
 the current project: **Overview**, **Review** (with the number of items waiting),
 **Sources**, **Build**, **Ontology**, **Graph**, **Playground**, **Exports**, **Connect**
 (outside agents), **Status** and **Settings**. With accounts on (chapter 9), Settings and
-**Users** are shown to admins only. The globe menu at the foot of the sidebar switches between English
+**Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
 and Korean.
 
 ### Ontology page
@@ -1202,7 +1202,7 @@ downloaded the models and kordoc once. kordoc always runs offline; only
 **Korean and English mixed?** Yes. Column names, documents and questions can be in either
 language or both. Concept names stay in the language of the source (Korean names stay
 Korean in the exports). The web UI and the onboarding commands speak English and Korean:
-the globe menu at the foot of the sidebar switches the UI, and `ONTOLOGY_LANG=ko` (or a Korean
+the globe menu at the foot of the sidebar (with accounts on: the account menu) switches the UI, and `ONTOLOGY_LANG=ko` (or a Korean
 system locale) switches the commands.
 
 **Large files?** Tables of hundreds of thousands of rows are fine: rows are loaded into

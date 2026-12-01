@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/sidebar"
 import { isCurrent, NAV, OTHER_PAGES, useNav } from "@/components/nav"
 import { UserMenu } from "@/components/user-menu"
-import { useAccounts } from "@/lib/auth"
+import { useAccounts, useMe } from "@/lib/auth"
 import { usePendingCount, useStatus } from "@/hooks/queries"
 import { pagePathname, projectName, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
@@ -59,25 +59,31 @@ function ServiceFooter() {
   )
 }
 
-/** The foot of the sidebar: the account row (accounts mode), then the language and theme
-    switches. The collapsed icon sidebar stacks them as icons, with tooltips, and opens their
-    menus beside the rail; the open sidebar (and the mobile sheet) opens them above. */
+/** The foot of the sidebar. With accounts: the account row alone, whose menu holds the
+    language and theme choices. Without accounts there is no account row, so the language and
+    theme switches stand here: the collapsed icon sidebar stacks them as icons, with tooltips,
+    and opens their menus beside the rail; the open sidebar (and the mobile sheet) opens them
+    above. */
 function SidebarUserArea() {
   const t = useT()
   const { state, isMobile } = useSidebar()
   const [lang] = useLang()
+  const me = useMe()
+  const hasAccountMenu = me.auth === "accounts" && !!me.user
   const collapsed = state === "collapsed" && !isMobile
   const side = collapsed ? "right" : "top"
   const align = collapsed ? "end" : "start"
   return (
     <div id="sidebar-user-area" data-state={collapsed ? "collapsed" : "expanded"} className="flex flex-col gap-1">
       <UserMenu />
-      <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
-        <LangToggle menuSide={side} menuAlign={align}
-                    tooltip={collapsed ? t("shell.lang.label", { lang: LANG_NAMES[lang] }) : undefined} />
-        <ThemeToggle menuSide={side} menuAlign={align} className="size-8"
-                     tooltip={collapsed ? t("shell.theme") : undefined} />
-      </div>
+      {!hasAccountMenu && (
+        <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+          <LangToggle menuSide={side} menuAlign={align}
+                      tooltip={collapsed ? t("shell.lang.label", { lang: LANG_NAMES[lang] }) : undefined} />
+          <ThemeToggle menuSide={side} menuAlign={align} className="size-8"
+                       tooltip={collapsed ? t("shell.theme") : undefined} />
+        </div>
+      )}
     </div>
   )
 }

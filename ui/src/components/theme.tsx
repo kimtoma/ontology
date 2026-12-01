@@ -13,7 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-/** The theme switch (sidebar footer and sign-in page): light, dark or the system's. */
+/** The theme switch (sign-in page, and the sidebar footer when accounts are off; with accounts
+    it is in the account menu): light, dark or the system's. */
 export function ThemeToggle({ menuSide, menuAlign = "end", tooltip, className }: ToggleProps) {
   const { theme, setTheme } = useTheme()
   const t = useT()

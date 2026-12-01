@@ -92,7 +92,7 @@ beforeEach(() => {
 afterEach(() => { setCurrentProject(null); setImplicitProject(null) })
 
 describe("sidebar footer controls", () => {
-  it("moves the language, theme and account controls from the header to the sidebar footer", async () => {
+  it("keeps the account row in the sidebar footer, with language and theme in its menu", async () => {
     mockFetch(routes(true))
     renderApp("/p/main/sources")
     const account = await screen.findByRole("button", { name: "Account: Kim" })
@@ -107,8 +107,9 @@ describe("sidebar footer controls", () => {
 
     expect(footer()).toContainElement(account)
     expect(account.id).toBe("user-menu")
-    expect(footer()).toContainElement(document.getElementById("lang-toggle"))
-    expect(within(footer()).getByRole("button", { name: "Change theme" })).toBeInTheDocument()
+    // with accounts the footer is the account row alone
+    expect(document.getElementById("lang-toggle")).toBeNull()
+    expect(within(footer()).queryByRole("button", { name: "Change theme" })).toBeNull()
     // the profile row shows who is signed in
     expect(within(account).getByText("Kim")).toBeInTheDocument()
     expect(within(account).getByText("kim@example.com")).toBeInTheDocument()
@@ -119,6 +120,28 @@ describe("sidebar footer controls", () => {
     const menu = await screen.findByRole("menu")
     expect(menu.id).toBe("user-menu-content")
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument()
+    // and holds the language and theme choices
+    const languages = within(menu).getByRole("group", { name: "Language" })
+    expect(within(languages).getByRole("menuitemradio", { name: "English" })).toBeChecked()
+    expect(within(languages).getByRole("menuitemradio", { name: "한국어" })).not.toBeChecked()
+    const themes = within(menu).getByRole("group", { name: "Theme" })
+    for (const name of ["Light", "Dark", "System"]) {
+      expect(within(themes).getByRole("menuitemradio", { name })).toBeInTheDocument()
+    }
+  })
+
+  it("switches the language from the account menu and gives the focus back to the account row", async () => {
+    mockFetch(routes(true))
+    renderApp("/p/main/sources")
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Account: Kim" }))
+    await user.click(await screen.findByRole("menuitemradio", { name: "한국어" }))
+    await waitFor(() => expect(document.documentElement.lang).toBe("ko"))
+    await waitFor(() => expect(document.activeElement?.id).toBe("user-menu"))
+    await user.click(document.getElementById("user-menu")!)
+    const languages = await screen.findByRole("group", { name: "언어" })
+    expect(within(languages).getByRole("menuitemradio", { name: "한국어" })).toBeChecked()
+    localStorage.clear()
   })
 
   it("keeps the controls (without the account row) when accounts are off", async () => {
@@ -140,9 +163,25 @@ describe("sidebar footer controls", () => {
     await waitFor(() =>
       expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull())
     expect(footer()).toContainElement(screen.getByRole("button", { name: "Account: Kim" }))
+    expect(footer().dataset.state).toBe("collapsed")
+    // the account menu still opens from the rail, with the language and theme choices
+    await user.click(screen.getByRole("button", { name: "Account: Kim" }))
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByRole("group", { name: "Language" })).toBeInTheDocument()
+    expect(within(menu).getByRole("group", { name: "Theme" })).toBeInTheDocument()
+  })
+
+  it("keeps the switches reachable in the collapsed icon sidebar when accounts are off", async () => {
+    document.cookie = "sidebar_state=; path=/; max-age=0"
+    mockFetch(routes(false))
+    renderApp("/sources")
+    await screen.findByRole("heading", { name: "Sources" })
+    const user = userEvent.setup()
+    await user.click(within(header()).getByRole("button", { name: "Toggle menu" }))
+    await waitFor(() =>
+      expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull())
     expect(footer()).toContainElement(screen.getByRole("button", { name: "Language: English" }))
     expect(within(footer()).getByRole("button", { name: "Change theme" })).toBeInTheDocument()
-    expect(footer().dataset.state).toBe("collapsed")
   })
 
   it("stays collapsed after a language switch remounts the tree", async () => {
@@ -154,9 +193,10 @@ describe("sidebar footer controls", () => {
     await user.click(within(header()).getByRole("button", { name: "Toggle menu" }))
     await waitFor(() =>
       expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull())
-    await user.click(screen.getByRole("button", { name: "Language: English" }))
+    await user.click(screen.getByRole("button", { name: "Account: Kim" }))
     await user.click(await screen.findByRole("menuitemradio", { name: "한국어" }))
-    await screen.findByRole("button", { name: "언어: 한국어" })
+    await waitFor(() => expect(document.documentElement.lang).toBe("ko"))
+    await screen.findByRole("button", { name: "계정: Kim" })
     expect(document.querySelector("[data-slot=sidebar][data-state=collapsed]")).not.toBeNull()
     document.cookie = "sidebar_state=; path=/; max-age=0"
     localStorage.clear()

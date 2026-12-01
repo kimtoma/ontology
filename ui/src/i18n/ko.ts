@@ -15,6 +15,8 @@ const koCore = {
   "dur.hm": "{h}시간 {m}분",
 
   "shell.lang.label": "언어: {lang}",
+  "shell.lang": "언어",
+  "shell.theme.title": "테마",
   "shell.theme": "테마 바꾸기",
   "shell.theme.light": "밝게",
   "shell.theme.dark": "어둡게",

@@ -1,10 +1,12 @@
 /* The account menu at the foot of the sidebar (accounts mode only): a profile row with the
    initials, name and email that opens the role in the current project, an admin badge,
-   "Change password", "Users" (admins) and "Sign out". */
+   "Change password", "Users" (admins), the language and theme choices and
+   "Sign out". */
 
 import { useMutation } from "@tanstack/react-query"
-import { ChevronsUpDown, KeyRound, Loader2, LogOut, ShieldCheck, Users } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { ChevronsUpDown, Globe, KeyRound, Loader2, LogOut, Monitor, Moon, ShieldCheck, Sun, Users } from "lucide-react"
+import { useTheme } from "next-themes"
+import { useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
@@ -16,10 +18,12 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
-import { useT } from "@/i18n"
+import { LANG_NAMES, LANGS, useLang, useT, type Lang } from "@/i18n"
+import { noteLangSwitch, useRefocusAfterLangSwitch } from "@/lib/lang-refocus"
 import { authApi, authErrorMessage, newPasswordOk, roleLabel, useMe, useRole } from "@/lib/auth"
 import { FormError } from "@/pages/login"
 
@@ -96,6 +100,12 @@ export function UserMenu() {
   const [changing, setChanging] = useState(false)
   const { isMobile, state } = useSidebar()
   const collapsed = state === "collapsed" && !isMobile
+  const [lang, setLang] = useLang()
+  const { theme, setTheme } = useTheme()
+  const trigger = useRef<HTMLButtonElement>(null)
+  // a language switch re-mounts the tree: the account row takes the focus back
+  useRefocusAfterLangSwitch(trigger)
+  const themeNow = theme === "light" || theme === "dark" ? theme : "system"
   const logout = useMutation({
     mutationFn: authApi.logout,
     onSuccess: () => {
@@ -114,7 +124,7 @@ export function UserMenu() {
         <SidebarMenuItem>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <SidebarMenuButton size="lg" id="user-menu" tooltip={display}
+              <SidebarMenuButton ref={trigger} size="lg" id="user-menu" tooltip={display}
                                  aria-label={t("auth.menu.label", { name: display })}
                                  className="data-[state=open]:bg-sidebar-accent">
                 <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10
@@ -156,6 +166,34 @@ export function UserMenu() {
                   <Users aria-hidden /> {t("auth.menu.users")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuSeparator />
+              {/* the language and theme choices, inline: one tap each, also on a phone */}
+              <DropdownMenuLabel id="user-menu-lang" data-lang={lang}
+                                 className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                <Globe className="size-3.5" aria-hidden /> {t("shell.lang")}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={lang} aria-labelledby="user-menu-lang" id="lang-menu"
+                                      onValueChange={(v) => { if (v !== lang) noteLangSwitch(); setLang(v as Lang) }}>
+                {LANGS.map((l) => (
+                  <DropdownMenuRadioItem key={l} value={l} lang={l} data-lang-option={l}>
+                    {LANG_NAMES[l]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel id="user-menu-theme" data-theme={themeNow}
+                                 className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                {themeNow === "light" ? <Sun className="size-3.5" aria-hidden />
+                  : themeNow === "dark" ? <Moon className="size-3.5" aria-hidden />
+                  : <Monitor className="size-3.5" aria-hidden />}
+                {t("shell.theme.title")}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={themeNow} onValueChange={setTheme} aria-labelledby="user-menu-theme"
+                                      id="theme-menu">
+                <DropdownMenuRadioItem value="light">{t("shell.theme.light")}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="dark">{t("shell.theme.dark")}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="system">{t("shell.theme.system")}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => logout.mutate()} disabled={logout.isPending} id="user-menu-logout">
                 <LogOut aria-hidden /> {t("auth.menu.logout")}

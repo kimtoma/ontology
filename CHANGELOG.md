@@ -7,6 +7,12 @@ behaviour).
 
 ## Unreleased
 
+### Changed
+
+- With accounts on, the language and theme choices are in the account menu (the profile row
+  at the foot of the sidebar) instead of two extra buttons under it. Without accounts, where
+  there is no account menu, the two switches stay at the foot of the sidebar.
+
 ### Added
 
 - Import an existing ontology: a documents source now reads Apache Ossie documents
