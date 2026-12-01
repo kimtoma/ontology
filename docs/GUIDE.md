@@ -523,13 +523,18 @@ SPARQL) or ask the same question the other way with one click. Before the first 
 the page lists example questions and queries written from this project's own ontology (its
 most connected classes, its metrics, its tables), and the input hint names one of them.
 
-The page has three parts, like a developer console:
+The page has three parts, like a developer console. The two buttons at the ends of the bar
+above them hide and show the conversation list and the side panel; on a wide screen drag
+the edge of either one to resize it (double-click the edge for the default width; the width
+is remembered in this browser):
 
 - **Conversations** (left). Everything you ask is kept: chat answers, data questions and
   queries. With accounts on a conversation is yours alone until you share it: **Share →
   Project members** lets every member of the project open it by its link and read it, while
   only you continue, rename or unshare it. Conversations other members shared are listed
-  under yours. Deleting a conversation asks first: it cannot be undone.
+  under yours. The **⋯** button of a conversation renames it, shares it with the project
+  or stops sharing, copies its link and deletes it (deleting asks first: it cannot be
+  undone).
 - **The conversation** (middle). Your question is a tinted block on the right, the answer
   below it fills the column and is what you read first; its sources, everything the search retrieved and the SQL agent's steps are
   folded under it.

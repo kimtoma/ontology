@@ -7,6 +7,7 @@ import { api, parseSse, type SseEvent } from "@/lib/api"
 import { shapeOf, sqlAnswerKind, tabulate, toCsv } from "@/lib/playground"
 import { turnsOf } from "@/lib/playground-turns"
 import PlaygroundPage from "@/pages/playground"
+import { AuthContext, type Me } from "@/lib/auth"
 import { mockFetch, renderPage } from "@/test/utils"
 
 const SOURCES = {
@@ -592,9 +593,14 @@ describe("playground page", () => {
     const shared = within(history).getByRole("region", { name: "Shared with the project" })
     expect(within(shared).getByText("하한율 질문")).toBeInTheDocument()
     expect(within(shared).getByText(/lee@example.com/)).toBeInTheDocument()
-    // only my own can be deleted from the list
-    expect(within(history).getByRole("button", { name: "Delete 클래스 목록" })).toBeInTheDocument()
-    expect(within(history).queryByRole("button", { name: "Delete 하한율 질문" })).toBeNull()
+    // every conversation has an options menu; only my own can be renamed, shared or deleted
+    await userEvent.click(within(history).getByRole("button", { name: "Options for 하한율 질문" }))
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim())).toEqual(["Copy link"])
+    await userEvent.keyboard("{Escape}")
+    await userEvent.click(within(history).getByRole("button", { name: "Options for 클래스 목록" }))
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim()))
+      .toEqual(["Rename", "Copy link", "Delete"])  // sharing needs accounts
+    await userEvent.keyboard("{Escape}")
     await userEvent.click(within(history).getByText("클래스 목록"))
     expect(await screen.findByText("onto:term-2")).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("클래스 목록")
@@ -647,16 +653,66 @@ describe("playground page", () => {
     expect(within(question as HTMLElement).getByText("You")).toHaveClass("sr-only")
     expect(question.querySelector("p")).toHaveClass("bg-muted")
     const deleted = () => calls.filter((c) => c.method === "DELETE")
-    await userEvent.click(await screen.findByRole("button", { name: "Delete 클래스 목록" }))
+    const openDelete = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Options for 클래스 목록" }))
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+    }
+    await openDelete()
     const dialog = await screen.findByRole("alertdialog", { name: "Delete this conversation?" })
     expect(dialog).toHaveTextContent("also for the project members it is shared with")
     expect(deleted()).toHaveLength(0)
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
     expect(deleted()).toHaveLength(0)
-    await userEvent.click(screen.getByRole("button", { name: "Delete 클래스 목록" }))
+    await openDelete()
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(deleted()).toHaveLength(1))
+  })
+
+  it("renames and shares a conversation from its options menu, and resizes the panes", async () => {
+    const mine = CONV({})
+    const { calls } = mockFetch({
+      ...BASE,
+      "GET /playground/conversations": { conversations: [mine] },
+      [`GET /playground/conversations/${mine.id}`]: { ...mine, messages: STORED },
+      [`PATCH /playground/conversations/${mine.id}`]: mine,
+    })
+    window.localStorage.clear()
+    // with accounts on (a signed-in admin), a conversation can be shared from the menu too
+    const me = { auth: "accounts", authenticated: true, actor: "kim@example.com", via: "session", is_admin: true,
+                 user: { id: "u1", email: "kim@example.com", name: "Kim", is_admin: true }, memberships: [], permissions: {},
+                 installation_permissions: [], magic_link_enabled: false, session_expires_at: null } as unknown as Me
+    renderPage(<AuthContext.Provider value={me}><PlaygroundPage /></AuthContext.Provider>, `/playground?c=${mine.id}&panel=checks`)
+    const patches = () => calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)))
+    const options = () => userEvent.click(screen.getByRole("button", { name: "Options for 클래스 목록" }))
+    await screen.findByRole("button", { name: "Options for 클래스 목록" })
+    await options()
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    const input = await screen.findByRole("textbox", { name: "Rename the conversation" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "클래스 수{Enter}")
+    await waitFor(() => expect(patches()).toEqual([{ title: "클래스 수" }]))
+    await options()
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Share with the project" }))
+    await waitFor(() => expect(patches()[1]).toEqual({ visibility: "project" }))
+    // one control per pane: the bar's toggles, no second close button inside the panel
+    expect(document.getElementById("inspector-close")).toBeNull()
+    expect(document.getElementById("panel-toggle")).not.toBeNull()
+    // the panes are resized from their edge, with the keyboard too, and the width is kept
+    const edge = screen.getByRole("separator", { name: "Resize the side panel" })
+    expect(edge).toHaveAttribute("aria-valuenow", "448")
+    edge.focus()
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}")
+    expect(edge).toHaveAttribute("aria-valuenow", "480")
+    expect(document.getElementById("panel-pane")!.style.getPropertyValue("--pane")).toBe("480px")
+    expect(window.localStorage.getItem("ontology.playground.panel")).toBe("480")
+    await userEvent.keyboard("{Home}")
+    expect(edge).toHaveAttribute("aria-valuenow", "448")
+    const list = screen.getByRole("separator", { name: "Resize the conversation list" })
+    list.focus()
+    await userEvent.keyboard("{ArrowRight}")
+    expect(list).toHaveAttribute("aria-valuenow", "272")
+    window.localStorage.clear()
   })
 
   it("opens a conversation somebody shared as read-only", async () => {

@@ -46,6 +46,11 @@ behaviour).
   then read it by its link, and only the owner continues, renames, unshares or (with
   editors) deletes it. Sharing is in the audit log. Conversations from before v14, and all
   of them without accounts, stay the project's.
+- Playground panes: each has one toggle (in the bar; the side panel's own close button is
+  gone and the conversation list's toggle has its own icon), and on wide screens their
+  edges are dragged to resize them (arrow keys on the edge too; the width is kept in the
+  browser). A conversation in the list has an options menu: rename, share with the project
+  or stop sharing, copy link, delete.
 - In the playground a question is a tinted block on the right and the answer fills the
   column: the two are told apart by shape, without the "You" / "Answer" labels (kept for
   screen readers). Deleting a conversation from the list asks for confirmation first.

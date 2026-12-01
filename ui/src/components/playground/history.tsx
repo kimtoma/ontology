@@ -3,19 +3,26 @@
    one line per conversation, the current one marked. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Database, MessagesSquare, Plus, Sparkles, Trash2, Users, type LucideIcon } from "lucide-react"
+import {
+  Database, Link2, Lock, MessagesSquare, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Users, type LucideIcon,
+} from "lucide-react"
+import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { fmtDate, useT } from "@/i18n"
 import { api, errorMessage, type PlaygroundConversation, type PlaygroundMode } from "@/lib/api"
+import { useAccounts } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 const MODE_ICON: Record<PlaygroundMode, LucideIcon> = { chat: MessagesSquare, sql: Database, sparql: Sparkles }
@@ -25,56 +32,113 @@ function Row({ c, active, onSelect, onDeleted }: {
 }) {
   const t = useT()
   const qc = useQueryClient()
+  const accounts = useAccounts()
+  const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState("")
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: keys.playgroundConversations })
+    qc.invalidateQueries({ queryKey: keys.playgroundConversation(c.id) })
+  }
   const remove = useMutation({
     mutationFn: () => api.playground.deleteConversation(c.id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.playgroundConversations })
+      refresh()
       onDeleted(c.id)
       toast.success(t("playground.history.deleted"))
     },
     onError: (err) => toast.error(errorMessage(err)),
   })
+  const change = useMutation({
+    mutationFn: (body: { title?: string; visibility?: "private" | "project" }) => api.playground.updateConversation(c.id, body),
+    onSuccess: refresh,
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+  const title = c.title || t("playground.history.untitled")
+  const shared = c.visibility === "project" && !!c.owner
+  const rename = (e: FormEvent) => {
+    e.preventDefault()
+    const next = draft.trim()
+    if (next && next !== c.title) change.mutate({ title: next })
+    setEditing(false)
+  }
+  const copyLink = () => {
+    const url = new URL(window.location.href)
+    url.search = `?c=${c.id}`
+    navigator.clipboard?.writeText(url.toString()).then(() => toast.success(t("playground.share.copied"))).catch(() => {})
+  }
   return (
     <li className="group relative" data-conversation={c.id} data-active={active || undefined}>
-      <button type="button" onClick={() => onSelect(c.id)} aria-current={active ? "true" : undefined}
-              className={cn("grid w-full gap-0.5 rounded-md px-2 py-1.5 pr-8 text-left outline-none hover:bg-accent focus-visible:focus-ring",
-                            active && "bg-accent")}>
-        <span className="truncate text-sm">{c.title || t("playground.history.untitled")}</span>
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {(c.modes ?? []).map((m) => { const Icon = MODE_ICON[m]; return Icon ? <Icon key={m} className="size-3" aria-hidden /> : null })}
-          <span className="truncate">{c.mine ? fmtDate(c.updated_at) : `${c.owner} · ${fmtDate(c.updated_at)}`}</span>
-          {c.mine && c.visibility === "project" && !!c.owner && (
-            <Users className="size-3 shrink-0" aria-label={t("playground.share.shared")} />
-          )}
-        </span>
-      </button>
-      {c.mine && (
-        // deleting cannot be undone: it asks first
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <button type="button" disabled={remove.isPending}
-                    aria-label={t("playground.history.delete", { title: c.title })}
-                    className="absolute top-1.5 right-1 rounded p-1 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:focus-ring data-[state=open]:opacity-100">
-              <Trash2 className="size-3.5" aria-hidden />
-            </button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("playground.history.confirm.title")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t(c.visibility === "project" && !!c.owner ? "playground.history.confirm.shared" : "playground.history.confirm.body",
-                   { title: c.title || t("playground.history.untitled") })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" data-action="confirm-delete" onClick={() => remove.mutate()}>
-                {t("playground.history.confirm.action")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+      {editing ? (
+        <form onSubmit={rename} className="px-1 py-1">
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus maxLength={200} onBlur={rename}
+                 aria-label={t("playground.title.rename")}
+                 onKeyDown={(e) => { if (e.key === "Escape") setEditing(false) }}
+                 className="h-8 w-full rounded-md border border-gray-400 bg-background-100 px-2 text-sm outline-none focus-visible:focus-ring" />
+        </form>
+      ) : (
+        <button type="button" onClick={() => onSelect(c.id)} aria-current={active ? "true" : undefined}
+                className={cn("grid w-full gap-0.5 rounded-md px-2 py-1.5 pr-8 text-left outline-none hover:bg-accent focus-visible:focus-ring",
+                              active && "bg-accent")}>
+          <span className="truncate text-sm">{title}</span>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            {(c.modes ?? []).map((m) => { const Icon = MODE_ICON[m]; return Icon ? <Icon key={m} className="size-3" aria-hidden /> : null })}
+            <span className="truncate">{c.mine ? fmtDate(c.updated_at) : `${c.owner} · ${fmtDate(c.updated_at)}`}</span>
+            {c.mine && shared && <Users className="size-3 shrink-0" aria-label={t("playground.share.shared")} />}
+          </span>
+        </button>
       )}
+      {!editing && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={t("playground.history.options", { title })} data-action="conversation-options"
+                    className="absolute top-1.5 right-1 rounded p-1 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:focus-ring data-[state=open]:opacity-100">
+              <MoreHorizontal className="size-3.5" aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-52">
+            {c.mine && (
+              <DropdownMenuItem onSelect={() => { setDraft(c.title); setEditing(true) }}>
+                <Pencil aria-hidden /> {t("playground.history.rename")}
+              </DropdownMenuItem>
+            )}
+            {c.mine && accounts && (
+              <DropdownMenuItem onSelect={() => change.mutate({ visibility: shared ? "private" : "project" })}>
+                {shared ? <Lock aria-hidden /> : <Users aria-hidden />}
+                {shared ? t("playground.history.unshare") : t("playground.history.share")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={copyLink}>
+              <Link2 aria-hidden /> {t("playground.share.copy")}
+            </DropdownMenuItem>
+            {c.mine && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
+                  <Trash2 aria-hidden /> {t("playground.history.confirm.action")}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {/* deleting cannot be undone: it asks first */}
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("playground.history.confirm.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(shared ? "playground.history.confirm.shared" : "playground.history.confirm.body", { title })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" data-action="confirm-delete" onClick={() => remove.mutate()}>
+              {t("playground.history.confirm.action")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </li>
   )
 }

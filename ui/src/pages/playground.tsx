@@ -8,9 +8,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  Bot, Check, FlaskConical, Hammer, Link2, Lock, PanelLeft, PanelRight, Pencil, Share2, Users,
+  Bot, Check, FlaskConical, Hammer, Link2, History, Lock, PanelRight, Pencil, Share2, Users,
 } from "lucide-react"
-import { useCallback, useState, type FormEvent } from "react"
+import { useCallback, useState, type CSSProperties, type FormEvent } from "react"
 import { useSearchParams } from "react-router"
 import { toast } from "sonner"
 
@@ -18,6 +18,7 @@ import { EmptyState, ErrorState } from "@/components/empty-state"
 import { ConceptOpener } from "@/components/playground/concept-opener"
 import { HistoryList } from "@/components/playground/history"
 import { Inspector, type InspectorTab } from "@/components/playground/inspector"
+import { ResizeHandle } from "@/components/playground/resize-handle"
 import { PlaygroundThread } from "@/components/playground/thread"
 import { ProjectLink as Link } from "@/components/project-link"
 import { Badge } from "@/components/ui/badge"
@@ -31,6 +32,7 @@ import { keys, useOntology, useSources, useStatus } from "@/hooks/queries"
 import { t, useLang, useT } from "@/i18n"
 import { api, errorMessage, isNoSnapshot } from "@/lib/api"
 import { useAccounts } from "@/lib/auth"
+import { usePaneWidth } from "@/lib/pane-width"
 import { COMPOSER_MODES, type ComposerMode } from "@/lib/playground"
 import { cn } from "@/lib/utils"
 
@@ -169,6 +171,8 @@ export default function PlaygroundPage() {
     queryKey: keys.playgroundSuggestions(lang), queryFn: () => api.playground.suggestions(lang),
     staleTime: 5 * 60_000, enabled: !!ontology.data,
   })
+  const historyWidth = usePaneWidth("ontology.playground.history", 256, 200, 420)
+  const panelWidth = usePaneWidth("ontology.playground.panel", 448, 320, 760)
   const [history, setHistory] = useState(() => wide(1024))
   const [panel, setPanel] = useState(() => wide(1280) || !!params.get("concept") || !!params.get("panel"))
   const set = useCallback((patch: Record<string, string | null>) => {
@@ -202,7 +206,7 @@ export default function PlaygroundPage() {
   }
 
   const ready = !!ontology.data && !ontology.error
-  const pane = "absolute inset-y-0 z-20 w-[min(20rem,85vw)] bg-background shadow-lg lg:static lg:z-auto lg:shadow-none"
+  const pane = "absolute inset-y-0 z-20 w-[min(20rem,85vw)] bg-background shadow-lg lg:relative lg:z-auto lg:shadow-none"
   return (
     <ConceptOpener.Provider value={openConcept}>
       <div className="flex h-[calc(100svh-3.5rem)] min-h-0 flex-col" id="playground">
@@ -210,7 +214,7 @@ export default function PlaygroundPage() {
           <Button type="button" size="icon" variant="ghost" className="size-7 shrink-0" onClick={() => setHistory(!history)}
                   aria-pressed={history} aria-label={history ? t("playground.history.hide") : t("playground.history.show")}
                   id="history-toggle">
-            <PanelLeft aria-hidden />
+            <History aria-hidden />
           </Button>
           <span className="hidden shrink-0 text-sm text-muted-foreground sm:inline">{t("playground.title")}</span>
           <span className="hidden text-muted-foreground sm:inline" aria-hidden>/</span>
@@ -233,22 +237,25 @@ export default function PlaygroundPage() {
           : (
             <div className="relative flex min-h-0 flex-1">
               {history && (
-                <aside className={cn(pane, "left-0 border-r lg:w-64 lg:shrink-0")} id="history-pane">
+                <aside className={cn(pane, "left-0 border-r lg:w-(--pane) lg:max-w-[28%] lg:min-w-44 lg:shrink")} id="history-pane"
+                       style={{ "--pane": `${historyWidth.width}px` } as CSSProperties}>
                   <HistoryList activeId={conversationId} onSelect={pickConversation} onNew={() => pickConversation(null)} />
+                  <ResizeHandle pane={historyWidth} edge="right" id="history-resize" label={t("playground.history.resize")} />
                 </aside>
               )}
-              <section className="flex min-w-0 flex-1 flex-col">
+              <section className="flex min-w-0 flex-1 flex-col lg:min-w-[22rem] lg:shrink-0" id="thread-pane">
                 <PlaygroundThread key={threadKey} mode={modeOf(params)} source={sqlSource} sources={structured}
                                   conversationId={conversationId} onConversation={keptConversation}
                                   onMode={(m) => set({ mode: m === "auto" ? null : m, tab: null })}
                                   onSource={(s) => set({ source: s })} />
               </section>
               {panel && (
-                <aside className={cn(pane, "right-0 w-[min(26rem,92vw)] border-l lg:w-[26rem] lg:shrink-0 xl:w-[30rem]")} id="panel-pane">
+                <aside className={cn(pane, "right-0 w-[min(26rem,92vw)] border-l lg:w-(--pane) lg:max-w-[42%] lg:min-w-64 lg:shrink")} id="panel-pane"
+                       style={{ "--pane": `${panelWidth.width}px` } as CSSProperties}>
+                  <ResizeHandle pane={panelWidth} edge="left" id="panel-resize" label={t("playground.panel.resize")} />
                   <Inspector conceptId={conceptId} node={node} tab={tab} start={tips.data?.graph?.center ?? null}
                              onTab={(next) => set({ panel: next === "details" ? null : next })}
-                             onOpen={openConcept} onNode={(id) => set({ node: id, concept: /^(term|concept)-/.test(id) ? id : conceptId })}
-                             onClose={() => setPanel(false)} />
+                             onOpen={openConcept} onNode={(id) => set({ node: id, concept: /^(term|concept)-/.test(id) ? id : conceptId })} />
                 </aside>
               )}
             </div>

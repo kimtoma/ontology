@@ -3,7 +3,7 @@
    its neighbourhood in the ontology graph. Picking a node or a related concept moves both. */
 
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, ListChecks, Network, PanelRightClose, ScrollText } from "lucide-react"
+import { ExternalLink, ListChecks, Network, ScrollText } from "lucide-react"
 import { useTheme } from "next-themes"
 import { lazy, Suspense, useMemo, useRef, useState } from "react"
 
@@ -110,7 +110,7 @@ function MiniGraph({ center, onOpen, onCenter }: {
 /** *conceptId*: the concept of the details tab; *node*: the center of the graph tab (the
     concept's own node unless it was folded into a Term); *start*: where the graph tab
     starts before anything is picked (the project's most connected class). */
-export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode, onClose }: {
+export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode }: {
   conceptId: string | null
   node: string | null
   start?: string | null
@@ -118,7 +118,6 @@ export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode, 
   onTab: (tab: InspectorTab) => void
   onOpen: (id: string, node?: string | null) => void
   onNode: (node: string) => void
-  onClose: () => void
 }) {
   const t = useT()
   const center = node ?? conceptId ?? (tab === "graph" ? start ?? null : null)
@@ -135,10 +134,6 @@ export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode, 
             </button>
           ))}
         </div>
-        <Button type="button" size="icon" variant="ghost" className="ml-auto size-7" onClick={onClose}
-                aria-label={t("playground.panel.close")} id="inspector-close">
-          <PanelRightClose aria-hidden />
-        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto" role="tabpanel">
         {tab === "checks" ? (
