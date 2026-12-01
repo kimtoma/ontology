@@ -9,6 +9,20 @@ behaviour).
 
 ### Changed
 
+- The playground is one conversation instead of three tabs. One input box, pinned to the
+  foot of the page, takes every question; in the automatic mode `POST
+  /api/playground/route` picks chat, SQL or SPARQL from the input by rule (a SPARQL query
+  runs as written, a question about rows or numbers goes to the data agent when the project
+  has a table source, anything else is answered from the ontology), the turn says which way
+  and why, and a mode switch overrides it. The earlier `?tab=` links still open their mode.
+- Playground examples and input hints come from the project's own ontology
+  (`GET /api/playground/suggestions?lang=`): questions about its most connected classes and
+  its metrics, data questions about its tables, and SPARQL examples that name its classes,
+  ahead of the general ones that apply. No model is called for them.
+- Answers are laid out by their content: chat text as paragraphs, lists and bold with the
+  citation chips in place; a one-value result as a figure, a short label-and-number result
+  as bars, anything else as the table.
+- In Korean the chat mode is labelled 대화.
 - With accounts on, the language and theme choices are in the account menu (the profile row
   at the foot of the sidebar) instead of two extra buttons under it. Without accounts, where
   there is no account menu, the two switches stay at the foot of the sidebar.

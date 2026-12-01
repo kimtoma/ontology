@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { CitedText } from "@/components/playground/shared"
 import { setLang } from "@/i18n/core"
 import { api, parseSse, type SseEvent } from "@/lib/api"
-import { sqlAnswerKind, tabulate, toCsv } from "@/lib/playground"
+import { shapeOf, sqlAnswerKind, tabulate, toCsv } from "@/lib/playground"
 import PlaygroundPage from "@/pages/playground"
 import { mockFetch, renderPage } from "@/test/utils"
 
@@ -105,6 +105,20 @@ describe("playground helpers", () => {
     expect(screen.getByText(/<script>window.pwned = 1<\/script>/)).toBeInTheDocument()
   })
 
+  it("lays an answer out by its content: paragraphs, a list and bold, never HTML", () => {
+    const { container } = renderPage(
+      <CitedText text={"**가격 평가 점수**의 정의입니다.\n\n- 10점 만점 [E1]\n- 하한율 아래는 `탈락`\n\n끝 <i>x</i>"}
+                 citations={{ E1: CHIP }} />)
+    expect(container.querySelector("strong")).toHaveTextContent("가격 평가 점수")
+    const items = within(screen.getByRole("list")).getAllByRole("listitem")
+    expect(items.map((li) => li.textContent)).toEqual([expect.stringContaining("10점 만점"), "하한율 아래는 탈락"])
+    expect(within(items[0]).getAllByRole("link", { name: /Contracts/ }).length).toBeGreaterThan(0)
+    expect(container.querySelector("code")).toHaveTextContent("탈락")
+    expect(container).not.toHaveTextContent("**")
+    expect(container.querySelector("i")).toBeNull()
+    expect(screen.getByText(/끝 <i>x<\/i>/)).toBeInTheDocument()
+  })
+
   it("omits the graph link of an element that is not a graph node", () => {
     renderPage(<CitedText text="값 [E1]" citations={{ E1: { ...CHIP, graph_link: "" } }} />)
     expect(screen.getByRole("link", { name: /Contracts/ })).toHaveAttribute("href", "/ontology?concept=term-t-c")
@@ -141,25 +155,88 @@ describe("playground helpers", () => {
   })
 })
 
+const TIPS = {
+  revision: 2, lang: "en",
+  chat: { examples: ["How is 낙찰 하한율 defined?", "What attributes does bid_project have?"],
+          placeholder: "Ask about this ontology, e.g. How is 낙찰 하한율 defined?" },
+  sql: { available: true, sources: ["hanbit"], examples: ["How many rows of 계약 are there?"],
+         placeholder: "Ask about the data, e.g. How many rows of 계약 are there?" },
+  sparql: { examples: [
+    { id: "project-properties", title: "Properties of bid_project", description: "Every property of bid_project",
+      query: "SELECT ?p WHERE { ?p rdfs:domain ?c }" },
+    { id: "classes", title: "Classes", description: "All classes", query: "SELECT ?c WHERE { ?c a owl:Class }" }] },
+}
+
+describe("result shapes", () => {
+  it("picks a figure, bars or a table from the result's shape", () => {
+    expect(shapeOf(["n"], [[40]])).toBe("figure")
+    expect(shapeOf(["kind", "n"], [["entity", 3], ["metric", "17"]])).toBe("bars")
+    expect(shapeOf(["year", "n"], [[2024, 3], [2025, 4]])).toBe("table")  // two number columns
+    expect(shapeOf(["kind", "n"], [["entity", -1], ["metric", 2]])).toBe("table")
+    expect(shapeOf(["kind", "n"], [["entity", 3]])).toBe("table")
+    expect(shapeOf(["a", "b", "c"], [[1, 2, 3], [4, 5, 6]])).toBe("table")
+    expect(shapeOf(["n"], [])).toBe("table")
+  })
+})
+
 describe("playground page", () => {
   const BASE = {
     "GET /sources": SOURCES,
     "GET /status": STATUS,
     "GET /ontology": ONTOLOGY,
     "GET /playground/index": INDEX,
+    "GET /playground/suggestions": TIPS,
   }
+  const routeTo = (mode: string, reason: string) => ({ mode, reason, sql_available: true })
+  const box = () => screen.findByLabelText("Message")
+  const send = () => userEvent.click(screen.getByRole("button", { name: "Send" }))
+  const byId = (id: string) => waitFor(() => {
+    const el = document.getElementById(id)
+    expect(el).not.toBeNull()
+    return el as HTMLElement
+  })
 
-  it("has exactly the Chat, SQL and SPARQL tabs", async () => {
+  it("is one conversation with one input box and a mode switch, no tabs", async () => {
     mockFetch(BASE)
     renderPage(<PlaygroundPage />, "/playground")
-    const tabs = await screen.findAllByRole("tab")
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual(["Chat", "SQL", "SPARQL"])
     expect(await screen.findByText(/ollama · openai\/qwen3:8b/)).toBeInTheDocument()
+    expect(screen.queryAllByRole("tab")).toEqual([])
+    const modes = within(await screen.findByRole("radiogroup", { name: "How to ask" })).getAllByRole("radio")
+    expect(modes.map((m) => m.textContent?.trim())).toEqual(["Auto", "Chat", "SQL", "SPARQL"])
+    expect(modes[0]).toBeChecked()
+    // the input box is pinned to the foot of the page
+    const composer = document.getElementById("playground-composer")!
+    expect(composer.className).toMatch(/\bsticky\b/)
+    expect(composer.className).toMatch(/\bbottom-0\b/)
+    expect(composer).toContainElement(await box())
+    // the three ways of asking are explained before the first question
+    const about = document.getElementById("playground-modes")!
+    expect(within(about).getByText(/from the tables themselves/)).toBeInTheDocument()
+    expect(within(about).getByText(/over the ontology graph/)).toBeInTheDocument()
+  })
+
+  it("shows examples and the input hint written from this project's ontology", async () => {
+    const { calls } = mockFetch({
+      ...BASE,
+      "POST /playground/chat": () => sse([["delta", { text: "하한입니다." }], ["done", {}]]),
+    })
+    renderPage(<PlaygroundPage />, "/playground")
+    const example = await screen.findByRole("button", { name: "How is 낙찰 하한율 defined?" })
+    expect(await box()).toHaveAttribute("placeholder", TIPS.chat.placeholder)
+    expect(screen.getByRole("button", { name: "How many rows of 계약 are there?" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Properties of bid_project" })).toBeInTheDocument()
+    expect(calls.find((c) => c.path === "/playground/suggestions")!.url).toMatch(/lang=en/)
+    // an example is asked the way it was listed, without the router
+    await userEvent.click(example)
+    expect(await screen.findByText("하한입니다.")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/playground/route")).toBe(false)
+    expect(document.getElementById("playground-start")).toBeNull()
   })
 
   it("asks the ontology, renders the cited answer, and a citation opens the concept sheet", async () => {
     const { calls } = mockFetch({
       ...BASE,
+      "POST /playground/route": routeTo("chat", "ontology_question"),
       "POST /playground/chat": () => sse([
         ["status", { phase: "index", provider: "ollama", model: "qwen3", scope: [] }],
         ["retrieved", { elements: [{ ref: "E1", score: 0.81, via: "retrieval", ...CHIP }], index: {} }],
@@ -177,11 +254,15 @@ describe("playground page", () => {
     })
     renderPage(<PlaygroundPage />, "/playground")
     expect(await screen.findByText(/Scope: revision 2 · hanbit \+ hanbit-docs/)).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText("Question"), "계약이란?")
-    await userEvent.click(screen.getByRole("button", { name: /Send/ }))
+    await userEvent.type(await box(), "계약이란?")
+    await send()
     const answer = await screen.findByText(/약정입니다/)
     const bubble = answer.closest("[data-role=assistant]") as HTMLElement
     await waitFor(() => expect(within(bubble).getAllByRole("button", { name: /계약관리규정/ }).length).toBeGreaterThan(0))
+    // routed by the service, and the turn says how and why
+    expect(JSON.parse(String(calls.find((c) => c.path === "/playground/route")!.init!.body))).toEqual({ text: "계약이란?" })
+    expect(within(bubble).getByText("Chat")).toBeInTheDocument()
+    expect(within(bubble).getByText("answered from the ontology")).toBeInTheDocument()
     const body = JSON.parse(String(calls.find((c) => c.path === "/playground/chat")!.init!.body))
     expect(body).toEqual({ question: "계약이란?", conversation_id: null })
     await userEvent.click(within(bubble).getAllByRole("button", { name: /계약관리규정/ })[0])
@@ -191,33 +272,60 @@ describe("playground page", () => {
   })
 
   it("marks a truncated answer as incomplete and shows the error", async () => {
-    mockFetch({ ...BASE, "POST /playground/chat": () => sse([["delta", { text: "계약은 고객과" }]]) })
+    mockFetch({ ...BASE, "POST /playground/route": routeTo("chat", "ontology_question"),
+                "POST /playground/chat": () => sse([["delta", { text: "계약은 고객과" }]]) })
     renderPage(<PlaygroundPage />, "/playground")
-    await userEvent.type(await screen.findByLabelText("Question"), "계약이란?")
-    await userEvent.click(screen.getByRole("button", { name: /Send/ }))
+    await userEvent.type(await box(), "계약이란?")
+    await send()
     expect(await screen.findByText("Incomplete answer")).toBeInTheDocument()
     expect(screen.getByRole("alert")).toHaveTextContent(/ended without a completion marker/)
   })
 
-  it("runs a SPARQL query on the snapshot and shows the rows", async () => {
+  it("runs a pasted SPARQL query as written and draws a label/number result as bars", async () => {
     const { calls } = mockFetch({
       ...BASE,
-      "GET /playground/sparql/examples": { examples: [
-        { id: "classes", title: "Classes", description: "All classes", query: "SELECT ?c WHERE { ?c a owl:Class }" }] },
+      "POST /playground/route": routeTo("sparql", "sparql_query"),
+      "POST /playground/sparql": { type: "SELECT", columns: ["kind", "n"], rows: [["entity", 141], ["metric", 17]],
+                                   total: 2, truncated: false, triples: 10, revision: 2, ttl: "ontology.ttl" },
+    })
+    renderPage(<PlaygroundPage />, "/playground")
+    const query = "SELECT ?kind (COUNT(?c) AS ?n) WHERE { ?c a owl:Class } GROUP BY ?kind"
+    await userEvent.click(await box())
+    await userEvent.paste(query)
+    await send()
+    const result = await byId("sparql-result")
+    expect(result.querySelector("[data-shape=bars]")).not.toBeNull()
+    expect(within(result).getByText("141")).toBeInTheDocument()
+    expect(screen.getByText("a SPARQL query, run as written")).toBeInTheDocument()
+    expect(screen.getByText(/ontology.ttl/)).toBeInTheDocument()
+    const body = JSON.parse(String(calls.find((c) => c.path === "/playground/sparql")!.init!.body))
+    expect(body).toEqual({ query, limit: 500 })
+    // the same rows as a table, one click away
+    await userEvent.click(within(result).getByRole("button", { name: "Table" }))
+    expect(within(result).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["kind", "n"])
+  })
+
+  it("in the SPARQL mode an example fills the box and ⌘/Ctrl+Enter runs it, without the router", async () => {
+    const { calls } = mockFetch({
+      ...BASE,
       "POST /playground/sparql": { type: "SELECT", columns: ["c"], rows: [["onto:term-1"], ["onto:term-2"]],
                                    total: 2, truncated: false, triples: 10, revision: 2, ttl: "ontology.ttl" },
     })
     renderPage(<PlaygroundPage />, "/playground?tab=sparql")
-    await userEvent.click(await screen.findByRole("button", { name: /Run/ }))
+    expect(await screen.findByRole("radio", { name: /SPARQL/ })).toBeChecked()
+    const input = await box()
+    await userEvent.type(input, "SELECT ?c WHERE {{ ?c a owl:Class }")
+    await userEvent.keyboard("{Enter}")
+    expect(calls.some((c) => c.path === "/playground/sparql")).toBe(false)  // Enter breaks the line
+    await userEvent.keyboard("{Control>}{Enter}{/Control}")
     expect(await screen.findByText("onto:term-2")).toBeInTheDocument()
-    expect(screen.getByText(/ontology.ttl/)).toBeInTheDocument()
-    const body = JSON.parse(String(calls.find((c) => c.path === "/playground/sparql")!.init!.body))
-    expect(Object.keys(body).sort()).toEqual(["limit", "query"])
+    expect(calls.some((c) => c.path === "/playground/route")).toBe(false)
   })
 
-  it("renders an SQL result from upstream's envelope with its own headers and a localized notice", async () => {
-    mockFetch({
+  it("shows a one-value SQL result as a figure, with the localized notice", async () => {
+    const { calls } = mockFetch({
       ...BASE,
+      "POST /playground/route": routeTo("sql", "data_question"),
       "POST /playground/sql": () => sse([
         ["meta", { target_db: "db1", notices: ["the upstream conversation store (frontend schema) is missing: asking without the earlier turns"],
                    notice_codes: ["conversation_store_missing"], stateless: true }],
@@ -228,25 +336,45 @@ describe("playground page", () => {
         ["done", {}],
       ]),
     })
-    renderPage(<PlaygroundPage />, "/playground?tab=sql")
-    await userEvent.type(await screen.findByLabelText("Data question"), "고객은 몇 명인가요?")
-    await userEvent.click(screen.getByRole("button", { name: /Ask/ }))
-    const result = await waitFor(() => {
-      const el = document.getElementById("sql-result")
-      expect(el).not.toBeNull()
-      return el as HTMLElement
-    })
-    expect(within(result).getByRole("columnheader")).toHaveTextContent("customer_count")
-    expect(within(result).getByRole("cell")).toHaveTextContent(/^40$/)
+    renderPage(<PlaygroundPage />, "/playground")
+    await userEvent.type(await box(), "고객은 몇 명인가요?")
+    await send()
+    const result = await byId("sql-result")
+    expect(result).toHaveAttribute("data-shape", "figure")
+    expect(result).toHaveTextContent("customer_count")
+    expect(result).toHaveTextContent("40")
     expect(result).not.toHaveTextContent("5a33d98c")
+    expect(screen.getByText("a question about rows or numbers")).toBeInTheDocument()
     expect(screen.getByText(/conversation history is not stored upstream/)).toBeInTheDocument()
+    expect(document.getElementById("sql-code")).toHaveTextContent("SELECT COUNT(*)")
+    // the same question can be put to the ontology instead
+    await userEvent.click(screen.getByRole("button", { name: "Ask the ontology instead" }))
+    await waitFor(() => expect(calls.some((c) => c.path === "/playground/chat")).toBe(true))
+  })
+
+  it("renders rows from upstream's envelope as a table with their own headers", async () => {
+    mockFetch({
+      ...BASE,
+      "POST /playground/sql": () => sse([
+        ["result", { type: "result", answer: {
+          response: "Three customers.", sql_code: "SELECT id, name, tier FROM customers",
+          sql_columns: ["5a33d98c"], sql_response_from_db: ['[{"id":1,"name":"가","tier":"A"},{"id":2,"name":"나","tier":"B"}]'] } }],
+        ["done", {}],
+      ]),
+    })
+    renderPage(<PlaygroundPage />, "/playground?mode=sql")
+    await userEvent.type(await box(), "고객 목록")
+    await send()
+    const result = await byId("sql-result")
+    expect(within(result).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["id", "name", "tier"])
+    expect(within(result).getByRole("cell", { name: "나" })).toBeInTheDocument()
   })
 
   const NO_SQL = { sql_code: "", sql_columns: [], custom_analyses_used: [], sql_response_from_db: null }
-  const askSql = async (label: string, button: RegExp, q: string) => {
+  const askSql = async (q: string, send_ = "Send") => {
     renderPage(<PlaygroundPage />, "/playground?tab=sql")
-    await userEvent.type(await screen.findByLabelText(label), q)
-    await userEvent.click(screen.getByRole("button", { name: button }))
+    await userEvent.type(await screen.findByRole("textbox"), q)
+    await userEvent.click(screen.getByRole("button", { name: send_ }))
   }
 
   it("shows an informational answer without SQL sections, with Korean step labels", async () => {
@@ -260,18 +388,17 @@ describe("playground page", () => {
         ["done", {}],
       ]),
     })
-    await askSql("데이터 질문", /질문하기/, "연체 규칙은?")
-    const card = await waitFor(() => {
-      const el = document.getElementById("sql-answer")
-      expect(el).not.toBeNull()
-      return el as HTMLElement
-    })
+    await askSql("연체 규칙은?", "보내기")
+    const card = await byId("sql-answer")
     expect(card).toHaveTextContent("연체는 납기 30일 후입니다.")
     expect(card).toHaveTextContent("SQL 없이 답했습니다(규칙·정의 질문).")
     expect(screen.getByText("데이터를 찾아 SQL 작성 중")).toBeInTheDocument()
     expect(screen.queryByText("Searching the data and writing SQL")).toBeNull()
     expect(document.getElementById("sql-code")).toBeNull()
     expect(document.getElementById("sql-result")).toBeNull()
+    // the label of the conversation mode is 대화
+    expect(screen.getByRole("radio", { name: "대화" })).toBeInTheDocument()
+    expect(screen.queryByText("채팅")).toBeNull()
   })
 
   it("shows the elapsed time while the long ReAct step runs", async () => {
@@ -289,10 +416,12 @@ describe("playground page", () => {
         },
       }), { headers: { "content-type": "text/event-stream" } }),
     })
-    await askSql("Data question", /Ask/, "q")
+    await askSql("q")
     expect(await screen.findByText("Searching the data and writing SQL")).toBeInTheDocument()
     expect(document.getElementById("sql-elapsed")).toHaveTextContent(/^\d+s$/)
     expect(screen.getByText(/searches the catalog, tries queries/)).toBeInTheDocument()
+    // while it runs the send button is the stop button
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument()
     finish()
     await waitFor(() => expect(document.getElementById("sql-elapsed")).toBeNull())
   })
@@ -307,12 +436,8 @@ describe("playground page", () => {
         ["done", {}],
       ]),
     })
-    await askSql("Data question", /Ask/, "날씨는?")
-    const card = await waitFor(() => {
-      const el = document.getElementById("sql-answer")
-      expect(el).not.toBeNull()
-      return el as HTMLElement
-    })
+    await askSql("날씨는?")
+    const card = await byId("sql-answer")
     expect(card).toHaveAttribute("data-kind", "unconstructable")
     expect(within(card).getByText("No SQL for this question")).toBeInTheDocument()
     expect(card).toHaveTextContent("I couldn't write a query.")
@@ -332,7 +457,7 @@ describe("playground page", () => {
         ["done", {}],
       ]),
     })
-    await askSql("Data question", /Ask/, "고객은 몇 명인가요?")
+    await askSql("고객은 몇 명인가요?")
     const card = await waitFor(() => {
       const el = document.getElementById("sql-answer")
       expect(el).toHaveTextContent("고객은 40명입니다.")
@@ -358,7 +483,7 @@ describe("playground page", () => {
         ["done", {}],
       ]),
     })
-    await askSql("Data question", /Ask/, "연체 규칙은?")
+    await askSql("연체 규칙은?")
     const card = await waitFor(() => {
       const el = document.getElementById("sql-answer")
       expect(el).toHaveTextContent("Late after 30 days.")
@@ -366,6 +491,15 @@ describe("playground page", () => {
     })
     expect(card.querySelector("details")).toBeNull()
     expect(card).toHaveTextContent("Answered without SQL (a rule or definition question).")
+  })
+
+  it("turns the SQL mode off when the project has no table source", async () => {
+    mockFetch({ ...BASE, "GET /playground/suggestions": {
+      ...TIPS, sql: { available: false, sources: [], examples: [], placeholder: "" } } })
+    renderPage(<PlaygroundPage />, "/playground")
+    await screen.findByRole("button", { name: "How is 낙찰 하한율 defined?" })
+    expect(screen.getByRole("radio", { name: /SQL/ })).toBeDisabled()
+    expect(screen.getByText("Off here: this project has no built table source.")).toBeInTheDocument()
   })
 
   it("sends to Build when there is no snapshot", async () => {

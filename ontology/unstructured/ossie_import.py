@@ -58,7 +58,7 @@ from ontology.unstructured.schemas import (
 ENGINE = "import"
 SUFFIXES: frozenset[str] = frozenset({".yaml", ".yml", ".json"})
 #: Bump when the fact lines or the mapping change, so stored imports are read again.
-FORMAT_VERSION = "2"
+FORMAT_VERSION = "3"
 #: OKF concept ``type`` values read as glossary entries (anything else stays prose).
 OKF_CONCEPT_TYPES = {"business term": "entity", "business concept": "entity", "metric": "metric"}
 OKF_SYNONYM_HEADINGS = frozenset({"동의어", "유사어", "synonyms", "aliases"})
@@ -611,7 +611,9 @@ def read_okf(path: Path, text: str) -> Any | None:
     sections = _okf_sections(body)
 
     def pick(headings: frozenset[str]) -> str:
-        return next((sections[h] for h in sections if h in headings and sections[h]), "")
+        found = next((sections[h] for h in sections if h in headings and sections[h]), "")
+        # a fenced block (```text ... ```) is the bundle's layout, not part of the wording
+        return re.sub(r"^```[\w-]*\s*|\s*```$", "", found.strip()).strip()
 
     definition = " ".join(
         x

@@ -18,6 +18,8 @@
   source gets 400 ``no_structured_source``. The client's ``conversation_id`` goes upstream
   project-qualified (:func:`upstream_conversation_id`): all projects share one upstream
   user.
+* ``GET /suggestions``: example questions, hints and SPARQL examples from the project's own
+  snapshot; ``POST /route``: which of chat, SQL and SPARQL fits one input (rules, no model)
 * ``POST /sparql``, ``GET /sparql/examples``: the SPARQL console over the latest snapshot
   (its export's ``ontology.ttl`` when that export's ``export.json`` names this very
   snapshot, else a Turtle file written on demand to
@@ -205,6 +207,10 @@ class SqlIn(_In):
     source: str | None = Field(None, max_length=80)
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: uuid.UUID | None = None
+
+
+class RouteIn(_In):
+    text: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
 
 
 class SparqlIn(_In):
@@ -622,6 +628,35 @@ def _routes(
     @router.get("/sparql/examples")
     def sparql_examples() -> dict[str, Any]:
         return {"examples": EXAMPLES}
+
+    @router.get("/suggestions")
+    def playground_suggestions(lang: str = "en", ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Example questions, input hints and SPARQL examples written from the project's
+        own snapshot (no model call)."""
+        from ontology.playground import suggest
+
+        ctx.require("playground.ask")
+        s = scope(ctx.store)
+        return mask(
+            {
+                "revision": s.revision,
+                **suggest.suggestions(s.model, [x.name for x in s.structured], lang),
+            }
+        )
+
+    @router.post("/route")
+    @playground_question
+    def playground_route(body: RouteIn, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Which way of asking fits one input of the playground's single box: ``chat``,
+        ``sql`` or ``sparql`` (rules only; the client then calls that route)."""
+        from ontology.playground import suggest
+
+        ctx.require("playground.ask")
+        s = scope(ctx.store)
+        return {
+            **suggest.route(body.text, has_structured=bool(s.structured)),
+            "sql_available": bool(s.structured),
+        }
 
     @router.post("/sparql")
     @playground_question

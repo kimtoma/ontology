@@ -48,7 +48,7 @@ const koCore = {
   "nav.graph": "그래프",
   "nav.graph.hint": "온톨로지를 연결망으로 탐색",
   "nav.playground": "플레이그라운드",
-  "nav.playground.hint": "채팅, SQL, SPARQL",
+  "nav.playground.hint": "대화, SQL, SPARQL",
   "nav.exports": "내보내기",
   "nav.exports.hint": "Turtle, JSON-LD, Ossie, OKF",
   "nav.status": "상태",

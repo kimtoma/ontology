@@ -100,3 +100,34 @@ export function sqlAnswerKind(kind: unknown, sqlCode: unknown, nodes: string[]):
   if (nodes.includes("unconstructable_sql_response")) return "unconstructable"
   return typeof sqlCode === "string" && sqlCode.trim() ? "sql" : "information"
 }
+
+/* --- the one input box ------------------------------------------------------------------- */
+
+export type ComposerMode = "auto" | "chat" | "sql" | "sparql"
+export const COMPOSER_MODES: ComposerMode[] = ["auto", "chat", "sql", "sparql"]
+/** The hint of the box in the SPARQL mode: a query, the same in every language. */
+export const SPARQL_HINT = "SELECT ?class ?label WHERE { ?class a owl:Class ; rdfs:label ?label } LIMIT 20"
+
+/* --- result shapes ----------------------------------------------------------------------- */
+
+const NUMERIC = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
+export const BAR_MAX_ROWS = 30
+
+/** *v* as a number (a number, or a string that is one), else null. */
+export function numberOf(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null
+  if (typeof v === "string" && NUMERIC.test(v.trim())) return Number(v)
+  return null
+}
+
+export type ResultShape = "figure" | "bars" | "table"
+
+/** How a result is best shown. `figure`: one row, one column. `bars`: two columns, a label
+    then a number that is never negative, 2 to 30 rows. Else `table`. */
+export function shapeOf(columns: string[], rows: unknown[][]): ResultShape {
+  if (rows.length === 1 && columns.length === 1 && cell(rows[0][0]) !== "") return "figure"
+  if (columns.length === 2 && rows.length >= 2 && rows.length <= BAR_MAX_ROWS
+      && rows.every((r) => { const n = numberOf(r[1]); return n !== null && n >= 0 })
+      && rows.some((r) => numberOf(r[0]) === null)) return "bars"
+  return "table"
+}

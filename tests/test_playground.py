@@ -966,6 +966,18 @@ def test_sparql_endpoint(client, model):
         assert r.json()["ttl"] == "ontology.ttl" and r.json()["revision"] == 1
     bad = c.post(f"{API}/sparql", json={"query": "SELECT * WHERE {"})
     assert bad.status_code == 400 and bad.json()["error"] == "sparql_syntax"
+    # suggestions come from this project's snapshot, and every SPARQL example of them runs
+    tips = c.get(f"{API}/suggestions", params={"lang": "ko"}).json()
+    assert tips["revision"] == 1 and tips["lang"] == "ko"
+    assert tips["chat"]["examples"] and tips["chat"]["examples"][0] in tips["chat"]["placeholder"]
+    assert any(ex["id"].startswith("project-") for ex in tips["sparql"]["examples"])
+    for ex in tips["sparql"]["examples"]:
+        r = c.post(f"{API}/sparql", json={"query": ex["query"]})
+        assert r.status_code == 200, (ex["id"], r.text)
+    routed = c.post(f"{API}/route", json={"text": tips["sparql"]["examples"][0]["query"]})
+    assert routed.json()["mode"] == "sparql"
+    asked = c.post(f"{API}/route", json={"text": tips["chat"]["examples"][0]}).json()
+    assert asked["mode"] == "chat" and isinstance(asked["sql_available"], bool)
 
 
 def test_sparql_endpoint_over_a_legacy_ao_export(client, model):

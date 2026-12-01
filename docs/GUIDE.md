@@ -514,20 +514,37 @@ with **Neighbours only** and **Explore from here**. Moving dots on a link mean a
 
 ### Playground
 
-- **Chat**: ask in plain language ("연체는 언제 되나요?"). The answer cites the concepts,
-  rules and evidence it used; click a citation to open it. It answers about the latest
-  revision only.
-- **SQL**: ask a question about the data ("지역별 고객 수") and the engine writes SQL,
-  runs it on a structured source and shows the table and the SQL. A question about rules or
-  definitions ("what counts as overdue?") may be answered from the catalog without SQL; the
-  answer then says so. When no query fits, it explains why. The agent works in one long step
-  (searching, trying queries, submitting), so the page shows how long it has been running.
-  The engine answers in English: a Korean question gets the answer in Korean, translated by
-  your chat model, with the English original one click away
-  (`ONTOLOGY_SQL_TRANSLATE=0` turns this off).
-- **SPARQL**: run read-only queries on the ontology itself. The examples menu has ready
-  queries: Classes, Synonyms per Term, Aligned concepts, Relations and their evidence,
-  Business rules, Concepts per document, Property domain/range, Unaligned concepts.
+One conversation with one input box at the foot of the page. Type a question or paste a
+query and press Enter: in the **Auto** mode the service sends it the way that fits, says
+which way and why above the answer, and you can switch the mode yourself (Auto, Chat, SQL,
+SPARQL) or ask the same question the other way with one click. Before the first question
+the page lists example questions and queries written from this project's own ontology (its
+most connected classes, its metrics, its tables), and the input hint names one of them.
+
+The three ways of asking, and what each is for:
+
+- **Chat** answers in sentences from the ontology (concepts, relations, rules, evidence)
+  and cites what it used; click a citation to open it. Use it for meanings, rules and how
+  things connect ("연체는 언제 되나요?"). It answers about the latest revision only.
+- **SQL** answers from the rows of your tables: an agent writes SQL over a structured source,
+  runs it and shows the result and the SQL. Use it for counts, sums and lists ("지역별 고객
+  수"). A question about rules or definitions may be answered from the catalog without SQL;
+  the answer then says so. When no query fits, it explains why. The agent works in one long
+  step, so the page shows how long it has been running. The engine answers in English: a
+  Korean question gets the answer in Korean, translated by your chat model, with the English
+  original one click away (`ONTOLOGY_SQL_TRANSLATE=0` turns this off). A project with no
+  built table source has this mode off.
+- **SPARQL** is a query you write yourself over the ontology graph (classes, properties,
+  labels), not over the table rows, and no model is involved: it shows exactly what the
+  ontology holds. In the SPARQL mode Enter breaks the line and ⌘/Ctrl+Enter runs the query;
+  the examples menu fills the box with a ready query (some about this project's own classes,
+  then the general ones: Classes, Relations and their evidence, Business rules and so on).
+
+In short: SQL asks the **data** ("how many contracts ended last month?"), SPARQL asks the
+**model of the data** ("which properties does Contract have?"), and Chat explains either in
+words with sources. A result is shown in the form its shape calls for: one value as a
+figure, a short label-and-number list as bars (the table is one click away), anything else
+as a table with a CSV download.
 
 ### Exports
 

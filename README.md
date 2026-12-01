@@ -817,6 +817,8 @@ installation-wide.
 | `GET /api/playground/conversations[/{id}]`, `DELETE …/{id}` | Stored chats. |
 | `GET` / `POST /api/playground/index` | State of the retrieval index; rebuilds it. |
 | `POST /api/playground/sql` | Natural language to SQL through the engine (SSE): `{question, source?}`. |
+| `GET /api/playground/suggestions?lang=en\|ko` | Example questions, input hints and SPARQL examples written from the project's own snapshot (no model call). |
+| `POST /api/playground/route` | `{text}` answers `{mode: chat\|sql\|sparql, reason, sql_available}`: which way of asking fits the input (rules only). |
 | `GET /api/playground/sparql/examples` | Example queries. |
 | `POST /api/playground/sparql` | `{query, limit?}` runs a read-only SPARQL query against the snapshot. |
 | `GET /api/agent/tokens` | The outside-agent tokens: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, last_used_at, revoked_at}]}` (never a token or its hash). |

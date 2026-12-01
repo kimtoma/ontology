@@ -852,12 +852,21 @@ def test_playground_sparql_example_shows_rows(live, browser, name):
     page = new_page(browser, VIEWPORTS[name])
     page.goto(f"{url}/ui/playground?tab=sparql")
     page.locator("#playground-provider").wait_for()  # header: provider + model
-    tabs = page.locator("#playground-tabs [role=tab]").evaluate_all(
-        "ts => ts.map(t => t.dataset.tab)"
+    # one conversation: no tabs, a mode switch in the input box pinned to the foot of the page
+    modes = page.locator("#playground-mode [role=radio]").evaluate_all(
+        "ms => ms.map(m => m.dataset.mode)"
     )
-    assert tabs == ["chat", "sql", "sparql"], tabs
+    assert modes == ["auto", "chat", "sql", "sparql"], modes
+    assert page.locator("#playground-mode [data-mode=sparql]").get_attribute("aria-checked") == (
+        "true"
+    )
+    assert page.locator("#playground-tabs").count() == 0
+    # the examples are written from this project's ontology; a general one is still listed
+    page.locator("#playground-start [data-suggest=chat] [data-suggestion]").first.wait_for()
     page.click("#sparql-example")
     page.click("[role=option][data-example=classes]")
+    assert "owl:Class" in page.input_value("#chat-input")
+    page.click("#chat-send")
     result = page.locator("#sparql-result[data-type=SELECT]")
     result.wait_for(timeout=30000)
     rows = int(result.locator("[data-rows]").get_attribute("data-rows"))
@@ -865,13 +874,14 @@ def test_playground_sparql_example_shows_rows(live, browser, name):
     assert result.locator("tbody tr").count() >= 1
     assert "onto:" in result.locator("tbody tr").first.inner_text()
     # an invalid query shows the parser error instead of rows
-    page.fill("#sparql-query", "SELECT * WHERE {")
-    page.click("#sparql-run")
+    page.fill("#chat-input", "SELECT * WHERE {")
+    page.click("#chat-send")
     page.locator("#sparql-error").wait_for()
-    for tab in ("chat", "sql"):
-        page.click(f"[data-tab={tab}]")
-        page.locator(f"#playground-{tab}").wait_for()
-        assert_fits(page, f"the {tab} tab at {name}")
+    for mode in ("chat", "auto"):
+        page.click(f"#playground-mode [data-mode={mode}]")
+        assert_fits(page, f"the {mode} mode at {name}")
+    box = page.locator("#playground-composer").bounding_box()
+    assert abs(box["y"] + box["height"] - page.viewport_size["height"]) <= 1, box
     assert page.errors == []
     page.close()
 

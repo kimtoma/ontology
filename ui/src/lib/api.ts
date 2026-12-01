@@ -748,6 +748,17 @@ export interface SparqlResult {
   /** the Turtle file queried (the export's ontology.ttl or a cache file) */
   ttl: string
 }
+export type PlaygroundMode = "chat" | "sql" | "sparql"
+/** Examples and hints written from the project's own snapshot (`GET /playground/suggestions`). */
+export interface PlaygroundSuggestions {
+  revision: number
+  lang: string
+  chat: { examples: string[]; placeholder: string }
+  sql: { available: boolean; sources: string[]; examples: string[]; placeholder: string }
+  sparql: { examples: SparqlExample[] }
+}
+/** Where one input goes (`POST /playground/route`); `reason` is a stable code. */
+export interface PlaygroundRoute { mode: PlaygroundMode; reason: string; sql_available: boolean }
 export interface IndexStatus {
   workspace: string
   scope: string[]
@@ -1452,6 +1463,9 @@ export const api = {
     sql: (body: { source?: string | null; question: string; conversation_id?: string },
           onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
       streamSse("/playground/sql", body, onEvent, signal),
+    suggestions: (lang: string) =>
+      request<PlaygroundSuggestions>(`/playground/suggestions?lang=${encodeURIComponent(lang)}`),
+    route: (text: string) => request<PlaygroundRoute>("/playground/route", json("POST", { text })),
     sparqlExamples: () =>
       request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
     sparql: (body: { query: string; limit?: number }) =>

@@ -50,27 +50,82 @@ export function ChipLink({ chip, refName, className }: {
 }
 
 const CITE = /\[\s*(E\d+(?:\s*[,;/]?\s*E\d+)*)\s*\]/g
+/** `**bold**` and `` `code` `` inside one line (nothing else of Markdown is inline here). */
+const INLINE = /\*\*([^*\n]+)\*\*|`([^`\n]+)`/g
+const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/
+const HEADING = /^\s*#{1,6}\s+(.*)$/
 
-/** Answer text with its [E1] / [E1, E2] tokens replaced by chips of the cited elements. */
-export function CitedText({ text, citations }: {
-  text: string; citations: Record<string, ElementChip>
-}) {
+/** One line of an answer: its [E1] / [E1, E2] tokens become chips of the cited elements, and
+    `**bold**` / `` `code` `` are set as such. Everything else stays text. */
+function inline(text: string, citations: Record<string, ElementChip>, key: string): React.ReactNode[] {
   const parts: React.ReactNode[] = []
+  const plain = (chunk: string, at: number) => {
+    let last = 0
+    for (const m of chunk.matchAll(INLINE)) {
+      const i = m.index ?? 0
+      if (i > last) parts.push(chunk.slice(last, i))
+      parts.push(m[1] !== undefined
+        ? <strong key={`${key}-b${at}-${i}`} className="font-semibold">{m[1]}</strong>
+        : <code key={`${key}-c${at}-${i}`} className="rounded bg-muted px-1 py-0.5 text-[0.85em]">{m[2]}</code>)
+      last = i + m[0].length
+    }
+    if (last < chunk.length) parts.push(chunk.slice(last))
+  }
   let last = 0
   for (const m of text.matchAll(CITE)) {
     const at = m.index ?? 0
-    if (at > last) parts.push(text.slice(last, at))
+    if (at > last) plain(text.slice(last, at), last)
     const refs = m[1].match(/E\d+/g) ?? []
     refs.forEach((r, i) => {
       const chip = citations[r]
       parts.push(chip
-        ? <ChipLink key={`${at}-${i}`} chip={chip} refName={r} className="mx-0.5" />
-        : <span key={`${at}-${i}`} className="text-xs text-muted-foreground">[{r}]</span>)
+        ? <ChipLink key={`${key}-${at}-${i}`} chip={chip} refName={r} className="mx-0.5" />
+        : <span key={`${key}-${at}-${i}`} className="text-xs text-muted-foreground">[{r}]</span>)
     })
     last = at + m[0].length
   }
-  if (last < text.length) parts.push(text.slice(last))
-  return <div className="whitespace-pre-wrap break-words leading-relaxed">{parts}</div>
+  if (last < text.length) plain(text.slice(last), last)
+  return parts
+}
+
+/** Answer text laid out by what it holds: paragraphs, bullet or numbered lines as a list,
+    `#` lines as small headings, with citation chips in place. Model output is never HTML:
+    every piece is rendered as text. */
+export function CitedText({ text, citations }: {
+  text: string; citations: Record<string, ElementChip>
+}) {
+  const blocks: React.ReactNode[] = []
+  let items: React.ReactNode[] = []
+  let para: string[] = []
+  const flushList = () => {
+    if (items.length) blocks.push(<ul key={`l${blocks.length}`} className="grid list-disc gap-1 pl-5">{items}</ul>)
+    items = []
+  }
+  const flushPara = () => {
+    if (para.length) {
+      const body = para.join("\n")
+      blocks.push(<p key={`p${blocks.length}`} className="whitespace-pre-wrap">{inline(body, citations, `p${blocks.length}`)}</p>)
+    }
+    para = []
+  }
+  text.split("\n").forEach((line, n) => {
+    const bullet = BULLET.exec(line)
+    const heading = HEADING.exec(line)
+    if (bullet) {
+      flushPara()
+      items.push(<li key={n}>{inline(bullet[1], citations, `i${n}`)}</li>)
+    } else if (heading) {
+      flushPara(); flushList()
+      blocks.push(<p key={`h${n}`} className="font-semibold">{inline(heading[1], citations, `h${n}`)}</p>)
+    } else if (!line.trim()) {
+      flushPara(); flushList()
+    } else {
+      flushList()
+      para.push(line)
+    }
+  })
+  flushPara(); flushList()
+  return <div className="grid gap-2 break-words leading-relaxed" data-answer-text>{blocks}</div>
 }
 
 export function CopyButton({ text, label = t("playground.copy") }: { text: string; label?: string }) {

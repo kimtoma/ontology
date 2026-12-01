@@ -760,6 +760,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/playground/conversations[/{id}]`, `DELETE …/{id}` | 저장된 대화. |
 | `GET` / `POST /api/playground/index` | 검색 인덱스 상태 조회와 재구축. |
 | `POST /api/playground/sql` | 엔진을 통한 자연어→SQL(SSE): `{question, source?}`. |
+| `GET /api/playground/suggestions?lang=en\|ko` | 프로젝트의 스냅숏으로 만든 예시 질문, 입력 안내, SPARQL 예제(모델 호출 없음). |
+| `POST /api/playground/route` | `{text}`에 `{mode: chat\|sql\|sparql, reason, sql_available}`로 답합니다. 입력에 맞는 질문 방식을 규칙으로 고릅니다. |
 | `GET /api/playground/sparql/examples` | 예시 쿼리. |
 | `POST /api/playground/sparql` | `{query, limit?}`로 스냅샷에 읽기 전용 SPARQL 쿼리를 실행합니다. |
 | `GET /api/agent/tokens` | 외부 에이전트 토큰: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, last_used_at, revoked_at}]}`(토큰 값이나 해시는 절대 없음). |

@@ -1,8 +1,8 @@
-/* Playground: question the unified ontology. Chat (RAG with citations) and SPARQL run on the
-   latest snapshot; SQL goes through the upstream NL->SQL agent of one structured source.
-   Lazy-loaded from App. */
+/* Playground: question the unified ontology in one conversation. A grounded chat answer and
+   SPARQL run on the latest snapshot; data questions go through the upstream NL->SQL agent of
+   one structured source. One input box; the service routes each input. Lazy-loaded from App. */
 
-import { Bot, Database, FlaskConical, Hammer, MessagesSquare, Sparkles } from "lucide-react"
+import { Bot, FlaskConical, Hammer } from "lucide-react"
 import { useCallback } from "react"
 import { useSearchParams } from "react-router"
 
@@ -11,28 +11,15 @@ import { ProjectLink as Link } from "@/components/project-link"
 import { ConceptSheet } from "@/components/concept-sheet"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
-import { ChatTab } from "@/components/playground/chat-tab"
 import { ConceptOpener } from "@/components/playground/concept-opener"
-import { SparqlTab } from "@/components/playground/sparql-tab"
-import { SqlTab } from "@/components/playground/sql-tab"
+import { PlaygroundThread } from "@/components/playground/thread"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useOntology, useSources, useStatus } from "@/hooks/queries"
 import { t, useT } from "@/i18n"
 import { isNoSnapshot } from "@/lib/api"
-
-const TABS = [
-  { key: "chat", label: () => t("playground.tab.chat"), icon: MessagesSquare },
-  { key: "sql", label: () => "SQL", icon: Database },
-  { key: "sparql", label: () => "SPARQL", icon: Sparkles },
-] as const
-type Tab = (typeof TABS)[number]["key"]
-const AUTO = "__auto"
+import { COMPOSER_MODES, type ComposerMode } from "@/lib/playground"
 
 function ProviderBadge() {
   const { data } = useStatus()
@@ -48,14 +35,19 @@ function ProviderBadge() {
   )
 }
 
+/** `?mode=`; the earlier `?tab=chat|sql|sparql` links still pick their mode. */
+function modeOf(params: URLSearchParams): ComposerMode {
+  const raw = params.get("mode") ?? params.get("tab")
+  return COMPOSER_MODES.includes(raw as ComposerMode) ? (raw as ComposerMode) : "auto"
+}
+
 export default function PlaygroundPage() {
   const t = useT()
   const [params, setParams] = useSearchParams()
   const ontology = useOntology()
   const sources = useSources()
-  const structured = (sources.data ?? []).filter((s) => s.kind !== "documents" && s.built)
-  const sqlSource = structured.find((s) => s.name === params.get("source"))?.name ?? null
-  const tab = (TABS.some((x) => x.key === params.get("tab")) ? params.get("tab") : "chat") as Tab
+  const structured = (sources.data ?? []).filter((s) => s.kind !== "documents" && s.built).map((s) => s.name)
+  const sqlSource = structured.find((name) => name === params.get("source")) ?? null
   const conceptId = params.get("concept")
   const set = useCallback((patch: Record<string, string | null>) => {
     setParams((prev) => {
@@ -81,40 +73,9 @@ export default function PlaygroundPage() {
       ) : ontology.error ? <ErrorState error={ontology.error} onRetry={() => ontology.refetch()} />
         : !ontology.data ? <Skeleton className="h-64" />
         : (
-          <Tabs value={tab} onValueChange={(v) => set({ tab: v })} id="playground-tabs">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <TabsList className="h-auto flex-wrap justify-start">
-                {TABS.map((tab) => (
-                  <TabsTrigger key={tab.key} value={tab.key} data-tab={tab.key} className="flex-none">
-                    <tab.icon aria-hidden /> {tab.label()}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <span className="text-xs text-muted-foreground" id="playground-revision">
-                {t("playground.revision", { n: ontology.data.revision, workspace: ontology.data.workspace })}
-              </span>
-            </div>
-            {/* each tab keeps its state while another one is shown */}
-            <TabsContent value="chat" forceMount hidden={tab !== "chat"}><ChatTab /></TabsContent>
-            <TabsContent value="sql" forceMount hidden={tab !== "sql"}>
-              {structured.length > 1 && (
-                <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">{t("playground.structuredSource")}</span>
-                  <Select value={sqlSource ?? AUTO} onValueChange={(v) => set({ source: v === AUTO ? null : v })}>
-                    <SelectTrigger className="w-full sm:w-56" aria-label={t("playground.structuredSource")} id="playground-source">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={AUTO}>{t("playground.defaultSource")}</SelectItem>
-                      {structured.map((s) => <SelectItem key={s.name} value={s.name}>{s.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-              <SqlTab key={sqlSource ?? AUTO} source={sqlSource} />
-            </TabsContent>
-            <TabsContent value="sparql" forceMount hidden={tab !== "sparql"}><SparqlTab /></TabsContent>
-          </Tabs>
+          <PlaygroundThread mode={modeOf(params)} source={sqlSource} sources={structured}
+                            onMode={(m) => set({ mode: m === "auto" ? null : m, tab: null })}
+                            onSource={(s) => set({ source: s })} />
         )}
       <ConceptSheet conceptId={conceptId} onClose={() => set({ concept: null })} onOpen={openConcept} />
     </ConceptOpener.Provider>

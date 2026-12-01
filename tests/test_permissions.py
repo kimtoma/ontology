@@ -144,6 +144,8 @@ ROUTES = [
     ("GET", f"{BETA}/exports/r1.zip", None, "exports.read"),
     ("POST", f"{BETA}/playground/sparql", SPARQL, "playground.ask"),
     ("GET", f"{BETA}/playground/conversations", None, "playground.ask"),
+    ("GET", f"{BETA}/playground/suggestions", None, "playground.ask"),
+    ("POST", f"{BETA}/playground/route", {"text": "how many?"}, "playground.ask"),
     ("DELETE", f"{BETA}/playground/conversations/{'0' * 32}", None, "playground.manage"),
     ("POST", f"{BETA}/review/x:1/decision", {"decision": "accept"}, "review.decide"),
     ("DELETE", f"{BETA}/review/x:1/decision", None, "review.decide"),
