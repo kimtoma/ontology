@@ -732,3 +732,38 @@ def test_the_quota_holds_under_concurrent_adds(isolated_env):
     for t in threads:
         t.join()
     assert outcomes.count("created") == 3 and p.count_pending("t") == 3
+
+
+def test_undoing_an_accepted_proposal_restores_the_decision_it_overwrote(api):  # noqa: F811
+    from ontology.store.decisions import Decision, DecisionStore
+
+    c = api["api"]
+    sha, quote = _doc_quote(api)
+    token, _ = _token(c)
+    text = "청구서를 발행한 뒤 고객의 납부를 확인하는 일."
+    pid = _ok(
+        _tool(
+            c,
+            token,
+            "propose_claim",
+            {
+                "kind": "definition",
+                "concept": "수납",
+                "value": text,
+                "evidence": [{"sha256": sha, "quote": quote}],
+            },
+        )
+    )["proposal"]["id"]
+    item = _agent_items(c)["items"][0]
+    cid = item["concept"]["id"]
+    decisions = DecisionStore(api["store"])
+    human = "사람이 직접 쓴 수납의 정의, 열두 자 이상."
+    decisions.put(Decision("definition", cid, "accept", {"text": human}, note="mine", decided_by="me"))
+    url = f"{API}/review/ag:{pid}/decision"
+    assert c.post(url, json={"decision": "accept"}).status_code == 200
+    assert decisions.get("definition", cid).payload["text"] == text
+    assert c.delete(url).status_code == 200
+    back = decisions.get("definition", cid)
+    assert back is not None and back.payload["text"] == human
+    assert back.note == "mine" and back.decided_by == "me" and "replaced" not in back.payload
+    assert "agent_proposal" not in back.payload

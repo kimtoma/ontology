@@ -47,6 +47,7 @@ it is rebuilt from the copy the decision stored (``payload.item``).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -61,6 +62,8 @@ from ontology.store.decisions import (
     alias_key,
 )
 from ontology.store.documents import DocumentStore
+
+logger = logging.getLogger(__name__)
 
 CATEGORIES: tuple[str, ...] = (
     "proposals",
@@ -533,6 +536,11 @@ class Inbox:
         ):
             raise ReviewError(409, "already_decided", "the proposal was decided meanwhile")
         if downstream is not None:
+            # accepting overwrites a decision already held under the same key (a person's
+            # definition, an earlier proposal's): keep it so that undoing restores it
+            prior = self.decisions.get(downstream.kind, downstream.subject_key)
+            if prior is not None:
+                downstream.payload["replaced"] = prior.to_dict()
             try:
                 self.decisions.put(downstream)
             except ValueError as exc:
@@ -571,7 +579,34 @@ class Inbox:
             held = self.decisions.get(kind, key) if key else None
             if held is not None and held.payload.get("agent_proposal") == pid:
                 self.decisions.delete(kind, key)
+                self._restore_replaced(held)
         return True
+
+    def _restore_replaced(self, held: Decision) -> None:
+        """Put back the decision *held* (an accepted proposal's) overwrote, unless it was
+        itself an accepted proposal's that has been undone since."""
+        old = held.payload.get("replaced")
+        if not isinstance(old, dict):
+            return
+        other = (old.get("payload") or {}).get("agent_proposal")
+        if other:
+            row = scoped(self.store).agent_proposals().get(str(other))
+            if row is None or row.status != "accepted":
+                return
+        try:
+            self.decisions.put(
+                Decision(
+                    str(old["kind"]),
+                    str(old["subject_key"]),
+                    str(old["decision"]),
+                    dict(old.get("payload") or {}),
+                    note=str(old.get("note") or ""),
+                    decided_by=str(old.get("decided_by") or "local"),
+                    decided_at=str(old.get("decided_at") or ""),
+                )
+            )
+        except (KeyError, ValueError):  # a malformed or no longer valid record: leave it out
+            logger.warning("review: could not restore a replaced decision")
 
     def _add_logic(self) -> None:
         from ontology.logic import candidates
