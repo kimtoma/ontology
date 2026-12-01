@@ -173,10 +173,13 @@ class AgentProposals:
 
     def add(self, proposal: Proposal, *, quota: int | None = None) -> tuple[Proposal, str]:
         """Store *proposal*: ``(row, outcome)`` with outcome ``created``, ``duplicate`` (an
-        identical pending proposal exists: that one is returned) or ``quota`` (the token
-        already has *quota* pending ones: nothing stored, *proposal* returned)."""
+        identical pending proposal exists: that one is returned), ``rejected`` (a person
+        already rejected the same suggestion: nothing stored, *proposal* returned) or
+        ``quota`` (the token already has *quota* pending ones: nothing stored, *proposal*
+        returned). The checks and the insert are one immediate transaction, so the quota
+        holds under concurrent calls."""
         pid = "prop_" + secrets.token_hex(6)
-        with self.store._conn() as conn:
+        with self.store._immediate() as conn:
             row = conn.execute(
                 "SELECT * FROM agent_proposals WHERE project_id = ? AND fingerprint = ? "
                 "AND status = 'pending'",
@@ -184,6 +187,15 @@ class AgentProposals:
             ).fetchone()
             if row is not None:
                 return _proposal(row), "duplicate"
+            if (
+                conn.execute(
+                    "SELECT 1 FROM agent_proposals WHERE project_id = ? AND fingerprint = ? "
+                    "AND status = 'rejected' LIMIT 1",
+                    (self.project_id, proposal.fingerprint),
+                ).fetchone()
+                is not None
+            ):
+                return proposal, "rejected"
             if quota is not None:
                 held = conn.execute(
                     "SELECT count(*) FROM agent_proposals WHERE project_id = ? AND token_id = ? "

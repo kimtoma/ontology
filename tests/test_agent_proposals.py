@@ -40,7 +40,7 @@ def _ok(res):
     return res["structuredContent"]
 
 
-def _synonym(c, token, value="Agreement", evidence=None, **kw):
+def _synonym(c, token, value="약정", evidence=None, **kw):
     return _tool(
         c,
         token,
@@ -88,16 +88,16 @@ def test_read_tokens_are_refused_like_submit_action(svc):  # noqa: F811
 def test_propose_synonym_stores_a_pending_row_audits_and_dedupes(svc):  # noqa: F811
     c, _, _ = svc
     token, tid = _token(c)
-    first = _ok(_synonym(c, token, value="  Agreement ", note="seen in the rules"))
+    first = _ok(_synonym(c, token, value="  계약은   고객과 ", note="seen in the rules"))
     p = first["proposal"]
     assert first["duplicate"] is False and p["status"] == "pending" and p["kind"] == "synonym"
-    assert p["value"] == "Agreement" and p["concept"] == "term-t-c" and p["revision"] == 1
+    assert p["value"] == "계약은 고객과" and p["concept"] == "term-t-c" and p["revision"] == 1
     assert p["evidence"] == [{"sha256": SHA, "quote": QUOTE, "document": "계약관리규정"}]
     assert first["basis"]["revision"] == 1
-    again = _ok(_synonym(c, token, value="agreement"))  # same suggestion, other case
+    again = _ok(_synonym(c, token, value="계약은 고객과"))  # same suggestion, other spacing
     assert again["duplicate"] is True and again["proposal"]["id"] == p["id"]
     other, _ = _token(c, name="second")
-    assert _ok(_synonym(c, other))["proposal"]["id"] == p["id"]  # dedupe is per project
+    assert _ok(_synonym(c, other, value="계약은 고객과"))["proposal"]["id"] == p["id"]  # dedupe is per project
     db = sqlite3.connect(Path(c.app.state.api.settings.home) / "ontology.db")
     rows = db.execute(
         "SELECT kind, concept_id, token_id, status, revision, fingerprint, requested_for "
@@ -110,7 +110,7 @@ def test_propose_synonym_stores_a_pending_row_audits_and_dedupes(svc):  # noqa: 
             tid,
             "pending",
             1,
-            fingerprint("synonym", "term-t-c", {"value": "Agreement"}),
+            fingerprint("synonym", "term-t-c", {"value": "계약은 고객과"}),
             "",
         )
     ]
@@ -167,7 +167,7 @@ def test_execute_scope_may_propose_too(svc):  # noqa: F811
 def test_evidence_must_be_a_verbatim_quote_of_a_stored_document(svc, evidence):  # noqa: F811
     c, _, _ = svc
     token, _ = _token(c)
-    args = {"kind": "synonym", "concept": "term-t-c", "value": "Agreement"}
+    args = {"kind": "synonym", "concept": "term-t-c", "value": "약정"}
     if evidence is not None:
         args["evidence"] = evidence
     err = _err(_tool(c, token, "propose_claim", args))
@@ -269,24 +269,24 @@ def test_a_token_holds_at_most_fifty_pending_proposals(svc, monkeypatch):  # noq
     monkeypatch.setattr(props, "PENDING_PER_TOKEN", 2)
     token, _ = _token(c)
     for n in range(2):
-        _ok(_synonym(c, token, value=f"alias {n}"))
-    res = _synonym(c, token, value="alias 2")
+        _ok(_synonym(c, token, value=["계약은","고객과"][n]))
+    res = _synonym(c, token, value="맺는")
     assert _err(res)["error"] == "proposal_quota"
     rest = c.post(
         f"{REST}/proposals/claim",
         json={
             "kind": "synonym",
             "concept": "term-t-c",
-            "value": "alias 3",
+            "value": "약정",
             "evidence": [{"sha256": SHA, "quote": QUOTE}],
         },
         headers=_auth(token),
     )
     assert rest.status_code == 429 and rest.json()["error"] == "proposal_quota"
     # a duplicate is not a new proposal: it still answers
-    assert _ok(_synonym(c, token, value="alias 1"))["duplicate"] is True
+    assert _ok(_synonym(c, token, value="고객과"))["duplicate"] is True
     other, _ = _token(c, name="other")
-    assert _ok(_synonym(c, other, value="alias 4"))["duplicate"] is False
+    assert _ok(_synonym(c, other, value="고객"))["duplicate"] is False
 
 
 def test_a_proposal_is_not_evidence_and_only_counts_show(svc):  # noqa: F811
@@ -294,7 +294,7 @@ def test_a_proposal_is_not_evidence_and_only_counts_show(svc):  # noqa: F811
     writer, _ = _token(c)
     before = _ok(_tool(c, token, "get_concept", {"id": "term-t-c"}))
     assert before["pending_proposals"] == 0 and before["open_conflicts"] == 0
-    _ok(_synonym(c, writer, value="Zebra-synonym", note="Zebra-note"))
+    _ok(_synonym(c, writer, value="약정", note="Zebra-note"))
     _ok(
         _tool(
             c,
@@ -348,7 +348,7 @@ def test_review_lists_proposals_with_quotes_token_and_revision(api):  # noqa: F8
         {
             "kind": "synonym",
             "concept": "Customer",
-            "value": "Client",
+            "value": "수납",
             "evidence": [{"sha256": sha, "quote": quote}],
             "note": "billing talks about clients",
         },
@@ -358,7 +358,7 @@ def test_review_lists_proposals_with_quotes_token_and_revision(api):  # noqa: F8
     assert listing["counts"]["agent"] == 1 and listing["counts"]["total"] >= 1
     (item,) = listing["items"]
     assert item["id"] == f"ag:{pid}" and item["category"] == "agent"
-    assert item["proposal"]["kind"] == "synonym" and item["proposal"]["value"] == "Client"
+    assert item["proposal"]["kind"] == "synonym" and item["proposal"]["value"] == "수납"
     assert item["proposal"]["token"] == {"id": tid, "name": "triage-bot"}
     assert item["proposal"]["revision"] == 1 and item["proposal"]["stale"] is False
     assert item["concept"]["name"] == "Customer" and item["term"]["id"] == "t-customer"
@@ -382,7 +382,7 @@ def test_accepting_a_synonym_is_an_alias_decision_the_next_apply_reflects(api): 
             {
                 "kind": "synonym",
                 "concept": "term-t-customer",
-                "value": "Client",
+                "value": "수납",
                 "evidence": [{"sha256": sha, "quote": quote}],
             },
         )
@@ -391,11 +391,11 @@ def test_accepting_a_synonym_is_an_alias_decision_the_next_apply_reflects(api): 
     url = f"{API}/review/ag:{pid}/decision"
     # nothing changed by proposing
     detail = c.get(f"{API}/ontology/concepts/term-t-customer").json()
-    assert "Client" not in detail["synonyms"]
+    assert "수납" not in detail["synonyms"]
     resp = c.post(url, json={"decision": "accept", "note": "ok"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["item"]["decision"]["decision"] == "accept"
-    stored = DecisionStore(api["store"]).get("alias", "t-customer|Client")
+    stored = DecisionStore(api["store"]).get("alias", "t-customer|수납")
     assert stored.decision == "accept" and stored.payload["agent_proposal"] == pid
     assert stored.applied_revision is None and stored.note == "ok"
     assert c.get(f"{API}/review/pending-count").json()["unapplied"] == unapplied + 1
@@ -406,10 +406,10 @@ def test_accepting_a_synonym_is_an_alias_decision_the_next_apply_reflects(api): 
     api["runs"].join(run, 10)
     assert c.get(f"{API}/runs/{run}").json()["status"] == "succeeded"
     after = c.get(f"{API}/ontology/concepts/term-t-customer").json()
-    assert "Client" in after["synonyms"]
+    assert "수납" in after["synonyms"]
     # undo: the proposal is pending again and the alias decision is gone
     assert c.delete(url).status_code == 200
-    assert DecisionStore(api["store"]).get("alias", "t-customer|Client") is None
+    assert DecisionStore(api["store"]).get("alias", "t-customer|수납") is None
     assert [i["id"] for i in _agent_items(c)["items"]] == [f"ag:{pid}"]
     assert c.delete(url).status_code == 404
 
@@ -526,7 +526,7 @@ def test_rejecting_records_the_note_and_leaves_the_ontology_alone(api):  # noqa:
             {
                 "kind": "synonym",
                 "concept": "Customer",
-                "value": "Patron",
+                "value": "청구서",
                 "evidence": [{"sha256": sha, "quote": quote}],
             },
         )
@@ -541,21 +541,20 @@ def test_rejecting_records_the_note_and_leaves_the_ontology_alone(api):  # noqa:
     )
     row = Store.for_home(api["settings"].home).project().agent_proposals().get(pid)
     assert row.status == "rejected" and row.note == "no" and row.decided_by
-    # the same suggestion may come again once decided
-    again = _ok(
-        _tool(
-            c,
-            token,
-            "propose_claim",
-            {
-                "kind": "synonym",
-                "concept": "Customer",
-                "value": "Patron",
-                "evidence": [{"sha256": sha, "quote": quote}],
-            },
-        )
+    # a rejected suggestion does not come back
+    again = _tool(
+        c,
+        token,
+        "propose_claim",
+        {
+            "kind": "synonym",
+            "concept": "Customer",
+            "value": "청구서",
+            "evidence": [{"sha256": sha, "quote": quote}],
+        },
     )
-    assert again["duplicate"] is False and again["proposal"]["id"] != pid
+    assert _err(again)["error"] == "already_rejected"
+    assert len(Store.for_home(api["settings"].home).project().agent_proposals().list()) == 1
     audit = [a for a in _audit(c) if a["action"] == "review.decide"]
     assert audit and audit[0]["target"] == f"ag:{pid}"
 
@@ -577,7 +576,7 @@ def test_a_proposal_whose_concept_is_gone_cannot_be_accepted(api):  # noqa: F811
             {
                 "kind": "synonym",
                 "concept": "Customer",
-                "value": "Patron",
+                "value": "청구서",
                 "evidence": [{"sha256": sha, "quote": quote}],
             },
         )
@@ -650,5 +649,86 @@ def test_the_unique_pending_index_holds_per_project(isolated_env):
     second, outcome = p.add(row)
     assert outcome == "duplicate" and second.id == first.id
     assert p.decide(first.id, "rejected", decided_by="x")
-    assert p.add(row)[1] == "created"
+    assert p.add(row)[1] == "rejected"  # a rejected suggestion is not stored again
     assert MCP and REST  # the fixtures' constants stay imported for the module
+
+
+def test_a_quote_under_twelve_characters_is_refused(svc):  # noqa: F811
+    c, _, _ = svc
+    token, _ = _token(c)
+    res = _synonym(c, token, value="약정", evidence=[{"sha256": SHA, "quote": "고객과 맺는"}])
+    assert _err(res)["error"] == "quote_too_short"
+    res = _synonym(c, token, value="약정", evidence=[{"sha256": SHA, "quote": " 계약은   고객 "}])
+    assert _err(res)["error"] == "quote_too_short"  # measured after whitespace normalisation
+
+
+def test_a_synonym_must_appear_in_a_cited_quote(svc):  # noqa: F811
+    c, _, _ = svc
+    token, _ = _token(c)
+    res = _synonym(c, token, value="Agreement")
+    assert _err(res)["error"] == "value_not_in_evidence"
+    rest = c.post(
+        f"{REST}/proposals/claim",
+        json={
+            "kind": "synonym",
+            "concept": "term-t-c",
+            "value": "Agreement",
+            "evidence": [{"sha256": SHA, "quote": QUOTE}],
+        },
+        headers=_auth(token),
+    )
+    assert rest.status_code == 400 and rest.json()["error"] == "value_not_in_evidence"
+    assert _ok(_synonym(c, token, value="약정"))["duplicate"] is False  # in the quote
+    # a definition is not held to it (its text is the claim, the quote its source)
+    defn = _tool(
+        c,
+        token,
+        "propose_claim",
+        {
+            "kind": "definition",
+            "concept": "계약",
+            "value": "A definition with other words in it.",
+            "evidence": [{"sha256": SHA, "quote": QUOTE}],
+        },
+    )
+    assert _ok(defn)["proposal"]["kind"] == "definition"
+
+
+def test_a_rejected_suggestion_is_refused_with_409(svc):  # noqa: F811
+    c, _, _ = svc
+    token, _ = _token(c)
+    pid = _ok(_synonym(c, token, value="약정"))["proposal"]["id"]
+    store = Store.for_home(c.app.state.api.settings.home)
+    assert store.project().agent_proposals().decide(pid, "rejected", decided_by="x")
+    assert _err(_synonym(c, token, value="약정"))["error"] == "already_rejected"
+    rest = c.post(
+        f"{REST}/proposals/claim",
+        json={
+            "kind": "synonym",
+            "concept": "term-t-c",
+            "value": "약정",
+            "evidence": [{"sha256": SHA, "quote": QUOTE}],
+        },
+        headers=_auth(token),
+    )
+    assert rest.status_code == 409 and rest.json()["error"] == "already_rejected"
+
+
+def test_the_quota_holds_under_concurrent_adds(isolated_env):
+    import threading
+
+    from ontology.config import Settings
+
+    p = Store.for_home(Settings.from_env().home).project().agent_proposals()
+    outcomes: list[str] = []
+
+    def add(n: int) -> None:
+        row = Proposal(kind="synonym", concept_id="c", token_id="t", fingerprint=f"{n:064x}")
+        outcomes.append(p.add(row, quota=3)[1])
+
+    threads = [threading.Thread(target=add, args=(n,)) for n in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert outcomes.count("created") == 3 and p.count_pending("t") == 3

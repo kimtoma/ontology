@@ -15,7 +15,10 @@ Fail-closed checks, in this order:
   control or invisible format characters (a reviewer cannot see them);
 * every evidence item is ``{sha256, quote}``: the sha256 must be a stored document of the
   project and the quote -- whitespace-normalised, at most :data:`QUOTE_MAX_CHARS` --
-  must appear verbatim in one stored chunk of that document, else ``unverifiable_evidence``.
+  must appear verbatim in one stored chunk of that document, else ``unverifiable_evidence``;
+  a quote under :data:`QUOTE_MIN_CHARS` is ``quote_too_short``, and a synonym must itself
+  appear in a cited quote (``value_not_in_evidence``);
+* a suggestion a person already rejected is ``already_rejected`` (409).
   Text inside a valid quote is data: it is stored and shown, never interpreted.
 """
 
@@ -35,6 +38,8 @@ DEFINITION_MIN_CHARS, DEFINITION_MAX_CHARS = 12, 600
 STATEMENT_MAX_CHARS = 500
 NOTE_MAX_CHARS = 500
 QUOTE_MAX_CHARS = 400
+#: a quote shorter than this (after whitespace normalisation) proves nothing
+QUOTE_MIN_CHARS = 12
 EVIDENCE_MAX_ITEMS = 5
 #: pending proposals one token may hold
 PENDING_PER_TOKEN = 50
@@ -64,10 +69,14 @@ def clean_text(value: str, label: str, *, max_chars: int, min_chars: int = 1) ->
     return text
 
 
-def verify_evidence(view: Any, items: Any) -> list[dict[str, Any]]:
+def verify_evidence(
+    view: Any, items: Any, *, must_contain: str | None = None
+) -> list[dict[str, Any]]:
     """The evidence *items* (``{sha256, quote}``) checked against the stored documents and
     chunks of *view*, as stored with the proposal: ``{sha256, quote, document, path}``.
-    :class:`ProposalError` (400 ``unverifiable_evidence``) when any item does not hold."""
+    :class:`ProposalError` (400 ``unverifiable_evidence``) when any item does not hold,
+    ``quote_too_short`` for a quote under :data:`QUOTE_MIN_CHARS` characters, and
+    ``value_not_in_evidence`` when *must_contain* (a synonym) is in none of the quotes."""
     if not isinstance(items, list) or not items or len(items) > EVIDENCE_MAX_ITEMS:
         raise ProposalError(
             400, "unverifiable_evidence", f"give 1 to {EVIDENCE_MAX_ITEMS} evidence items"
@@ -102,6 +111,12 @@ def verify_evidence(view: Any, items: Any) -> list[dict[str, Any]]:
                 "unverifiable_evidence",
                 f"evidence {n}: the quote takes 1 to {QUOTE_MAX_CHARS} characters",
             )
+        if len(quote) < QUOTE_MIN_CHARS:
+            raise ProposalError(
+                400,
+                "quote_too_short",
+                f"evidence {n}: the quote takes at least {QUOTE_MIN_CHARS} characters",
+            )
         matches = [d for d in stored if d.sha256 == sha]
         if not matches:
             raise ProposalError(
@@ -124,6 +139,12 @@ def verify_evidence(view: Any, items: Any) -> list[dict[str, Any]]:
                 f"evidence {n}: the quote is not verbatim in a stored chunk of that document",
             )
         out.append({"sha256": sha, "quote": quote, "document": hit.title, "path": hit.path})
+    if must_contain is not None and not any(
+        must_contain.casefold() in e["quote"].casefold() for e in out
+    ):
+        raise ProposalError(
+            400, "value_not_in_evidence", "the proposed value appears in none of the cited quotes"
+        )
     return out
 
 
@@ -209,7 +230,7 @@ def create(
     else:
         text = clean_text(value, "statement", max_chars=STATEMENT_MAX_CHARS)
     agent_note = clean_text(note, "note", max_chars=NOTE_MAX_CHARS) if note else ""
-    checked = verify_evidence(view, evidence)
+    checked = verify_evidence(view, evidence, must_contain=text if kind == "synonym" else None)
     payload: dict[str, Any] = {key: text, "concept_name": target.name}
     if target.term_id:
         payload["term_id"] = target.term_id
@@ -232,6 +253,10 @@ def create(
         ),
         quota=PENDING_PER_TOKEN,
     )
+    if outcome == "rejected":
+        raise ProposalError(
+            409, "already_rejected", "a person already rejected this suggestion"
+        )
     if outcome == "quota":
         raise ProposalError(
             429,
