@@ -26,6 +26,13 @@ Categories, in this order:
   ``defined`` check of :mod:`ontology.ontology.quality`); accepting takes the text a
   person wrote or edited (``text``; ``POST /api/review/<id>/draft`` asks the chat model
   for a first version) and the next apply puts it in front of the concept's definitions;
+* ``agent`` (``ag:<proposal id>``): a synonym, a definition or a conflict an outside agent
+  proposed (:mod:`ontology.ontology.proposals`), with the quotes it cites. Accepting a
+  synonym records an alias decision on the Term (the next apply puts it among the Term's
+  labels), a definition the same definition decision the ``df:`` items take, a conflict
+  only marks it acknowledged (an open conflict on the concept); nothing changes the
+  ontology until a person accepts, and a proposal is never evidence. Rejecting records the
+  refusal.
 * ``folds`` (``fold:<concept id>``), listed only when asked for (``category=folds``): the
   concepts the judge folded into a Term (accepted ``same``), so a wrong merge can be
   rejected -- the next apply unfolds it and takes its synonyms off the Term.
@@ -44,7 +51,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ontology.store.alignments import AlignmentRecord, AlignmentStore
-from ontology.store.db import Store, scoped
+from ontology.store.db import Store, now_iso, scoped
 from ontology.store.decisions import (
     ACCEPT_RELATIONS,
     DEFINITION_MAX_CHARS,
@@ -65,6 +72,7 @@ CATEGORIES: tuple[str, ...] = (
     "stale_sources",
     "definitions",
     "folds",
+    "agent",
 )
 #: listed (and counted in ``total``) only when asked for: every automatic fold, and the
 #: definitions still to write (work to pick up, not a verdict waiting for a person)
@@ -79,6 +87,7 @@ PREFIX_OF: dict[str, str] = {
     "logic": "lg",
     "stale_sources": "src",
     "definitions": "df",
+    "agent": "ag",
 }
 CATEGORY_OF: dict[str, str] = {v: k for k, v in PREFIX_OF.items()}
 #: decision kind of each category (stale sources take no decision)
@@ -323,6 +332,7 @@ class Inbox:
         for otype in scoped(self.store).object_types().list("proposed"):
             self._add_object(otype)
         self._add_logic()
+        self._add_agent()
         for f in self.freshness:
             if f.get("stale"):
                 self.items[f"src:{f['name']}"] = {
@@ -365,6 +375,203 @@ class Inbox:
             "object_type": otype.to_dict(),
             "decision": decision.to_dict() if decision else None,
         }
+
+    def _add_agent(self) -> None:
+        """One item per agent proposal (pending, or decided with the decision shown)."""
+        view = scoped(self.store)
+        tokens = {t.id: t.name for t in view.agent_tokens().list_tokens()}
+        term_ids = (
+            {c.term_id for c in self.model.classes.values() if c.term_id}
+            if self.model is not None
+            else set()
+        )
+        for p in view.agent_proposals().list():
+            payload = p.payload
+            term_id = str(payload.get("term_id") or "")
+            doc_id = str(payload.get("doc_concept_id") or "")
+            name = str(payload.get("concept_name") or "")
+            if term_id:
+                concept = {
+                    "id": term_id,
+                    "node": p.concept_id,
+                    "name": name,
+                    "kind": "term",
+                    "source": "",
+                    "definition": "",
+                }
+                gone = term_id not in term_ids
+            else:
+                concept = self.concepts.get(doc_id) or {
+                    "id": doc_id,
+                    "node": p.concept_id,
+                    "name": name,
+                    "kind": "",
+                    "source": "",
+                    "definition": "",
+                }
+                gone = doc_id not in self.concepts
+            decision = None
+            if p.status != "pending":
+                decision = {
+                    "id": None,
+                    "kind": "agent",
+                    "subject_key": p.id,
+                    "decision": "accept" if p.status == "accepted" else "reject",
+                    "relation": None,
+                    "payload": {"category": "agent"},
+                    "note": p.note,
+                    "decided_by": p.decided_by or "",
+                    "decided_at": p.decided_at or "",
+                    "applied_revision": None,
+                }
+            item_id = f"ag:{p.id}"
+            self.items[item_id] = {
+                "id": item_id,
+                "category": "agent",
+                "concept": concept,
+                "term": {
+                    "id": term_id,
+                    "node": _node("term", term_id),
+                    "name": name,
+                }
+                if term_id
+                else None,
+                "relation": None,
+                "confidence": None,
+                "rationale": str(payload.get("agent_note") or ""),
+                "evidence": [
+                    {
+                        "quote": e.get("quote") or "",
+                        "document": e.get("document") or "",
+                        "path": e.get("path") or "",
+                        "page": None,
+                        "verified": True,
+                    }
+                    for e in p.evidence
+                ],
+                "suggested_action": "accept" if p.kind != "conflict" else "acknowledge",
+                "proposal": {
+                    "id": p.id,
+                    "kind": p.kind,
+                    "value": payload.get("statement" if p.kind == "conflict" else "value", ""),
+                    "token": {"id": p.token_id, "name": tokens.get(p.token_id, "")},
+                    "revision": p.revision,
+                    "created_at": p.created_at,
+                    "requested_for": p.requested_for,
+                    "stale": gone,
+                },
+                "decision": decision,
+            }
+
+    def _decide_agent(
+        self,
+        item: dict[str, Any],
+        decision: str,
+        relation: str | None,
+        term_id: str | None,
+        note: str,
+        decided_by: str,
+        text: str | None,
+    ) -> Decision:
+        """Decide an ``ag:`` item. Accepting writes the existing decision the proposal
+        stands for (an alias on the Term, a definition) -- the next apply reflects it --
+        or, for a conflict, only records it. Nothing is applied here."""
+        if relation or term_id:
+            raise ReviewError(400, "invalid_request", "relation/term_id are for alignment items")
+        if decision not in ("accept", "reject"):
+            raise ReviewError(400, "invalid_decision", "an agent item takes accept or reject")
+        proposal = item["proposal"]
+        kind, pid = proposal["kind"], proposal["id"]
+        if text is not None and not (kind == "definition" and decision == "accept"):
+            raise ReviewError(400, "invalid_request", "text is for accepting a definition")
+        if item["decision"] is not None:
+            raise ReviewError(409, "already_decided", "undo the decision first")
+        row = scoped(self.store).agent_proposals().get(pid)
+        if row is None or row.status != "pending":
+            raise ReviewError(409, "already_decided", "the proposal was decided meanwhile")
+        concept = item["concept"] or {}
+        downstream: Decision | None = None
+        if decision == "accept":
+            if proposal["stale"] and kind != "conflict":
+                raise ReviewError(
+                    409, "concept_gone", "the concept is not in the ontology any more"
+                )
+            tag = {"category": "agent", "agent_proposal": pid}
+            if kind == "synonym":
+                alias = " ".join(str(proposal["value"]).split())
+                tid = str(row.payload.get("term_id") or "")
+                downstream = Decision(
+                    "alias",
+                    alias_key(tid, alias),
+                    "accept",
+                    {**tag, "term_id": tid, "alias": alias, "concept_name": concept.get("name")},
+                    note=note,
+                    decided_by=decided_by,
+                )
+            elif kind == "definition":
+                written = " ".join((text if text is not None else proposal["value"]).split())
+                if not DEFINITION_MIN_CHARS <= len(written) <= DEFINITION_MAX_CHARS:
+                    raise ReviewError(
+                        400,
+                        "invalid_definition",
+                        f"a definition takes {DEFINITION_MIN_CHARS} to "
+                        f"{DEFINITION_MAX_CHARS} characters",
+                    )
+                downstream = Decision(
+                    "definition",
+                    str(row.payload.get("doc_concept_id") or ""),
+                    "accept",
+                    {**tag, "text": written, "drafted": False, "concept_name": concept.get("name")},
+                    note=note,
+                    decided_by=decided_by,
+                )
+        status = "accepted" if decision == "accept" else "rejected"
+        if (
+            not scoped(self.store)
+            .agent_proposals()
+            .decide(pid, status, decided_by=decided_by, note=note)
+        ):
+            raise ReviewError(409, "already_decided", "the proposal was decided meanwhile")
+        if downstream is not None:
+            try:
+                self.decisions.put(downstream)
+            except ValueError as exc:
+                scoped(self.store).agent_proposals().reopen(pid)
+                raise ReviewError(400, "invalid_request", str(exc)) from exc
+        recorded = Decision(
+            "agent",
+            pid,
+            decision,
+            {"category": "agent"},
+            note=note,
+            decided_by=decided_by,
+            decided_at=now_iso(),
+        )
+        item["decision"] = recorded.to_dict()
+        return recorded
+
+    def _undo_agent(self, pid: str) -> bool:
+        view = scoped(self.store)
+        row = view.agent_proposals().get(pid)
+        if row is None or row.status == "pending":
+            return False
+        if not view.agent_proposals().reopen(pid):
+            raise ReviewError(
+                409, "duplicate_pending", "an identical proposal is pending: decide that one"
+            )
+        for kind, key in (
+            (
+                "alias",
+                alias_key(
+                    str(row.payload.get("term_id") or ""), str(row.payload.get("value") or "")
+                ),
+            ),
+            ("definition", str(row.payload.get("doc_concept_id") or "")),
+        ):
+            held = self.decisions.get(kind, key) if key else None
+            if held is not None and held.payload.get("agent_proposal") == pid:
+                self.decisions.delete(kind, key)
+        return True
 
     def _add_logic(self) -> None:
         from ontology.logic import candidates
@@ -512,6 +719,8 @@ class Inbox:
                 '{"kind": "build", "resume": true, "sources": [...]}',
             )
         item = self.item(item_id)
+        if category == "agent":
+            return self._decide_agent(item, decision, relation, term_id, note, decided_by, text)
         kind = KIND_OF[category]
         if kind == "logic":
             return self._decide_logic(
@@ -626,6 +835,8 @@ class Inbox:
         category, subject = parse_item_id(item_id)
         if category == "stale_sources":
             raise ReviewError(400, "not_decidable", "a stale source takes no decision")
+        if category == "agent":
+            return self._undo_agent(subject)
         if category == "logic":
             from ontology.logic import candidates
 

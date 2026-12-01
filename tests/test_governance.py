@@ -250,8 +250,8 @@ def test_v12_backfills_requested_for(tmp_path):
         conn.execute("ALTER TABLE action_runs DROP COLUMN requested_for")
         conn.execute("ALTER TABLE logic_defs DROP COLUMN function_pins_json")
         conn.execute("DELETE FROM schema_version WHERE version >= 12")
-    assert store.migrate() == 16 == db.MIGRATIONS[-1][0]
-    assert store.migrate() == 16  # idempotent
+    assert store.migrate() == 17 == db.MIGRATIONS[-1][0]
+    assert store.migrate() == 17  # idempotent
     assert runs.get(direct.id).requested_for == "o@x.io"
     assert runs.get(agent.id).requested_for == "ed@x.io"
     assert runs.get(orphan.id).requested_for == ""

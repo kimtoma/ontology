@@ -629,7 +629,9 @@ repeats it: `verify_claim` retrieves the matching concepts and their quotes and 
 on; if the model's answer cannot be tied to a retrieved quote, the result is `not_found` with
 a `reason`. It never writes, and `not_found` does not mean false. The project's console route
 (`POST /api/projects/<slug>/verify`, viewers and up, 10 a minute per person) offers the same
-check. The README's
+check. Agents with a `propose` token may also suggest a synonym, a definition or a conflict
+(`propose_claim`, `report_conflict`): each needs quotes that really occur in your documents,
+lands on **Review → Agent proposals**, and changes nothing until a reviewer accepts it. The README's
 [Connect outside agents](../README.md#connect-outside-agents) has the details.
 
 ## 8. Operating a living ontology
@@ -680,6 +682,7 @@ sidebar). The categories, in plain words:
 | **Synonyms** | Names kept off a table concept's synonyms because they look like a column name, an ID or a number. | **Accept** makes the name a synonym; **Reject** keeps it off. |
 | **Sources** | A source whose files or schema changed since its last build. | **Build changed sources**. |
 | **Definitions** | Concepts whose definition says nothing yet (the **Defined** bar of the overview). Nothing waits here, and the tab is not counted in the sidebar number. | Write one or two sentences and **Save definition**. **Draft with the model** fills the box with a first version made only from what the ontology already holds about the concept; edit it before saving. It warns when the ontology does not say what the concept means. The next apply puts your text in front of the concept's definitions. |
+| **Agent proposals** | A synonym, a definition or a conflict an outside agent suggested (agents with a `propose` token), with the quotes it cites, the agent's name and the revision it saw. Counted in the sidebar number. | **Accept** a synonym or definition and the next apply uses it; **Accept** a conflict and the concept shows an open conflict, nothing else changes; **Reject** drops it. Nothing an agent suggests changes the ontology before you decide, and it is never used as evidence. |
 | **Merged** | Document concepts the model merged into a table concept by itself. Nothing waits here, and the tab is not counted in the sidebar number. | **Reject** a wrong merge: the next apply takes it apart and removes the synonym it added. |
 
 Each card shows the concept and its definition, the candidate, the model's confidence and

@@ -29,9 +29,9 @@ const isCategory = (v: string | null): v is ReviewCategory => !!v && (REVIEW_CAT
 /** The Approvals tab: pending action runs (not an inbox category of the API). */
 const APPROVALS = "approvals"
 type Tab = ReviewCategory | typeof APPROVALS
-/** The tabs in order: Approvals after Logic proposals. */
-const TABS: Tab[] = [...REVIEW_CATEGORIES.slice(0, REVIEW_CATEGORIES.indexOf("logic") + 1), APPROVALS,
-                     ...REVIEW_CATEGORIES.slice(REVIEW_CATEGORIES.indexOf("logic") + 1)]
+/** The tabs in order: Approvals, then Agent proposals, after Logic proposals. */
+const TABS: Tab[] = [...REVIEW_CATEGORIES.slice(0, REVIEW_CATEGORIES.indexOf("logic") + 1), APPROVALS, "agent",
+                     ...REVIEW_CATEGORIES.slice(REVIEW_CATEGORIES.indexOf("logic") + 1).filter((c) => c !== "agent")]
 const isStatus = (v: string | null): v is ReviewStatus => !!v && (STATUSES as string[]).includes(v)
 
 /** Typing in a field, or a shortcut with a modifier: not ours. */
@@ -167,7 +167,8 @@ export default function ReviewPage() {
         : !list.data ? <div className="grid gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28" />)}</div>
         : outOfRange ? <Skeleton className="h-28" id="review-clamping" />
         : !items.length ? (
-          <EmptyState icon={Inbox} title={status === "decided" ? t("review.empty.decided") : t("review.empty")}
+          <EmptyState icon={Inbox} title={status === "decided" ? t("review.empty.decided")
+                        : category === "agent" ? t("review.empty.agent") : t("review.empty")}
                       hint={checkedAt ? t("review.empty.hint", { time: fmtDate(checkedAt) }) : undefined} />
         ) : (
           <>

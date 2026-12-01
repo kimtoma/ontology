@@ -167,6 +167,8 @@ ROUTES = [
     ("POST", f"{BETA}/review/x:1/decision", {"decision": "accept"}, "review.decide"),
     ("DELETE", f"{BETA}/review/x:1/decision", None, "review.decide"),
     ("POST", f"{BETA}/review/df:c1/draft", None, "review.decide"),
+    ("POST", f"{BETA}/review/ag:prop_x/decision", {"decision": "accept"}, "review.decide"),
+    ("DELETE", f"{BETA}/review/ag:prop_x/decision", None, "review.decide"),
     ("POST", f"{BETA}/runs", {"kind": "apply"}, "review.apply"),
     ("GET", f"{BETA}/objects/types", None, "objects.read"),
     ("GET", f"{BETA}/objects/types/term-x", None, "objects.read"),

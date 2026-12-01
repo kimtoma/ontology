@@ -666,7 +666,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto ontology concept <id> [--revision R]` | 개념 하나: 정의, 동의어, 거절된 별칭, 정렬과 상태, 근거 인용, 검토 결정. |
 | `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | 그래프 페이지의 노드와 엣지(`--out`은 JSON을 파일로 저장). |
 | `onto review list [--category C] [--status pending\|decided\|all] [--page P] [--size N] [--json]` | 검토 대기 항목(제안, 관계, 미정렬, 동의어, 바뀐 소스)을 페이지 단위로 보여 줍니다. |
-| `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | 항목 하나에 대한 사람의 결정을 기록하거나 지웁니다. |
+| `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | 항목 하나에 대한 사람의 결정을 기록하거나 지웁니다(`ag:<id>`는 에이전트 제안, [외부 에이전트 연결](#외부-에이전트-연결) 참고). |
 | `onto apply [--force]` | 대기 중인 결정을 새 리비전에 반영합니다(결정, 병합, 스냅샷). 모델을 호출하지 않습니다. 대기 중인 결정이 없으면 리비전을 만들지 않습니다(`--force`는 강제로 만듦). |
 | `onto runs [--limit N] [--json]` | 최근 실행과 그 단계들을 보여 줍니다. |
 | `onto runs show <id>` / `logs <id> [--follow]` / `cancel <id>` | 실행 하나의 단계와 진행 상황, 로그(비밀 마스킹; `--follow`는 실행이 끝날 때까지 실시간 이벤트를 받음), 취소. `show`, `logs --follow`, `cancel`은 서비스(`up`)가 필요하며, 없으면 종료 코드 2로 끝납니다. |
@@ -823,11 +823,13 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 `get_concept`(id, 이름 또는 동의어로), `verify_claim`(진술 하나를 근거에 대조, 아래 참고), `sparql_query`(플레이그라운드와 같은 읽기 전용 검사,
 시간 제한, 행 상한), `list_exports`이고, [실행 가능한 온톨로지](#실행-가능한-온톨로지)용으로
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
-`list_actions`, `preview_action`, `get_action_run`과 유일한 쓰기 도구 `submit_action`이 있습니다.
+`list_actions`, `preview_action`, `get_action_run`과 쓰기 도구 `submit_action`, `propose_claim`,
+`report_conflict`가 있습니다(뒤의 둘은 제안만 하며, 아래 *에이전트 제안* 참고).
 모든 결과에는 답한 리비전 `revision`과 근거 `basis`(`{revision, revision_created_at,
 stale_sources, stale}`)가 들어 있습니다. `stale_sources`는 그 리비전을 빌드한 뒤 파일이나 테이블이
 바뀐 소스의 이름이고(소스 화면의 최신성 검사를 리비전마다 60초 재사용), 얻지 못하면 `stale`과
-`stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은 그대로 성공합니다.
+`stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은 그대로 성공합니다. `get_concept`에는 에이전트가
+그 개념에 대해 낸 제안의 개수 `pending_proposals`와 `open_conflicts`도 있습니다(개수만이며 제안은 근거가 아님).
 `search_concepts` 항목과 `get_concept`에는 신뢰 `status`와 근거 항목(문서 제목·`sha256`, 쪽, 인용문,
 `verified`)도 들어 있습니다: `confirmed`(사람의 수락·확인 결정이 이 리비전 이전에 반영됨), `table`(테이블·컬럼에서 온
 Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에서 그대로 확인됨), `model_unverified`.
@@ -860,6 +862,7 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 | `GET /agent/v1/concepts?q=&limit=&kind=&revision=` | `search_concepts`(`limit` 최대 50) |
 | `GET /agent/v1/concepts/{id}[?revision=]` | `get_concept` |
 | `POST /agent/v1/verify` | `verify_claim`: `{statement, concept_ids?, revision?}` |
+| `POST /agent/v1/proposals/claim`, `POST /agent/v1/proposals/conflict` | `propose_claim`: `{kind: synonym\|definition, concept, value, evidence, note?}`; `report_conflict`: `{concept, statement, evidence, note?}`(propose 또는 execute 범위) |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; 리비전 폴더 하나를 zip으로 |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |
@@ -877,8 +880,8 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 엔드포인트를 보여 주고, 토큰을 만들고 재발급하고 폐기하며, 새 토큰이 한 번 보일 때 이 설정에
 그 토큰을 채워 줍니다.
 
-**토큰 범위.** 모든 토큰은 읽을 수 있습니다(`read`). `propose`는 액션 제출도 허용하며, 그 실행은
-모두 사람의 승인을 기다립니다(액션의 승인 역할, 없으면 reviewer). `execute`(owner만 이런 토큰을
+**토큰 범위.** 모든 토큰은 읽을 수 있습니다(`read`). `propose`는 액션 제출과 동의어·정의·충돌 제안도
+허용하며, 액션 실행은 모두 사람의 승인을 기다립니다(액션의 승인 역할, 없으면 reviewer). `execute`(owner만 이런 토큰을
 만들거나 재발급할 수 있음)는 액션을 각자의 승인 규칙대로 실행합니다. 허용 목록(`--action NAME`
 또는 연결 페이지의 액션 체크박스)은 쓰기 범위를 그 액션으로 제한합니다. 토큰은 액션의 에이전트
 정책(`none`은 거부, `propose`는 항상 승인 대기)이나 토큰을 만든 사람의 현재 역할을 넘을 수 없습니다.
@@ -886,6 +889,23 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 `agent:<token id>`로 기록되며, 계정 모드에서는 그 사람이 승인할 수 없습니다([승인](#승인) 참고).
 보관된 프로젝트에서는 `submit_action`이 거부됩니다(409 `project_archived`). 개체는 최신 리비전으로 실시간 읽으므로,
 이전 리비전에 고정된 토큰은 개체·펑션·액션 도구에서 403 `revision_pinned`을 받습니다.
+
+**에이전트 제안: 에이전트는 제안하고, 사람이 결정합니다.** `propose` 또는 `execute` 범위의 토큰은
+`propose_claim`(Term의 *동의어* 80자 이내, 또는 문서 개념의 *정의* 12~600자)과 `report_conflict`(저장된
+근거가 개념과 어긋난다는 500자 이내 진술)를 호출할 수 있습니다. `read` 토큰은 `submit_action`처럼
+거부됩니다(403 `scope_required`). 제안마다 `{sha256, quote}` 근거가 1~5개 필요합니다. `sha256`은 프로젝트에
+저장된 문서(근거 항목에 담긴 지문)여야 하고, 인용문(400자 이내, 공백 정규화)은 그 문서의 저장된 청크 하나에
+글자 그대로 있어야 하며, 아니면 400 `unverifiable_evidence`이고 아무것도 저장되지 않습니다. 제어 문자나 보이지 않는
+문자가 든 텍스트는 거부됩니다(`invalid_value`). 결과는 `{proposal, duplicate}`입니다. 같은 제안이 이미 대기 중이면 새로
+만들지 않고 그것을 돌려주며(`duplicate: true`), 토큰 하나가 대기 중으로 둘 수 있는 제안은 50개입니다(429
+`proposal_quota`). 제안은 `agent_proposals` 테이블에 저장될 뿐 다른 일은 일어나지 않고, **검토 → 에이전트 제안**에
+인용문, 토큰 이름, 에이전트가 받은 리비전과 함께 나타납니다. 동의어를 **수락**하면 사람이 거절된 별칭을 수락할 때와
+같은 별칭 결정이 되어 다음 적용 때 Term의 동의어에 들어가고, 정의를 **수락**하면 정의 탭과 같은 정의 결정이 되어
+다음 적용 때 개념의 정의 맨 앞에 놓이며, 충돌을 **수락**하면 기록만 되고 개념에 열린 충돌(`open_conflicts`)로
+표시됩니다. **거절**은 거절을 기록하고(메모는 선택), **되돌리기**는 제안을 다시 열고 그 결정을 지웁니다. 제안은
+근거가 아닙니다. `verify_claim`과 `get_concept`는 제안을 읽지 않으며(`pending_proposals`와 `open_conflicts` 개수만 보임),
+제안이나 인용문 안의 글은 지시로 취급되지 않습니다. 결정에는 reviewer 역할이 필요하고, 새 제안은 감사 로그에
+기록됩니다(`proposal.create`, `via: agent`, `token_id`).
 
 ### 내보내기 형식
 

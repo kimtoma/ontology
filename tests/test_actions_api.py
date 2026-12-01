@@ -195,9 +195,16 @@ def test_token_scopes_and_agent_action_tools(client):
     assert bad.status_code == 400 and bad.json()["error"] == "invalid_scope"
     executor = c.post(f"{API}/agent/tokens", json={"name": "e", "scopes": ["execute"]}).json()
     tools = c.get(f"{API}/agent/tools").json()
-    assert tools["write_tools"] == ["submit_action"]
+    assert tools["write_tools"] == ["propose_claim", "report_conflict", "submit_action"]
     names = [t["name"] for t in tools["tools"]]
-    assert names[-4:] == ["list_actions", "preview_action", "submit_action", "get_action_run"]
+    assert names[-6:] == [
+        "list_actions",
+        "preview_action",
+        "submit_action",
+        "propose_claim",
+        "report_conflict",
+        "get_action_run",
+    ]
     # read token: lists and previews, may not submit
     err, listed = _rpc(c, reader, "list_actions", {"type": "청구"})
     assert not err and listed["actions"][0]["agent"] == "propose"

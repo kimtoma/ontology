@@ -51,7 +51,7 @@ const DIFF = {
             totals: { added: 1, removed: 0 } },
   sources: { added: [], removed: [] }, counts_delta: { classes: -1 },
 }
-const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, objects: 0, logic: 0, stale_sources: 1, definitions: 0, folds: 3, total: axioms + 2 })
+const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, objects: 0, logic: 0, stale_sources: 1, definitions: 0, folds: 3, agent: 0, total: axioms + 2 })
 const item = (n: number): ReviewItem => ({
   id: `ax:c${n}`, category: "axioms",
   concept: { id: `c${n}`, node: `concept-c${n}`, name: `계약ID${n}`, kind: "attribute", source: "quick-docs", definition: "계약 식별자." },
@@ -248,7 +248,7 @@ describe("Review page", () => {
     renderPage(<><ReviewPage /><Toaster /></>, "/review")
     const tabs = await screen.findAllByRole("tab")
     expect(tabs.map((x) => x.getAttribute("data-tab"))).toEqual(
-      ["proposals", "axioms", "unaligned", "aliases", "objects", "logic", "approvals", "stale_sources", "definitions", "folds"])
+      ["proposals", "axioms", "unaligned", "aliases", "objects", "logic", "approvals", "agent", "stale_sources", "definitions", "folds"])
     await waitFor(() => expect(screen.getByRole("tab", { name: /Merged/ })).toHaveTextContent("3"))
     // no category in the URL: the first waiting one with items, never the merges
     expect(screen.getByRole("tab", { name: /Relations/ })).toHaveAttribute("aria-selected", "true")
@@ -293,7 +293,7 @@ describe("Review page", () => {
 
   it("shows the empty state with the last-checked time", async () => {
     mockFetch(dashboardRoutes({
-      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, objects: 0, logic: 0, stale_sources: 0, definitions: 0, folds: 0, total: 0 }),
+      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, objects: 0, logic: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }),
       "GET /review/pending-count": { pending: 0, counts: { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, folds: 0, total: 0 }, unapplied: 0 },
     }))
     renderPage(<ReviewPage />, "/review")

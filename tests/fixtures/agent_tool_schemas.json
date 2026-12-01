@@ -164,6 +164,117 @@
     ],
     "type": "object"
   },
+  "propose_claim": {
+    "additionalProperties": false,
+    "properties": {
+      "concept": {
+        "description": "Concept id (term-... for a synonym, concept-... for a definition) or exact name.",
+        "maxLength": 200,
+        "type": "string"
+      },
+      "evidence": {
+        "description": "Quotes that back the proposal: each must appear verbatim in a stored chunk of that document, else 400 unverifiable_evidence.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "quote": {
+              "description": "Text copied verbatim from that document.",
+              "maxLength": 400,
+              "type": "string"
+            },
+            "sha256": {
+              "description": "sha256 of a stored document (an evidence entry's sha256).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "quote"
+          ],
+          "type": "object"
+        },
+        "maxItems": 5,
+        "minItems": 1,
+        "type": "array"
+      },
+      "kind": {
+        "enum": [
+          "synonym",
+          "definition"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "Why (optional).",
+        "maxLength": 500,
+        "type": "string"
+      },
+      "value": {
+        "description": "The synonym (80 characters) or the definition (600).",
+        "maxLength": 600,
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind",
+      "concept",
+      "value",
+      "evidence"
+    ],
+    "type": "object"
+  },
+  "report_conflict": {
+    "additionalProperties": false,
+    "properties": {
+      "concept": {
+        "description": "Concept id or exact name.",
+        "maxLength": 200,
+        "type": "string"
+      },
+      "evidence": {
+        "description": "Quotes that back the proposal: each must appear verbatim in a stored chunk of that document, else 400 unverifiable_evidence.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "quote": {
+              "description": "Text copied verbatim from that document.",
+              "maxLength": 400,
+              "type": "string"
+            },
+            "sha256": {
+              "description": "sha256 of a stored document (an evidence entry's sha256).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "quote"
+          ],
+          "type": "object"
+        },
+        "maxItems": 5,
+        "minItems": 1,
+        "type": "array"
+      },
+      "note": {
+        "description": "Why (optional).",
+        "maxLength": 500,
+        "type": "string"
+      },
+      "statement": {
+        "description": "What conflicts, in one or two sentences.",
+        "maxLength": 500,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "concept",
+      "statement",
+      "evidence"
+    ],
+    "type": "object"
+  },
   "search_concepts": {
     "additionalProperties": false,
     "properties": {

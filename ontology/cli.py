@@ -785,7 +785,7 @@ def review_list(
         None,
         "--category",
         help="proposals | axioms | unaligned | aliases | objects | logic | stale_sources | "
-        "folds (folds: only when asked for)",
+        "agent | folds (folds: only when asked for)",
     ),
     status: str = typer.Option("pending", "--status", help="pending | decided | all"),
     limit: int = typer.Option(50, "--limit", min=1, max=1000, help=msg("help.review.limit")),
@@ -915,8 +915,8 @@ def _decide(
 def review_accept(
     item_id: str = typer.Argument(
         ...,
-        help="al:<id>, ax:<id>, ob:<type>, lg:<candidate>, df:<concept id> or "
-        "alias:<term id>|<alias>",
+        help="al:<id>, ax:<id>, ob:<type>, lg:<candidate>, df:<concept id>, "
+        "ag:<agent proposal> or alias:<term id>|<alias>",
     ),
     relation: str = typer.Option(None, "--relation", help="same | related | narrower | broader"),
     term: str = typer.Option(None, "--term", help="Term id (default: the item's)."),
@@ -933,7 +933,8 @@ def review_accept(
 def review_reject(
     item_id: str = typer.Argument(
         ...,
-        help="al:<id>, ax:<id>, fold:<id>, ob:<type>, lg:<candidate> or alias:<term id>|<alias>",
+        help="al:<id>, ax:<id>, fold:<id>, ob:<type>, lg:<candidate>, ag:<agent proposal> or "
+        "alias:<term id>|<alias>",
     ),
     note: str = typer.Option("", "--note"),
 ) -> None:

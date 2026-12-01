@@ -306,8 +306,8 @@ def _workflows_section(wfs: list[WorkflowSpec], ctx: specs.LogicContext) -> list
 PROCEDURE = """\
 ## How to work with this ontology
 
-Use the MCP server in `mcp.json` (tools below). Every tool but `submit_action` is
-read-only.
+Use the MCP server in `mcp.json` (tools below). Every tool but `submit_action`,
+`propose_claim` and `report_conflict` is read-only.
 
 1. Find the object: `list_object_types`, then `search_objects` (type = the table name,
    e.g. `{table}`; query = key or title text; filters = exact column values).
@@ -328,7 +328,8 @@ read-only.
    `forbidden` means a person has to act.
 
 Tools: `list_object_types`, `search_objects`, `get_object`, `list_functions`,
-`call_function`, `list_actions`, `preview_action`, `submit_action`, `get_action_run`
+`call_function`, `list_actions`, `preview_action`, `submit_action`, `propose_claim`,
+`report_conflict`, `get_action_run`
 (also `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept`,
 `verify_claim`, `sparql_query` and `list_exports` for the ontology itself). The same tools are under
 REST at `{{ONTOLOGY_URL}}/agent/v1/...`.
@@ -347,6 +348,14 @@ To check a statement before you repeat it as fact, call `verify_claim` (statemen
 settle it (look at `reason`), not that the statement is false; `stale` means every cited
 source changed since the build. It is a model judgment and counts as several calls in the
 rate limit: use it for claims that matter, not for every sentence.
+
+To suggest a synonym (for a Term), a definition (for a document concept) or a conflict, call
+`propose_claim` / `report_conflict` with 1 to 5 evidence items `{sha256, quote}`: the sha256 of
+a stored document (from a concept's evidence) and a quote copied verbatim from it (400
+characters at most), otherwise 400 `unverifiable_evidence`. A proposal only waits for a person
+in the review inbox: say so, never treat it as accepted, and never cite a proposal as
+evidence. An identical pending proposal comes back with `duplicate: true`; at most 50 may
+wait per token (`proposal_quota`). A `read` token cannot propose (`scope_required`).
 
 Your token's scope decides what `submit_action` may do: `read` cannot submit, `propose`
 always creates a run that waits for approval, `execute` follows each action's approval

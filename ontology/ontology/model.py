@@ -713,9 +713,11 @@ def _add_decisions(
                 continue
             if d.decision == "accept":
                 hits = [r for r in cls.rejected_aliases if r.get("alias") == alias]
-                if not hits:
+                if hits:
+                    cls.rejected_aliases = [r for r in cls.rejected_aliases if r not in hits]
+                elif not (d.payload.get("agent_proposal") and alias):
                     continue
-                cls.rejected_aliases = [r for r in cls.rejected_aliases if r not in hits]
+                # an agent's synonym a person accepted was never among the rejected aliases
                 _add_unique(cls.alt_labels, alias)
             source, label = cls.documents_source, alias
         elif d.kind == "definition":

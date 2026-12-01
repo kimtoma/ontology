@@ -1450,6 +1450,8 @@ def concept_body(
         **detail,
         "status": status,
         "decisions": concept_decisions(view, concept_id),
+        # counts only: an agent's proposal is never read as evidence
+        **view.agent_proposals().concept_counts(concept_id),
     }
 
 

@@ -18,6 +18,24 @@ behaviour).
 
 ### Added
 
+- Agent proposals: agents may propose, people decide. The agent tools `propose_claim` (a
+  synonym of at most 80 characters for a Term, or a definition of 12 to 600 characters for a
+  document concept) and `report_conflict` (a statement of at most 500 characters), REST
+  `POST /agent/v1/proposals/claim|conflict`, need a token with the `propose` or `execute`
+  scope (`read`: `scope_required`) and 1 to 5 evidence items `{sha256, quote}` that must be
+  verbatim in a stored chunk of a stored document of the project (`unverifiable_evidence`
+  otherwise; control and invisible characters are refused). Proposals are stored in the new
+  `agent_proposals` table (schema v17; an identical pending proposal is returned with
+  `duplicate: true`, at most 50 pending per token: `proposal_quota`), audited
+  (`proposal.create`) and listed under **Review → Agent proposals** (`ag:<id>`, counted in the
+  badge) with the quotes, the token's name and the revision. Accepting a synonym records the
+  alias decision a person's accept of a rejected alias is, a definition the Definitions
+  tab's decision (the next apply reflects both), a conflict only records it (`get_concept`
+  `open_conflicts`); rejecting records the refusal, undo reopens. A proposal is never
+  evidence: `get_concept` and the concept API show `pending_proposals` / `open_conflicts`
+  counts only. Planted instructions in documents, quotes and values are covered by a
+  test corpus (`tests/fixtures/injection_cases.json`); docs/INVARIANTS.md gains invariant 13.
+
 - Claim check. The agent tool `verify_claim` (`POST /agent/v1/verify`) and the console route
   `POST /api/projects/<slug>/verify` (`project.read`; `/api/verify` for the default project;
   10 a minute per user, `ONTOLOGY_VERIFY_RATE_PER_MIN`) check one statement (1-500 characters)

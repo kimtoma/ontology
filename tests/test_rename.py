@@ -128,8 +128,8 @@ def test_migration_v13_rewrites_legacy_source_database_names(tmp_path):
             "WHERE pg_database LIKE 'ontology_src_%'"
         )
         conn.execute("DELETE FROM schema_version WHERE version >= 13")
-    assert store.migrate() == 16 == db.MIGRATIONS[-1][0]
-    assert store.migrate() == 16  # idempotent
+    assert store.migrate() == 17 == db.MIGRATIONS[-1][0]
+    assert store.migrate() == 17  # idempotent
     assert store.get_source("old").pg_database == "ontology_src_old"
     assert store.get_source("beta").pg_database == "ontology_src_b__x"
     assert store.get_source("none").pg_database is None

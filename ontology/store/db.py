@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from ontology.playground.store import PlaygroundStore
     from ontology.store.actions import ActionRuns
+    from ontology.store.agent_proposals import AgentProposals
     from ontology.store.agent_tokens import AgentTokens
     from ontology.store.decisions import DecisionStore
     from ontology.store.logic import LogicDefs
@@ -507,6 +508,35 @@ MIGRATIONS: list[tuple[int, Migration]] = [
             last_run_at TEXT,
             UNIQUE (project_id, mode, question)
         );
+        """,
+    ),
+    # Schema v17: proposals outside agents made (``ontology/store/agent_proposals.py``): a
+    # person decides each one in the review inbox; a proposal is never evidence.
+    (
+        17,
+        """
+        CREATE TABLE IF NOT EXISTS agent_proposals (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects (id),
+            kind TEXT NOT NULL CHECK (kind IN ('synonym', 'definition', 'conflict')),
+            concept_id TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            evidence_json TEXT NOT NULL DEFAULT '[]',
+            token_id TEXT NOT NULL,
+            requested_for TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'accepted', 'rejected')),
+            decided_by TEXT,
+            decided_at TEXT,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            revision INTEGER,
+            fingerprint TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS agent_proposals_pending_uidx
+            ON agent_proposals (project_id, fingerprint) WHERE status = 'pending';
+        CREATE INDEX IF NOT EXISTS agent_proposals_project_idx
+            ON agent_proposals (project_id, status, concept_id)
         """,
     ),
 ]
@@ -2585,6 +2615,12 @@ class ProjectStore:
         from ontology.store.logic_candidates import LogicCandidates
 
         return LogicCandidates(self.store, project_id=self.id)
+
+    def agent_proposals(self) -> AgentProposals:
+        """The project's :class:`~ontology.store.agent_proposals.AgentProposals`."""
+        from ontology.store.agent_proposals import AgentProposals
+
+        return AgentProposals(self.store, project_id=self.id)
 
     def playground(self) -> PlaygroundStore:
         """The project's :class:`~ontology.playground.store.PlaygroundStore`."""

@@ -476,7 +476,8 @@ With the samples, the judge accepts 계약 → Contracts, 고객 → Customers a
 
 `onto review list` (or `GET /api/review`) lists the items to review, and
 `onto review accept|reject|acknowledge <id>` records a decision (`acknowledge` is
-**Keep separate** in the UI). A decision overrides the align judge on every later pass.
+**Keep separate** in the UI; `ag:<id>` items are agent proposals, see
+[Connect outside agents](#connect-outside-agents)). A decision overrides the align judge on every later pass.
 `onto apply` writes a new revision with the decisions, and makes no model call.
 When nothing is pending it writes no revision (pass `--force` to write one anyway), so a
 scheduled run adds no empty revisions:
@@ -888,8 +889,9 @@ example your Tailscale hostname). The tools, the same over MCP and REST, are
 synonym), `verify_claim` (check one statement against the evidence; see below), `sparql_query` (the Playground's read-only SPARQL checks, timeout and row cap)
 and `list_exports`; for the [actionable ontology](#actionable-ontology) also
 `list_object_types`, `search_objects`, `get_object`, `list_functions`, `call_function`,
-`list_actions`, `preview_action`, `get_action_run` and the one write tool,
-`submit_action`. Every result carries the `revision` it was answered from and a `basis`:
+`list_actions`, `preview_action`, `get_action_run` and the write tools `submit_action`,
+`propose_claim` and `report_conflict` (the last two only propose: see *Agent proposals*
+below). Every result carries the `revision` it was answered from and a `basis`:
 `{revision, revision_created_at, stale_sources, stale}`, where `stale_sources` names the
 sources whose files or tables changed since that revision was built (the Sources page's
 freshness, reused for 60 s per revision; if it cannot be had, `stale` and `stale_sources`
@@ -901,7 +903,8 @@ table or column), `model_verified` (extracted from documents, every quote found 
 in its document) or `model_unverified`. `GET /api/ontology/concepts[/{id}]` returns the
 same `status`, and its evidence entries the document `sha256`.
 `get_concept`'s `decisions` show the current review state, also when an older revision is
-asked. An MCP request may batch at most 20 messages, and every tool call in a batch counts
+asked; `pending_proposals` and `open_conflicts` are counts of what agents proposed about the
+concept (counts only: a proposal is never evidence). An MCP request may batch at most 20 messages, and every tool call in a batch counts
 towards the token's rate limit.
 
 **Claim check.** `verify_claim` (`{statement, concept_ids?, revision?}`, a statement of 1 to
@@ -934,6 +937,7 @@ fails below 0.9 precision of `supported` or on any fabricated citation.
 | `GET /agent/v1/concepts?q=&limit=&kind=&revision=` | `search_concepts` (`limit` at most 50) |
 | `GET /agent/v1/concepts/{id}[?revision=]` | `get_concept` |
 | `POST /agent/v1/verify` | `verify_claim`: `{statement, concept_ids?, revision?}` |
+| `POST /agent/v1/proposals/claim`, `POST /agent/v1/proposals/conflict` | `propose_claim`: `{kind: synonym\|definition, concept, value, evidence, note?}`; `report_conflict`: `{concept, statement, evidence, note?}` (propose or execute scope) |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; one revision folder as a zip |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |
@@ -941,6 +945,30 @@ fails below 0.9 precision of `supported` or on any fabricated citation.
 | `GET /agent/v1/actions[?type=]`, `POST /agent/v1/actions/{name}/preview` | `list_actions`, `preview_action`: `{key, params?}` (returns `payload_sha256`) |
 | `POST /agent/v1/actions/{name}/submit`, `GET /agent/v1/actions/runs/{id}` | `submit_action` (write scope): `{key, params?, idempotency_key?, expected_sha256?}`; `get_action_run` |
 | `GET /agent/v1/openapi.json` | The OpenAPI description of these routes |
+
+**Agent proposals: agents may propose, people decide.** A token with the `propose` or
+`execute` scope may call `propose_claim` (a *synonym* of at most 80 characters for a Term, or a
+*definition* of 12 to 600 characters for a document concept) and `report_conflict` (a
+statement of at most 500 characters that stored evidence contradicts a concept). A `read` token
+is refused like `submit_action` (403 `scope_required`). Every proposal needs 1 to 5 evidence
+items `{sha256, quote}`: the `sha256` must be a stored document of the project (the
+fingerprint evidence entries carry) and the quote (at most 400 characters, whitespace
+normalised) must appear verbatim in one stored chunk of it, else 400
+`unverifiable_evidence` and nothing is stored. Text with control or invisible characters is
+refused (`invalid_value`). The result is `{proposal, duplicate}`: an identical pending
+proposal is returned (`duplicate: true`) instead of a second one, and a token holds at most
+50 pending proposals (429 `proposal_quota`). A proposal is stored in the `agent_proposals`
+table and nothing else happens: it appears under **Review → Agent proposals** with its
+quotes, the token's name and the revision the agent was served. **Accept** a synonym and it
+becomes the same alias decision a person's accept of a rejected alias is (the next apply puts
+it among the Term's synonyms); **Accept** a definition and it becomes the definition decision
+of the Definitions tab (the next apply puts it in front of the concept's definitions);
+**Accept** a conflict only records it, and the concept then shows an open conflict
+(`open_conflicts`). **Reject** records the refusal (with an optional note); **Undo** reopens
+it and removes the decision it made. A proposal is never evidence: `verify_claim` and
+`get_concept` never read one (only `pending_proposals` and `open_conflicts` counts), and
+nothing in a proposal or in a quote is ever treated as an instruction. Deciding needs the
+reviewer role. Each new proposal is audited (`proposal.create`, `via: agent`, `token_id`).
 
 A missing, wrong, revoked or expired token is answered 401 `{"error": "unauthorized"}`. A
 token created with `--revision R` answers every call from that revision and refuses another
@@ -954,7 +982,7 @@ a new token the one time it is shown.
 
 **Token scopes.** Every token reads (`read`). `propose` also lets the agent submit actions,
 and every such run waits for a person's approval (the action's approval role, else a
-reviewer). `execute` (only an owner may create or rotate such a token) runs actions under
+reviewer), and propose synonyms, definitions and conflicts (above). `execute` (only an owner may create or rotate such a token) runs actions under
 their own approval rules. An allow-list (`--action NAME`, or the action checkboxes on the
 Connect page) limits the write scopes to those actions. A token can never do more than an
 action's agent policy allows (`none` refuses, `propose` always waits for approval) nor

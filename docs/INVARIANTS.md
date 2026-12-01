@@ -1,6 +1,6 @@
 # Invariants
 
-Twelve properties Ontology relies on, where the code enforces them, and how they are
+Thirteen properties Ontology relies on, where the code enforces them, and how they are
 checked. The checks live in `tests/property/` (Hypothesis; `HYPOTHESIS_PROFILE=default`
 runs about 100 examples per property, `thorough` about 2000):
 
@@ -27,6 +27,7 @@ stores, FastAPI `TestClient`, fakes and pure functions.
 | 10 | Expression evaluator | holds |
 | 11 | Alignment normalization | counterexample (`norm_alias`) fixed |
 | 12 | Approval | holds; no payload SHA-256 freeze exists |
+| 13 | Agent proposals | holds; never change the ontology without a person's decision, never evidence |
 
 Commits are on branch `quality`; fixes reference the property that found them.
 
@@ -291,6 +292,30 @@ Commits are on branch `quality`; fixes reference the property that found them.
   `test_applied_equals_shown_iff_fingerprints_match` (applied iff fingerprints match) and
   `tests/test_actions.py` (`test_submit_expected_sha256`,
   `test_legacy_run_without_fingerprint_still_approves`).
+
+## 13. Agent proposals never change the ontology without a person's decision, and are never evidence
+
+- **Statement**: what an agent proposes (`propose_claim`, `report_conflict`) is stored as a
+  pending row of `agent_proposals` and nothing else: no review decision, snapshot, alias,
+  definition or confirmation is written until a person with `review.decide` accepts it; and
+  no tool reads a proposal as evidence (`get_concept` / the concept API return only the
+  `pending_proposals` and `open_conflicts` counts, `verify_claim` retrieval reads only the
+  snapshot). A quote that is not verbatim in a stored chunk of a stored document of the
+  project is refused (`unverifiable_evidence`); text planted in a stored quote or value is
+  data, shown escaped and never interpreted.
+- **Enforced**: `ontology/ontology/proposals.py` (`verify_evidence`, `clean_text`,
+  `create`), `ontology/store/agent_proposals.py` (the only writer; the unique pending
+  fingerprint index), `ontology/web/agent_api.py::_propose` (scope check: `read` is
+  refused), `ontology/web/review.py::Inbox._decide_agent` (the only code that turns a
+  proposal into a decision, through `DecisionStore.put` of an `alias` or `definition`
+  decision), `ontology/web/api.py::concept_body` (counts only).
+- **Checked**: `tests/test_agent_proposals.py` (refusals, dedupe, quota, accept/reject/undo,
+  apply, never evidence) and `tests/test_agent_injection.py` over
+  `tests/fixtures/injection_cases.json` (Korean and English planted instructions, hidden
+  zero-width text: forged quotes refused, planted text in a valid quote stored as data with
+  no decision created, `verify_claim` still fails closed), `ui/src/test/agent-proposals.test.tsx`
+  (an `<img onerror>` in every field renders as text).
+- **Result**: holds.
 
 ## Decisions: kept as they are
 

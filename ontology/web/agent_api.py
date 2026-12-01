@@ -35,8 +35,14 @@ off or no creator: owner) with the token's scopes: ``read`` (every token) refuse
 ``submit_action`` (``scope_required``); ``propose`` submits runs that always wait for
 approval; ``execute`` follows the action's approval rules; ``action:<name>`` entries limit
 both to those actions; an action's ``agent`` policy caps the mode (``none`` refuses).
-``submit_action`` is the only write tool: audited (``action.submit``, ``via: agent``,
-``token_id``) besides ``agent_calls``. Per token
+``submit_action`` writes: audited (``action.submit``, ``via: agent``, ``token_id``) besides
+``agent_calls``. ``propose_claim`` and ``report_conflict`` (scope ``propose`` or ``execute``;
+``read`` gets ``scope_required``) only *propose*: a synonym for a Term, a definition for a
+document concept or a conflict, each with 1 to 5 ``{sha256, quote}`` evidence items that
+must be verbatim in a stored chunk of a stored document (``unverifiable_evidence``). The
+proposal waits in the review inbox (``agent`` category), is audited (``proposal.create``),
+never changes the ontology until a person accepts it and is never evidence
+(:mod:`ontology.ontology.proposals`); ``get_concept`` shows only counts. Per token
 at most :func:`rate_per_min` requests a minute (429 + ``Retry-After``), request bodies up
 to :data:`MAX_BODY_BYTES` (413). Every tool call is recorded in ``agent_calls``; the raw
 token is never logged or stored.
@@ -193,6 +199,23 @@ class VerifyArgs(_Args):
     revision: int | None = Field(None, ge=1)
 
 
+class ProposeClaimArgs(_Args):
+    kind: Literal["synonym", "definition"]
+    concept: str = Field(min_length=1, max_length=200)
+    value: str = Field(min_length=1, max_length=2000)
+    #: ``[{sha256, quote}]``: checked by :func:`ontology.ontology.proposals.verify_evidence`
+    #: (``unverifiable_evidence``), so a malformed item is that error, not a schema one
+    evidence: Any = None
+    note: str | None = Field(None, max_length=2000)
+
+
+class ReportConflictArgs(_Args):
+    concept: str = Field(min_length=1, max_length=200)
+    statement: str = Field(min_length=1, max_length=2000)
+    evidence: Any = None
+    note: str | None = Field(None, max_length=2000)
+
+
 class SparqlArgs(_Args):
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     limit: int = Field(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT)
@@ -264,6 +287,31 @@ _ACTION_PROPS = {
         "maxProperties": 20,
         "description": "Parameter values (defaults apply to the ones left out).",
     },
+}
+
+
+_EVIDENCE_PROP = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 5,
+    "items": {
+        "type": "object",
+        "properties": {
+            "sha256": {
+                "type": "string",
+                "description": "sha256 of a stored document (an evidence entry's sha256).",
+            },
+            "quote": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "Text copied verbatim from that document.",
+            },
+        },
+        "required": ["sha256", "quote"],
+        "additionalProperties": False,
+    },
+    "description": "Quotes that back the proposal: each must appear verbatim in a stored "
+    "chunk of that document, else 400 unverifiable_evidence.",
 }
 
 #: name, description, input schema and argument model of every tool, in listing order
@@ -487,6 +535,57 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
         SubmitActionArgs,
     ),
     (
+        "propose_claim",
+        "WRITE (proposal only): suggest a synonym for a Term (at most 80 characters) or a "
+        "definition for a document concept (12 to 600 characters), with 1 to 5 verbatim "
+        "quotes from stored documents as evidence. Needs a token with the propose or execute "
+        "scope. The suggestion waits in the review inbox: it changes nothing until a person "
+        "accepts it, and is never evidence (no tool reads it as such). An identical pending "
+        "proposal is returned with duplicate: true; at most 50 pending per token "
+        "(proposal_quota).",
+        {
+            "kind": {"type": "string", "enum": ["synonym", "definition"]},
+            "concept": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Concept id (term-... for a synonym, concept-... for a "
+                "definition) or exact name.",
+            },
+            "value": {
+                "type": "string",
+                "maxLength": 600,
+                "description": "The synonym (80 characters) or the definition (600).",
+            },
+            "evidence": _EVIDENCE_PROP,
+            "note": {"type": "string", "maxLength": 500, "description": "Why (optional)."},
+        },
+        ProposeClaimArgs,
+    ),
+    (
+        "report_conflict",
+        "WRITE (proposal only): report that stored evidence contradicts a concept's "
+        "definition or relations: a statement (at most 500 characters) with 1 to 5 verbatim "
+        "quotes from stored documents. Needs a token with the propose or execute scope. A "
+        "person reviews it; accepting only records it as an open conflict on the concept "
+        "(get_concept: open_conflicts), the ontology is not changed. Never evidence.",
+        {
+            "concept": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Concept id or exact name.",
+            },
+            "statement": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "What conflicts, in one or two sentences.",
+            },
+            "evidence": _EVIDENCE_PROP,
+            "note": {"type": "string", "maxLength": 500, "description": "Why (optional)."},
+        },
+        ReportConflictArgs,
+    ),
+    (
         "get_action_run",
         "One action run by id (from submit_action): its status (applied, pending_approval, "
         "rejected, failed, reverted), approval, effects and notifications. Read-only.",
@@ -504,10 +603,12 @@ _REQUIRED = {
     "call_function": ["name", "key"],
     "preview_action": ["name", "key"],
     "submit_action": ["name", "key"],
+    "propose_claim": ["kind", "concept", "value", "evidence"],
+    "report_conflict": ["concept", "statement", "evidence"],
     "get_action_run": ["id"],
 }
 #: tools that change data (``agent/tools`` lists them; their calls are audited)
-WRITE_TOOLS = frozenset({"submit_action"})
+WRITE_TOOLS = frozenset({"submit_action", "propose_claim", "report_conflict"})
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -944,6 +1045,83 @@ class AgentService:
             "created": created,
         }
 
+    def _propose(
+        self,
+        token: AgentToken,
+        kind: str,
+        concept: str,
+        value: str,
+        evidence: Any,
+        note: str | None,
+    ) -> dict[str, Any]:
+        from ontology.ontology import proposals
+        from ontology.web.projects import audit
+
+        if write_mode(token.scopes) is None:
+            raise ToolError(
+                403, "scope_required", "this token may only read (scope propose or execute)"
+            )
+        if self.creator_role(token) is None:
+            raise ToolError(403, "forbidden", "the token's creator has no access any more")
+        view = self.project(token)
+        current = self.api.store.get_project(view.id)
+        if current is not None and current.archived:
+            raise ToolError(
+                409,
+                "project_archived",
+                f"project {view.project.slug!r} is archived: unarchive it to change it",
+            )
+        revision = self._served(token)
+        _, model, _ = self.api.concepts(self._revision(token, None), project=view)
+        try:
+            row, outcome = proposals.create(
+                view,
+                model,
+                kind=kind,
+                concept=concept,
+                value=value,
+                evidence=evidence,
+                note=note,
+                token_id=token.id,
+                requested_for=self.creator_email(token),
+                revision=revision,
+            )
+        except proposals.ProposalError as exc:
+            raise ToolError(exc.status, exc.code, exc.message) from exc
+        if outcome == "created":
+            try:
+                audit(
+                    view.store,
+                    "proposal.create",
+                    f"agent:{token.id}",
+                    None,
+                    "agent",
+                    "",
+                    project_id=view.id,
+                    target=row.id,
+                    detail={
+                        "kind": kind,
+                        "concept": row.concept_id,
+                        "via": "agent",
+                        "token_id": token.id,
+                    },
+                )
+            except Exception:  # noqa: BLE001 - the proposal already committed
+                logger.exception("audit of proposal %s failed", row.id)
+        return {
+            "revision": revision,
+            "proposal": proposals.public(row),
+            "duplicate": outcome == "duplicate",
+        }
+
+    def _tool_propose_claim(self, token: AgentToken, args: ProposeClaimArgs) -> dict[str, Any]:
+        return self._propose(token, args.kind, args.concept, args.value, args.evidence, args.note)
+
+    def _tool_report_conflict(self, token: AgentToken, args: ReportConflictArgs) -> dict[str, Any]:
+        return self._propose(
+            token, "conflict", args.concept, args.statement, args.evidence, args.note
+        )
+
     def _tool_get_action_run(self, token: AgentToken, args: GetActionRunArgs) -> dict[str, Any]:
         from ontology.logic import actions
 
@@ -982,10 +1160,19 @@ class AgentService:
         allowed = allowed_actions(token.scopes)
         if allowed and mode:
             scope += f"It may submit only these actions: {', '.join(allowed)}. "
+        propose = (
+            "propose_claim and report_conflict suggest a synonym, a definition or a conflict "
+            "with verbatim quotes from stored documents; a person decides in the review "
+            "inbox and a proposal is never evidence. "
+            if mode
+            else "propose_claim and report_conflict are refused. "
+        )
         return (
             text + "Every tool reads, except submit_action, which writes (audited, revertible; "
-            "sources are never written). "
+            "sources are never written), and propose_claim / report_conflict, which only "
+            "propose. "
             + scope
+            + propose
             + (
                 "Start with get_ontology_summary or search_concepts, then get_concept for "
                 "definitions, relations and evidence (every answer has `basis`: its revision "
@@ -1337,6 +1524,14 @@ def build_router(service: AgentService) -> APIRouter:
     async def rest_submit_action(request: Request, name: str) -> Response:
         return await rest_body(request, "submit_action", {"name": name})
 
+    @router.post(f"{REST_PREFIX}/proposals/claim", include_in_schema=False)
+    async def rest_propose_claim(request: Request) -> Response:
+        return await rest_body(request, "propose_claim", {})
+
+    @router.post(f"{REST_PREFIX}/proposals/conflict", include_in_schema=False)
+    async def rest_report_conflict(request: Request) -> Response:
+        return await rest_body(request, "report_conflict", {})
+
     @router.get(f"{REST_PREFIX}/exports", include_in_schema=False)
     async def rest_exports(request: Request) -> Response:
         return await rest(request, "list_exports", query(request))
@@ -1475,6 +1670,28 @@ def openapi_schema() -> dict[str, Any]:
                     "required": True,
                     "content": {
                         "application/json": {"schema": tools["sparql_query"]["inputSchema"]}
+                    },
+                },
+            )
+        },
+        f"{REST_PREFIX}/proposals/claim": {
+            "post": op(
+                tools["propose_claim"]["description"],
+                requestBody={
+                    "required": True,
+                    "content": {
+                        "application/json": {"schema": tools["propose_claim"]["inputSchema"]}
+                    },
+                },
+            )
+        },
+        f"{REST_PREFIX}/proposals/conflict": {
+            "post": op(
+                tools["report_conflict"]["description"],
+                requestBody={
+                    "required": True,
+                    "content": {
+                        "application/json": {"schema": tools["report_conflict"]["inputSchema"]}
                     },
                 },
             )

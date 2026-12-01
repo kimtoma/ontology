@@ -144,7 +144,7 @@ def test_v14_keeps_earlier_conversations_readable_by_the_project(isolated_env):
         conn.execute("UPDATE playground_conversations SET visibility = 'private'")
         conn.execute("ALTER TABLE playground_conversations DROP COLUMN visibility")
         conn.execute("DELETE FROM schema_version WHERE version >= 14")
-    assert store.migrate() == 16
+    assert store.migrate() == 17
     rows = pstore.PlaygroundStore(store).list_conversations("s", viewer="usr_someone")
     assert [(r["title"], r["visibility"], r["owner_id"]) for r in rows] == [
         ("old", "project", None)

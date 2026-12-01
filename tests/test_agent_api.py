@@ -208,6 +208,8 @@ def test_mcp_initialize_ping_and_tools_list(agent):
         "list_actions",
         "preview_action",
         "submit_action",
+        "propose_claim",
+        "report_conflict",
         "get_action_run",
     ]
     assert all(t["description"] and t["inputSchema"]["type"] == "object" for t in tools)
@@ -393,6 +395,8 @@ def test_openapi_lists_only_agent_routes(agent):
         f"{REST}/actions/{{name}}/preview",
         f"{REST}/actions/{{name}}/submit",
         f"{REST}/actions/runs/{{id}}",
+        f"{REST}/proposals/claim",
+        f"{REST}/proposals/conflict",
     }
     assert spec["components"]["securitySchemes"]["bearer"]["scheme"] == "bearer"
     # the agent routes stay out of the service's own schema

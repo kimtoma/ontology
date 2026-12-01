@@ -152,6 +152,23 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   concept is `confirmed` when an accept/acknowledge/definition decision was applied to a
   revision <= the served one, else `model_verified` when it has evidence and every quote is
   verified, else `model_unverified`). The concept API returns the same `status`.
+- Agent proposals (`ontology/proposals.py`, `store/agent_proposals.py` schema v17 table
+  `agent_proposals`, tools `propose_claim` / `report_conflict`, REST `/agent/v1/proposals/*`,
+  review category `agent`, items `ag:<id>` in `web/review.py`): agents may propose, people
+  decide. A proposal is checked fail-closed (concept resolves to a Term for a synonym, a
+  document concept for a definition; text normalised, capped and free of control/invisible
+  characters; every evidence item `{sha256, quote}` names a stored document of the project
+  and a quote found verbatim, after whitespace normalisation, in one of its chunks) and then
+  only stored: pending, with token id, the token creator, the served revision and a
+  fingerprint (SHA-256 of kind + concept + payload; unique per project among pending rows,
+  so a duplicate returns the pending one). A token holds <= 50 pending (`proposal_quota`).
+  Deciding is `review.decide`: accepting a synonym writes the existing `alias` decision
+  (`<term id>|<alias>`, payload `agent_proposal`; `model._add_decisions` adds it to the
+  Term's labels even though it was never among the rejected aliases), a definition the
+  existing `definition` decision, a conflict only the status (counted as `open_conflicts`
+  by `get_concept`); undo reopens it and deletes the decision it wrote. No tool reads a
+  proposal as evidence: `get_concept` and the concept API return `pending_proposals` and
+  `open_conflicts` counts only, and `verify_claim` retrieval is unchanged.
 - Claim check (`ontology/verify.py`, `web/verify_api.py`; tool `verify_claim`, route
   `POST /api/projects/<slug>/verify`, permission `project.read`): read-only. Retrieval is
   deterministic over the served snapshot (concepts whose name/synonym the statement mentions
@@ -798,10 +815,11 @@ extraction costs model usage in proportion to the number of rule/process concept
 `store/agent_tokens.py::normalize_scopes` orders a token's scopes: `read` always, then
 `propose` / `execute`, then up to an `action:<name>` allow-list (at most 30 entries).
 `write_mode` is the highest write scope (or none); `allowed_actions` the allow-list (none:
-every action). Only owners may create a token with `execute`. `submit_action` is the only
-write tool (`WRITE_TOOLS`): a `read` token gets `scope_required`; every call is recorded
-in `agent_calls` and a submit is also audited (`action.submit`, `via: agent`,
-`token_id`). The object and action tools read live rows through the latest snapshot, so a
+every action). Only owners may create a token with `execute`. The write tools (`WRITE_TOOLS`) are
+`submit_action`, `propose_claim` and `report_conflict`: a `read` token gets
+`scope_required`; every call is recorded in `agent_calls`, a submit is also audited
+(`action.submit`, `via: agent`, `token_id`) and a new proposal too (`proposal.create`).
+The two proposal tools never change the ontology: a person's review decision does. The object and action tools read live rows through the latest snapshot, so a
 revision-pinned token may use them only while its pin is the latest revision.
 
 ### Skill export

@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { keys, retryServerErrors } from "@/hooks/queries"
 import { api, DECISION_WORD, type ConceptDecision, type ConceptDetail, type Origin } from "@/lib/api"
-import { fmtDate, type MessageKey, t, tx, useT } from "@/i18n"
+import { fmtDate, type MessageKey, t, tn, tx, useT } from "@/i18n"
 import { CKIND_LABEL, ORIGIN_LABEL, REL_LABEL } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 
@@ -172,6 +172,7 @@ export function ConceptBody({ c, omitBasics = false, onOpen, hideDecisions = fal
         ) : <p className="text-sm text-muted-foreground">{t("concept.noAlignment")}</p>}
       </Section>
       {!hideDecisions && <DecisionState c={c} />}
+      {!hideDecisions && <AgentNotes c={c} />}
       {c.relations.length > 0 && (
         <Section title={t("concept.relations", { n: c.relations.length })} id="relations">
           <ul className="grid gap-1 text-sm">
@@ -231,6 +232,25 @@ function DecisionLine({ d }: { d: ConceptDecision }) {
         {category && <> · <Link to={`/review?category=${category}&status=decided`} className="underline underline-offset-4">{t("concept.decision.open")}</Link></>}
       </span>
     </li>
+  )
+}
+
+/** Counts of what agents said about this concept: conflicts a person acknowledged and
+    proposals still waiting. Counts only: a proposal is never shown as the concept's own. */
+function AgentNotes({ c }: { c: ConceptDetail }) {
+  const conflicts = c.open_conflicts ?? 0
+  const pending = c.pending_proposals ?? 0
+  if (!conflicts && !pending) return null
+  return (
+    <Section title={t("concept.agent.title")} id="agent-notes">
+      <ul className="grid gap-1 text-sm" id="concept-agent-notes">
+        {conflicts > 0 && <li data-open-conflicts={conflicts}>{tn("concept.agent.conflicts", conflicts)}</li>}
+        {pending > 0 && <li data-pending-proposals={pending}>{tn("concept.agent.pending", pending)}</li>}
+      </ul>
+      <Link to="/review?category=agent" className="mt-1 inline-block text-xs underline underline-offset-4">
+        {t("concept.agent.open")}
+      </Link>
+    </Section>
   )
 }
 

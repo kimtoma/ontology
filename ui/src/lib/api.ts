@@ -262,6 +262,9 @@ export interface ConceptDetail extends ConceptItem {
   evidence: Evidence[]
   /** review decisions about this concept (web/concept_decisions.py; older services: absent) */
   decisions?: ConceptDecision[]
+  /** agent proposals waiting for a person, and conflicts a person accepted (counts only) */
+  pending_proposals?: number
+  open_conflicts?: number
 }
 
 export interface ConceptDecision {
@@ -343,18 +346,18 @@ export interface AgentTools {
 
 export type ReviewCategory =
   | "proposals" | "axioms" | "unaligned" | "aliases" | "objects" | "logic" | "stale_sources"
-  | "definitions" | "folds"
+  | "definitions" | "folds" | "agent"
 /** The review tabs. `definitions` (concepts whose definition is still to write) and `folds`
     (automatic merges a person may reject) are listed only when asked for and never counted
     in the badge total. */
 export const REVIEW_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "definitions", "folds",
+  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "definitions", "folds", "agent",
 ]
 /** The categories that wait for a person (the badge and the Overview counts). */
 export const WAITING_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources",
+  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "agent",
 ]
-export type DecisionKind = "alignment" | "alias" | "concept" | "object" | "logic" | "definition"
+export type DecisionKind = "alignment" | "alias" | "concept" | "object" | "logic" | "definition" | "agent"
 export type DecisionValue = "accept" | "reject" | "acknowledge"
 /** The UI word of a decision value: the API's `acknowledge` reads "Keep separate". */
 export const DECISION_WORD: Record<DecisionValue, "accept" | "reject" | "keepSeparate"> = {
@@ -417,6 +420,24 @@ export interface ReviewItem {
   object_type?: ObjectType
   /** logic (`lg:<candidate>`): the proposed definition */
   logic?: LogicCandidate
+  /** agent (`ag:<proposal>`): what an outside agent suggested; a person decides */
+  proposal?: AgentProposal
+}
+
+/** An agent's suggestion (web/review.py `agent` items). Every string is the agent's:
+    render it as text only. */
+export interface AgentProposal {
+  id: string
+  kind: "synonym" | "definition" | "conflict"
+  /** the synonym, the definition or the conflict statement */
+  value: string
+  token: { id: string; name: string }
+  /** the revision the agent was served */
+  revision: number | null
+  created_at: string
+  requested_for: string
+  /** the concept it is about left the ontology: it can only be rejected */
+  stale: boolean
 }
 
 export type ReviewCounts = Record<ReviewCategory, number> & { total: number }
