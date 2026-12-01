@@ -1178,9 +1178,26 @@ def pending_approvals(view: Any, caller: Caller) -> int:
     return sum(1 for r in pending if may_decide(r, caller))
 
 
-def run_dict(run: ActionRun, caller: Caller | None = None) -> dict[str, Any]:
-    """A run as the API shows it (``can_approve`` for *caller* while pending)."""
+def token_names(view: Any) -> dict[str, str]:
+    """Agent token id -> name for the project (never the secret or its hash)."""
+    return {t.id: t.name for t in view.agent_tokens().list_tokens()}
+
+
+def run_dict(
+    run: ActionRun,
+    caller: Caller | None = None,
+    names: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """A run as the API shows it (``can_approve`` for *caller* while pending).
+
+    ``requested_by_label`` is who to show: an agent run's token name (*names*, from
+    :func:`token_names`) or, when the token is gone or *names* is not given, ``requested_by``.
+    """
     out = run.to_dict()
+    label = run.requested_by
+    if run.via == "agent" and run.token_id and names:
+        label = names.get(run.token_id) or label
+    out["requested_by_label"] = label
     if caller is not None:
         out["can_approve"] = run.status == "pending_approval" and may_decide(run, caller)
         out["can_revert"] = run.status == "applied" and caller.via != "agent"

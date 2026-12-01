@@ -337,6 +337,30 @@ def aenv(isolated_env, backend, monkeypatch):
     actions.wait_notifications()
 
 
+def test_agent_run_shows_token_name_and_falls_back_to_id(client):
+    c, store = client
+    made = c.post(
+        f"{API}/agent/tokens",
+        json={"name": "billing-agent", "scopes": ["propose"], "actions": [ACTION]},
+    ).json()
+    err, sub = _rpc(
+        c, made["token"], "submit_action", {"name": ACTION, "key": "INV-2", "params": {"단계": 1}}
+    )
+    assert not err
+    run_id, token_id = sub["run"]["id"], made["record"]["id"]
+    got = c.get(f"{API}/actions/runs/{run_id}").json()["run"]
+    assert got["requested_by"] == f"agent:{token_id}"
+    assert got["requested_by_label"] == "billing-agent"
+    listed = c.get(f"{API}/actions/runs", params={"status": "pending_approval"}).json()["runs"]
+    assert [r["requested_by_label"] for r in listed if r["id"] == run_id] == ["billing-agent"]
+    assert made["token"] not in json.dumps(got) and "token_hash" not in json.dumps(got)
+    # a UI run keeps its requester; a deleted token falls back to the id
+    with sqlite3.connect(store.path) as conn:
+        conn.execute("DELETE FROM agent_tokens WHERE id = ?", (token_id,))
+    gone = c.get(f"{API}/actions/runs/{run_id}").json()["run"]
+    assert gone["requested_by_label"] == f"agent:{token_id}"
+
+
 def test_accounts_permissions_and_four_eyes(aenv):
     viewer = aenv.client("v@x.io", "viewer")
     reviewer = aenv.client("r@x.io", "reviewer")

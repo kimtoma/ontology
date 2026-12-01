@@ -105,7 +105,8 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
         runs = ctx.store.action_runs().list(
             status=status, action=action, object_key=key, object_type=type, limit=limit
         )
-        return {"runs": [actions.run_dict(r, caller) for r in runs]}
+        names = actions.token_names(ctx.store)
+        return {"runs": [actions.run_dict(r, caller, names) for r in runs]}
 
     @router.get("/actions/runs/{run_id}")
     def get_run(run_id: str, request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:
@@ -115,7 +116,10 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
             raise ApiError(404, "unknown_run", f"no action run {run_id[:80]!r}")
         caller = caller_of(request, ctx, api.settings)
         edits = [e.to_dict() for e in ctx.store.object_edits().by_run(run.id)]
-        return {"run": actions.run_dict(run, caller), "edits": edits}
+        return {
+            "run": actions.run_dict(run, caller, actions.token_names(ctx.store)),
+            "edits": edits,
+        }
 
     @router.post("/actions/{name}/preview")
     @allowed_when_archived
@@ -152,7 +156,10 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
             )
         )
         return JSONResponse(
-            {"run": actions.run_dict(run, caller), "created": created},
+            {
+                "run": actions.run_dict(run, caller, actions.token_names(ctx.store)),
+                "created": created,
+            },
             status_code=201 if created else 200,
         )
 
@@ -165,7 +172,7 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
                 api.settings, ctx.store, run_id, caller, mailer=mailer_of(request)
             )
         )
-        return {"run": actions.run_dict(run, caller)}
+        return {"run": actions.run_dict(run, caller, actions.token_names(ctx.store))}
 
     @router.post("/actions/runs/{run_id}/reject")
     def reject(
@@ -175,7 +182,7 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
         req = body_of(RejectIn, body or {})
         caller = caller_of(request, ctx, api.settings)
         run = object_call(lambda: actions.reject(ctx.store, run_id, caller, req.note))
-        return {"run": actions.run_dict(run, caller)}
+        return {"run": actions.run_dict(run, caller, actions.token_names(ctx.store))}
 
     @router.post("/actions/runs/{run_id}/revert")
     def revert(
@@ -187,4 +194,4 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
         run = object_call(
             lambda: actions.revert(api.settings, ctx.store, run_id, caller, force=req.force)
         )
-        return {"run": actions.run_dict(run, caller)}
+        return {"run": actions.run_dict(run, caller, actions.token_names(ctx.store))}

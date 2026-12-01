@@ -127,7 +127,7 @@ export function ApprovalCard({ run, onOpen, decisions }: {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{t("logic.run.requestedBy")}</span>
-        <ViaBadge via={run.via} who={run.requested_by} />
+        <ViaBadge via={run.via} who={run.requested_by_label ?? run.requested_by} />
         <span title={fmtDate(run.created_at)}>· {fmtDate(run.created_at)}</span>
         {run.approval_role && <span>· {t("logic.run.needsRole", { role: roleText(run.approval_role) })}</span>}
       </div>
@@ -217,7 +217,7 @@ function ActionRunBody({ runId }: { runId: string }) {
                   </Link>
                 </dd>
                 <dt className="text-muted-foreground">{t("logic.run.requestedBy")}</dt>
-                <dd><ViaBadge via={run.via} who={run.requested_by} /></dd>
+                <dd><ViaBadge via={run.via} who={run.requested_by_label ?? run.requested_by} /></dd>
                 <dt className="text-muted-foreground">{t("logic.run.created")}</dt>
                 <dd>{fmtDate(run.created_at)}</dd>
                 {run.approval_role && (

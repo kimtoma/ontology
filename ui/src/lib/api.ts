@@ -1372,6 +1372,8 @@ export interface ActionRun {
   params: Record<string, unknown>
   status: ActionRunStatus | string
   requested_by: string
+  /** Who to show: the agent token's name (the id once the token is deleted) */
+  requested_by_label?: string
   /** ui | cli | agent | workflow */
   via: string
   token_id: string | null

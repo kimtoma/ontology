@@ -179,7 +179,7 @@ function RunsTab({ onOpenActionRun, onOpenWorkflowRun }: { onOpenActionRun: (id:
                     {r.preview?.object_type_label || r.object_type} · {r.object_key}
                   </Link>
                   <span className="text-xs text-muted-foreground">{Object.entries(r.params).map(([k, v]) => `${k}=${fmtValue(v)}`).join(", ")}</span>
-                  <ViaBadge via={r.via} who={r.requested_by} />
+                  <ViaBadge via={r.via} who={r.requested_by_label ?? r.requested_by} />
                   <span className="text-xs text-muted-foreground">{fmtDate(r.created_at)}</span>
                   <StateBadge status={r.status} className="ml-auto" />
                   {(r.can_approve || r.can_revert) && (

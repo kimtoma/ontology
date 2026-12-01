@@ -610,7 +610,7 @@ describe("Logic page", () => {
   it("lists action runs with filters and starts an extraction", async () => {
     const user = userEvent.setup()
     const { calls } = mockFetch(routes({
-      "GET /actions/runs": { runs: [RUN(), RUN({ id: "act_10", status: "applied", can_approve: false, can_revert: true, via: "agent", requested_by: "token:cursor" })] },
+      "GET /actions/runs": { runs: [RUN(), RUN({ id: "act_10", status: "applied", can_approve: false, can_revert: true, via: "agent", requested_by: "agent:tok_b2a3e8b279c3", requested_by_label: "billing-agent" }), RUN({ id: "act_11", via: "agent", requested_by: "agent:tok_gone" })] },
       "GET /workflows/runs": { runs: [] },
       "POST /runs": { run_id: "lr1" },
       "GET /runs/lr1": { id: "lr1", kind: "logic", status: "running", started_at: NOW, finished_at: null, error: null, params: {},
@@ -619,6 +619,9 @@ describe("Logic page", () => {
     renderAt(<LogicPage />, "/logic?tab=runs", "editor")
     const list = await found("#action-runs")
     expect(list.querySelector("[data-action-run=act_10] [data-via=agent]")).toHaveTextContent("Agent")
+    expect(list.querySelector("[data-action-run=act_10] [data-via=agent]")).toHaveTextContent("billing-agent")
+    expect(list.querySelector("[data-action-run=act_10]")).not.toHaveTextContent("tok_b2a3e8b279c3")
+    expect(list.querySelector("[data-action-run=act_11] [data-via=agent]")).toHaveTextContent("agent:tok_gone")
     expect(within(list.querySelector<HTMLElement>("[data-action-run=act_10]")!).getByRole("button", { name: "Revert" })).toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText("Status"), "applied")
     await waitFor(() => expect(calls.some((c) => c.url.includes("status=applied"))).toBe(true))
