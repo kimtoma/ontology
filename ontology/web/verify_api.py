@@ -138,7 +138,11 @@ def add_verify_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     from ontology.web.projects import ProjectContext, allowed_when_archived
 
     Ctx = Depends(ctx_dep)  # noqa: N806 - a dependency marker shared by the handlers
-    rate = UserRate()
+    # one limiter for the service: the router is built once per route prefix (the
+    # default project's /api aliases and /api/projects/<slug>), and the limit is per user
+    rate = getattr(api, "_verify_rate", None)
+    if rate is None:
+        rate = api._verify_rate = UserRate()
 
     @router.post("/verify")
     @allowed_when_archived
@@ -149,7 +153,7 @@ def add_verify_routes(router: Any, api: Any, ctx_dep: Any) -> None:
             req = VerifyIn.model_validate(body)
         except ValidationError as exc:
             raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
-        wait = rate.retry_after(f"{ctx.id}:{ctx.user_id or ctx.actor}")
+        wait = rate.retry_after(str(ctx.user_id or ctx.actor))  # per user, not per project
         if wait is not None:
             raise ApiError(
                 429,

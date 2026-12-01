@@ -557,3 +557,14 @@ def test_default_rate_is_ten_a_minute(monkeypatch):
     assert verify_api.rate_per_min() == 10
     monkeypatch.setenv("ONTOLOGY_VERIFY_RATE_PER_MIN", "junk")
     assert verify_api.rate_per_min() == 10
+
+
+def test_console_rate_limit_is_per_user_not_per_project(svc, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_VERIFY_RATE_PER_MIN", "2")
+    c, _, _ = svc
+    assert c.post("/api/projects", json={"slug": "beta", "name": "Beta"}).status_code in (200, 201)
+    for _ in range(2):
+        assert c.post("/api/verify", json={"statement": CLAIM}).status_code == 200
+    # another project does not get a fresh allowance for the same user
+    resp = c.post("/api/projects/beta/verify", json={"statement": CLAIM})
+    assert resp.status_code == 429 and resp.json()["error"] == "rate_limited"
