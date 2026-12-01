@@ -1077,6 +1077,17 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
         return {"revisions": revision_list(ctx.store, limit)}
 
+    @router.get("/ontology/quality")
+    def ontology_quality(
+        revision: int | None = Query(None, ge=1), ctx: ProjectContext = Ctx
+    ) -> dict[str, Any]:
+        """How complete the snapshot is: connected, defined, evidenced and grounded
+        concepts, with the first ones that are not (``ontology/quality.py``)."""
+        from ontology.ontology.quality import quality
+
+        head, model = api.snapshot(revision, project=ctx.store)
+        return {"revision": head.revision, **quality(model)}
+
     @router.get("/ontology/diff")
     def ontology_diff(
         from_: int | None = Query(None, alias="from", ge=1),

@@ -580,6 +580,10 @@ Claude Desktop·Cursor, curl용 설정에 그 토큰을 채워 바로 복사할 
   ("클래스 추가 2건 · 클래스 삭제 1건 · 클래스 변경 3건"). **변경 내역 보기**가 목록을 보여 줍니다.
 - **확인이 필요한 항목**: 검토 분류별 대기 수와 처음 다섯 건. 그 자리에서 바로 수락하거나 거절할
   수 있습니다.
+- **완성도**: 온톨로지에 아직 비어 있는 곳을 기준별 막대로 보여 줍니다. 다른 개념과 연결된 개념,
+  위치 설명 말고 뜻을 적은 정의가 있는 개념, 검증된 인용문이 붙은 개념, 그리고 정형 데이터가
+  있으면 데이터의 용어와 이어진 개념의 비율입니다. 기준을 펼치면 먼저 채울 개념이 나오고, 누르면
+  그 개념 화면이 열립니다.
 - **소스**: 소스마다 마지막 빌드 이후 바뀌었는지를 쉬운 말로 보여 줍니다("파일 3개 추가, 1개 변경",
   "데이터베이스 스키마 변경"). **변경분 반영 빌드**는 그 소스만 다시 빌드하고 나머지 단계는 그대로
   둡니다(이어서 실행하는 빌드).
@@ -643,7 +647,7 @@ quickstart 샘플에서 1초 미만입니다(큰 온톨로지에서는 약 1분,
 
 | 페이지 | 명령 |
 |---|---|
-| 개요 | `uv run onto ontology`, `ontology diff`, `review list`, `source freshness`, `runs` |
+| 개요 | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | 검토 | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
 | 소스 | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
 | 빌드 | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(서비스)*, `runs logs <id>`, `runs logs <id> --follow` *(서비스)*, `runs cancel <id>` *(서비스)* |

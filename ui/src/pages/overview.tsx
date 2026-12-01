@@ -105,6 +105,59 @@ function OntologyCard({ o, now, className }: { o: OntologySummary; now: number; 
   )
 }
 
+/** How complete the ontology is: one bar per check, and under each the first concepts that
+    do not pass, linked to their page. */
+function QualityCard({ revision, className }: { revision: number; className?: string }) {
+  const t = useT()
+  // keyed by revision: a new snapshot is a new answer
+  const q = useQuery({ queryKey: [...keys.quality, revision], queryFn: () => api.quality(), retry: retryServerErrors })
+  return (
+    <OpsCard id="ops-quality" title={t("overview.quality")} className={className}>
+      <p className="text-xs text-muted-foreground">{t("overview.quality.hint")}</p>
+      {q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        : !q.data ? <Skeleton className="h-28" />
+        : (
+          <ul className="grid gap-3" id="ops-quality-list">
+            {q.data.checks.map((c) => {
+              const pct = c.share == null ? null : Math.floor(c.share * 100)
+              return (
+                <li key={c.id} data-check={c.id} data-passed={c.passed} data-total={c.total} className="grid min-w-0 gap-1">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="font-medium">{t(`overview.quality.${c.id}` as MessageKey)}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {pct == null ? "—" : <><b className="text-foreground">{pct}%</b> · {fmtNumber(c.passed)}/{fmtNumber(c.total)}</>}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100}
+                       aria-valuenow={pct ?? 0} aria-label={t(`overview.quality.${c.id}` as MessageKey)}>
+                    <div className="h-full rounded-full bg-foreground/70" style={{ width: `${pct ?? 0}%` }} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">{t(`overview.quality.${c.id}.hint` as MessageKey)}</p>
+                  {c.missing > 0 && (
+                    <details className="text-xs">
+                      <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
+                        {tn("overview.quality.missing", c.missing)}
+                      </summary>
+                      <ul className="mt-1.5 flex flex-wrap gap-1">
+                        {c.items.slice(0, 12).map((i) => (
+                          <li key={i.id}>
+                            <Link to={`/ontology?concept=${encodeURIComponent(i.id)}`}
+                                  className="inline-flex max-w-56 truncate rounded-full border px-2 py-0.5 hover:bg-accent">{i.label}</Link>
+                          </li>
+                        ))}
+                        {c.missing > 12 && <li className="px-1 py-0.5 text-muted-foreground">{t("overview.quality.more", { n: c.missing - 12 })}</li>}
+                      </ul>
+                    </details>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+    </OpsCard>
+  )
+}
+
 /** ② Counts per review category and the first five items, decided in place. */
 function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => void; className?: string }) {
   const t = useT()
@@ -322,16 +375,17 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
       {/* DOM order = phone order: what to do, the ontology, what needs a person, sources,
-          activity. On wide screens the left column stacks Ontology, Sources and Activity and
+          activity. On wide screens the left column stacks Ontology, Quality, Sources and Activity and
           the confirmation card spans those rows on the right (no stretched cards). */}
       <div id="overview"
-           className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_1fr] lg:items-start">
+           className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_auto_1fr] lg:items-start">
         <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2 lg:row-start-1" />
         <OntologyCard o={ontology} now={now} className="lg:col-start-1 lg:row-start-2" />
-        <ConfirmCard onBuild={(s) => build.mutate(s)} className="lg:col-start-2 lg:row-span-3 lg:row-start-2" />
+        <ConfirmCard onBuild={(s) => build.mutate(s)} className="lg:col-start-2 lg:row-span-4 lg:row-start-2" />
+        <QualityCard revision={ontology.revision} className="lg:col-start-1 lg:row-start-3" />
         <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now}
-                     className="lg:col-start-1 lg:row-start-3" />
-        <ActivityCard onOpen={setRunId} now={now} className="lg:col-start-1 lg:row-start-4" />
+                     className="lg:col-start-1 lg:row-start-4" />
+        <ActivityCard onOpen={setRunId} now={now} className="lg:col-start-1 lg:row-start-5" />
       </div>
       <RunSheet runId={runId} onClose={() => setRunId(null)} />
     </>

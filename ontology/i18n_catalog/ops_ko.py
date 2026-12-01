@@ -13,6 +13,7 @@ MESSAGES: dict[str, str] = {
     "help.review.size": "페이지당 행 수 (기본: --limit).",
     "help.ontology": "온톨로지 스냅샷: 요약, revisions, diff, concepts, graph.",
     "help.ontology.revisions": "스냅샷 리비전 목록 (최신 순).",
+    "help.ontology.quality": "스냅샷이 얼마나 채워졌는지: 연결·정의·근거·데이터 연결 비율과 비어 있는 개념.",
     "help.ontology.diff": "두 리비전 사이의 변경 사항 (기본: 직전 -> 최신).",
     "help.ontology.diff.from": "이전 리비전 (기본: --to 직전).",
     "help.ontology.diff.to": "이후 리비전 (기본: 최신).",

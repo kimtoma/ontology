@@ -167,6 +167,24 @@ export interface OntologySummary {
   alignment: Record<string, number>
 }
 
+/** One check of `GET /ontology/quality` (ontology/ontology/quality.py). */
+export interface QualityCheck {
+  id: "connected" | "defined" | "evidenced" | "grounded"
+  passed: number
+  total: number
+  /** passed / total; null when the check applies to nothing */
+  share: number | null
+  missing: number
+  /** the first concepts that do not pass */
+  items: { id: string; label: string; kind: string; source: string }[]
+}
+
+export interface OntologyQuality {
+  revision: number
+  concepts: number
+  checks: QualityCheck[]
+}
+
 export interface AlignmentLink {
   relation: "same" | "broader" | "narrower" | "related" | string
   with: string
@@ -1361,6 +1379,7 @@ export const api = {
   runEventsUrl: (id: string) => `${projectApiBase()}/runs/${enc(id)}/events`,
   ontology: (revision?: number | null) =>
     request<OntologySummary>(`/ontology${revision ? `?revision=${revision}` : ""}`),
+  quality: () => request<OntologyQuality>("/ontology/quality"),
   revisions: (limit = 50) =>
     request<{ revisions: RevisionEntry[] }>(`/ontology/revisions?limit=${limit}`).then((r) => r.revisions),
   /** Defaults: *to* = the latest revision, *from* = the one before it. */

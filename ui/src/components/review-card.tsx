@@ -74,7 +74,7 @@ const ConceptReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function Co
         className={cn("grid min-w-0 gap-2 rounded-xl border bg-card p-4 outline-none",
                       selected && "ring-2 ring-primary/50", decided && "bg-muted/30")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <span className="font-medium break-words">
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
           {item.category === "aliases" && item.term ? t("review.alias", { alias: item.alias ?? "", term: item.term.name }) : name}
         </span>
         {item.concept && item.category !== "aliases" && (

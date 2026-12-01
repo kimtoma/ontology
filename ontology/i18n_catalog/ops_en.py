@@ -17,6 +17,7 @@ MESSAGES: dict[str, str] = {
         "directly (the service may be down)."
     ),
     "help.ontology.revisions": "List the snapshot revisions, newest first.",
+    "help.ontology.quality": "How complete the snapshot is: connected, defined, evidenced and grounded concepts.",
     "help.ontology.diff": "What changed between two revisions (default: the previous -> the latest).",
     "help.ontology.diff.from": "Older revision (default: the one before --to).",
     "help.ontology.diff.to": "Newer revision (default: the latest).",

@@ -806,6 +806,7 @@ installation-wide.
 | `GET /api/ontology/concepts?q=&kind=&origin=&source=&page=&size=&revision=` | Terms and document concepts in one paged list. |
 | `GET /api/ontology/concepts/{term-…\|concept-…}[?revision=]` | One concept: definition, synonyms, columns, alignments, relations, evidence and `decisions` (who accepted or rejected it, when, and the revision that applied it). |
 | `GET /api/ontology/revisions[?limit=]` | The snapshots, newest first: revision, time, run kind (`build`, `apply`), counts and sources. |
+| `GET /api/ontology/quality[?revision=]` | How complete the snapshot is: per check (`connected`, `defined`, `evidenced`, and `grounded` when there is structured data) the concepts that pass out of those it applies to, and the first 50 that do not. Computed from the snapshot; no model call. |
 | `GET /api/ontology/diff[?from=&to=]` | What changed between two revisions (default: the latest against the one before): classes added, removed and changed (with the fields), axioms, merges, sources and the change in counts. |
 | `GET /api/review?category=&status=pending\|decided\|all&page=&size=` | The review inbox: `counts` per category, `unapplied`, and the items with concept, Term, relation, confidence, rationale, evidence and `decision`. `category=folds` lists the automatic merges (not in the badge); freshness is computed only for `category=stale_sources` or `?sources=1`. |
 | `GET /api/review/pending-count` | `{pending, counts, unapplied}` (the sidebar badge). |

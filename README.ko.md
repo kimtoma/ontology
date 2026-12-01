@@ -749,6 +749,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/ontology/concepts?q=&kind=&origin=&source=&page=&size=&revision=` | 용어와 문서 개념을 한 목록으로 페이지 단위 제공. |
 | `GET /api/ontology/concepts/{term-…\|concept-…}[?revision=]` | 개념 하나: 정의, 동의어, 컬럼, 매칭, 관계, 근거, `decisions`(누가 언제 수락·거절했고 어느 리비전에 적용됐는지). |
 | `GET /api/ontology/revisions[?limit=]` | 스냅샷 목록(최신 순): 리비전, 시각, 실행 종류(`build`, `apply`), 개수, 소스. |
+| `GET /api/ontology/quality[?revision=]` | 스냅샷이 얼마나 채워졌는지: 기준별(`connected`, `defined`, `evidenced`, 정형 데이터가 있으면 `grounded`)로 해당 개념 중 통과한 수와 통과하지 못한 처음 50개. 스냅샷에서 계산하며 모델을 호출하지 않습니다. |
 | `GET /api/ontology/diff[?from=&to=]` | 두 리비전 사이의 변경(기본값: 최신과 그 직전): 추가·삭제·변경된 클래스(바뀐 필드 포함), 공리, 병합, 소스, 개수 변화. |
 | `GET /api/review?category=&status=pending\|decided\|all&page=&size=` | 검토 대기 목록: 분류별 `counts`, `unapplied`, 항목(개념, 용어, 관계, 신뢰도, 근거 설명, 근거 인용, `decision`). `category=folds`는 자동 병합 목록(배지에 안 셈), 신선도는 `category=stale_sources`나 `?sources=1`일 때만 계산. |
 | `GET /api/review/pending-count` | `{pending, counts, unapplied}`(사이드바 배지). |

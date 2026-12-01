@@ -200,6 +200,13 @@ def test_apply_run_from_the_api_and_the_diff(api, monkeypatch):
     back = c.get(f"{API}/ontology/diff", params={"from": 2, "to": 1}).json()
     assert [n["name"] for n in back["classes"]["added"]] == ["수납"]
     assert c.get(f"{API}/ontology/diff", params={"to": 9}).status_code == 404
+    quality = c.get(f"{API}/ontology/quality").json()
+    assert quality["revision"] == 2 and quality["concepts"] > 0
+    assert [q["id"] for q in quality["checks"]] == ["connected", "defined", "evidenced", "grounded"]
+    grounded = quality["checks"][3]
+    assert "수납" not in [i["label"] for i in grounded["items"]] and grounded["passed"] >= 1
+    assert c.get(f"{API}/ontology/quality", params={"revision": 1}).json()["revision"] == 1
+    assert c.get(f"{API}/ontology/quality", params={"revision": 9}).status_code == 404
     # the decision is applied: the inbox shows it decided, nothing left to apply
     count = c.get(f"{API}/review/pending-count").json()
     assert count["unapplied"] == 0

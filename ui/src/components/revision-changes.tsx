@@ -52,13 +52,13 @@ export function RevisionChanges({ from, to, onOpen }: {
       {clickable && isConcept(n.id) ? (
         <button type="button" onClick={() => onOpen(n.id)} data-concept={n.id}
                 className="flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-lg border bg-card px-3 py-2 text-left text-sm hover:bg-accent/50">
-          <span className="font-medium break-words">{n.name}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{n.name}</span>
           {n.kind && <Badge variant="outline" className="font-normal">{CKIND_LABEL[n.kind] ?? n.kind}</Badge>}
           {extra}
         </button>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          <span className="font-medium break-words line-through">{n.name}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere] line-through">{n.name}</span>
           {n.kind && <Badge variant="outline" className="font-normal">{CKIND_LABEL[n.kind] ?? n.kind}</Badge>}
         </div>
       )}

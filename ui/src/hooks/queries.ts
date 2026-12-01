@@ -34,6 +34,7 @@ export const keys = {
   reviewPage: (p: object) => [...scope(), "review", p] as const,
   get pendingCount() { return [...scope(), "review-pending"] as const },
   get revisions() { return [...scope(), "revisions"] as const },
+  get quality() { return [...scope(), "quality"] as const },
   get diffAll() { return [...scope(), "diff"] as const },
   diff: (from: number | null | undefined, to: number | null | undefined) =>
     [...scope(), "diff", from ?? null, to ?? null] as const,

@@ -37,7 +37,7 @@ uv run ontology doctor                               # `onto` is a short alias o
 uv run onto down                                     # stop the services (--containers: also Docker;
 #   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
-#   ontology revisions|diff|concept|graph, runs show|logs|cancel, source freshness,
+#   ontology revisions|diff|quality|concept|graph, runs show|logs|cancel, source freshness,
 #   samples list|load, exports list|show|get|zip, playground chat|sql|sparql|index,
 #   settings show|test|set|restart, agent tokens list|create|rotate|revoke, agent usage,
 #   project list|show|create|rename|archive|unarchive,

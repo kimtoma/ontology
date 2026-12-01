@@ -456,6 +456,26 @@ def ontology_diff(
     )
 
 
+@ontology_app.command("quality", help=msg("help.ontology.quality"))
+def ontology_quality(
+    revision: int = typer.Option(None, "--revision", min=1, help=msg("help.opt.revision")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    params = {"revision": revision} if revision else {}
+    body = _guard(lambda: _local().call("GET", "/ontology/quality", params=params), as_json=as_json)
+    if as_json:
+        _json(body)
+        return
+    typer.echo(f"r{body['revision']}  {body['concepts']} concept(s)")
+    for check in body["checks"]:
+        share = "-" if check["share"] is None else f"{check['share'] * 100:.0f}%"
+        typer.echo(f"  {check['id']:<10} {share:>4}  {check['passed']}/{check['total']}")
+        for item in check["items"][:5]:
+            typer.echo(f"      - {item['label']} ({item['kind'] or '-'})  {item['id']}")
+        if check["missing"] > 5:
+            typer.echo(f"      ... {check['missing'] - 5} more (--json)")
+
+
 @ontology_app.command("concepts", help=msg("help.ontology.concepts"))
 def ontology_concepts(
     q: str = typer.Option("", "-q", "--query", help=msg("help.ontology.concepts.q")),

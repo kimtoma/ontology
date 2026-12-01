@@ -7,6 +7,14 @@ behaviour).
 
 ## Unreleased
 
+### Added
+
+- Completeness of the ontology (`GET /api/ontology/quality`, `onto ontology quality`, the
+  **Completeness** card of the overview): the share of concepts that are connected to
+  another concept, that have a definition saying more than where they sit, that carry a
+  verified quote and, with structured data, that are tied to a term of the data, each with
+  the first concepts to fill in. Computed from the snapshot, without a model call.
+
 ### Changed
 
 - The playground is laid out like a developer console: the conversations on the left, the

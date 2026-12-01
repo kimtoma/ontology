@@ -635,6 +635,10 @@ Once something is built, the start page (**Overview**, first in the sidebar) ans
   classes added −1 class removed ~3 classes changed"). **View changes** lists them.
 - **Needs your confirmation**: how many items wait in each review category, and the first
   five, which you can accept or reject right there.
+- **Completeness**: what the ontology still lacks, one bar per check: concepts that are
+  connected to another concept, that have a definition saying more than where they sit,
+  that carry a verified quote and, once there is structured data, that are tied to a term
+  of the data. Open a check to see the first concepts to fill in; each opens its page.
 - **Sources**: each source and whether it changed since its last build, in plain words
   ("3 files added, 1 changed", "the database schema changed"). **Build changed sources**
   rebuilds only those sources and keeps every other step (a resume build).
@@ -701,7 +705,7 @@ need `uv run onto up`; the others read the local data and work with it down.
 
 | Page | Commands |
 |---|---|
-| Overview | `uv run onto ontology`, `ontology diff`, `review list`, `source freshness`, `runs` |
+| Overview | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
 | Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
 | Build | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |

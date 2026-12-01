@@ -952,8 +952,9 @@ is the only client of `/api`.
   Settings and the command menu; `/` (`pages/overview.tsx::IndexPage`) renders it while
   `/api/ontology` answers 404 `no_snapshot` and the dashboard once a snapshot exists. The
   last settled answer decides while the snapshot refetches, so the page does not flicker.
-- **Overview** (`pages/overview.tsx`): five cards over `/api/ontology`, `/api/ontology/diff`
-  (latest against the one before), `/api/ontology/revisions`, `/api/review?size=5`,
+- **Overview** (`pages/overview.tsx`): six cards over `/api/ontology`, `/api/ontology/diff`
+  (latest against the one before), `/api/ontology/quality` (the completeness checks of
+  `ontology/quality.py`, a pure function of the snapshot, fetched once per revision), `/api/ontology/revisions`, `/api/review?size=5`,
   `/api/sources/freshness`, `/api/runs` and `/api/exports`, polled every 30 s; the end of
   an active run (SSE) invalidates them (`hooks/queries.ts::invalidateAfterRun`). The
   notices are computed in `lib/ops.ts::opsNotices` (pure, unit-tested).

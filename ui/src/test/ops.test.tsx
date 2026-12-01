@@ -73,9 +73,19 @@ const DECISION = (n: number, relation = "related") => ({
   decided_by: "local", decided_at: NOW, applied_revision: null,
 })
 
+const QUALITY = {
+  revision: 3, concepts: 22,
+  checks: [
+    { id: "connected", passed: 20, total: 22, share: 0.9091, missing: 2,
+      items: [{ id: "concept-x", label: "실주", kind: "entity", source: "docs" }, { id: "concept-y", label: "상태", kind: "attribute", source: "docs" }] },
+    { id: "defined", passed: 21, total: 22, share: 0.9545, missing: 1, items: [{ id: "concept-x", label: "실주", kind: "entity", source: "docs" }] },
+    { id: "evidenced", passed: 0, total: 0, share: null, missing: 0, items: [] },
+  ],
+}
+
 function dashboardRoutes(over: Record<string, unknown> = {}) {
   return {
-    "GET /status": STATUS, "GET /ontology": SUMMARY, "GET /ontology/diff": DIFF,
+    "GET /status": STATUS, "GET /ontology": SUMMARY, "GET /ontology/diff": DIFF, "GET /ontology/quality": QUALITY,
     "GET /ontology/revisions": { revisions: [{ revision: 3, run_kind: "apply", created_at: NOW, run_id: "r3", counts: {}, sources: [] }] },
     "GET /review": LISTING([item(1), item(2)]),
     "GET /review/pending-count": { pending: 4, counts: COUNTS(2), unapplied: 2 },
@@ -270,7 +280,7 @@ describe("Overview fixes", () => {
     renderPage(<IndexPage />)
     const review = await screen.findByRole("region", { name: "Needs your confirmation" })
     const ids = [...document.querySelectorAll("#overview > [id^=ops-]")].map((e) => e.id)
-    expect(ids).toEqual(["ops-notices", "ops-ontology", "ops-review", "ops-sources", "ops-activity"])
+    expect(ids).toEqual(["ops-notices", "ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity"])
     const card = (await within(review).findByText("계약ID1")).closest<HTMLElement>("[data-review-item]")!
     expect(within(card).getByRole("button", { name: "Accept" })).toHaveAttribute("title", "Accept as “related to”")
     await user.click(within(card).getByRole("button", { name: "Accept" }))
@@ -278,6 +288,23 @@ describe("Overview fixes", () => {
     expect(JSON.parse(String(calls.find((c) => c.method === "POST")!.init?.body))).toEqual({ decision: "accept", relation: "related" })
     // singular counts
     await waitFor(() => expect(document.getElementById("ops-delta")).toHaveTextContent("1 merge change"))
+  })
+
+  it("shows how complete the ontology is and what to fill in", async () => {
+    const user = userEvent.setup()
+    mockFetch(dashboardRoutes())
+    renderPage(<IndexPage />)
+    const card = await screen.findByRole("region", { name: "Completeness" })
+    await waitFor(() => expect(card.querySelector("[data-check=connected]")).not.toBeNull())
+    const connected = card.querySelector<HTMLElement>("[data-check=connected]")!
+    expect(connected).toHaveTextContent("90% · 20/22")
+    expect(within(connected).getByRole("progressbar", { name: "Connected" })).toHaveAttribute("aria-valuenow", "90")
+    await user.click(within(connected).getByText("2 concepts to fill in"))
+    expect(within(connected).getByRole("link", { name: "실주" })).toHaveAttribute("href", expect.stringContaining("/ontology?concept=concept-x"))
+    expect(within(card.querySelector<HTMLElement>("[data-check=defined]")!).getByText("1 concept to fill in")).toBeInTheDocument()
+    // a check that applies to nothing shows no number, and no data check without structured data
+    expect(card.querySelector("[data-check=evidenced]")).toHaveTextContent("—")
+    expect(card.querySelector("[data-check=grounded]")).toBeNull()
   })
 
   it("says when another run blocks the apply", async () => {

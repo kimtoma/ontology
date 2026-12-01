@@ -317,22 +317,30 @@ def test_overview_renders_after_a_snapshot(live, browser, name, lang):
     page.goto(f"{url}/ui/?lang={lang}")
     page.locator("main h1", has_text="개요" if lang == "ko" else "Overview").wait_for()
     assert page.locator("#checklist").count() == 0
-    for card in ("ops-ontology", "ops-review", "ops-sources", "ops-activity", "ops-notices"):
+    for card in ("ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity", "ops-notices"):
         page.locator(f"#{card}").wait_for()
     assert page.locator("#ops-revision").get_attribute("data-revision") == str(summary["revision"])
     page.locator("#ops-delta[data-to]").wait_for(timeout=15000)
     page.locator("#ops-freshness [data-source], #ops-sources p").first.wait_for(timeout=30000)
+    page.locator("#ops-quality-list [data-check]").first.wait_for(timeout=15000)
     page.wait_for_timeout(300)
     assert_fits(page, f"overview {lang} at {name}")
     # the notices (Apply, Export, an old build) come first, above the fold on a desktop;
     # on wide screens the left column is not stretched to the confirmation card's height
     order = page.locator("#overview > [id^=ops-]").evaluate_all("es => es.map(e => e.id)")
-    assert order == ["ops-notices", "ops-ontology", "ops-review", "ops-sources", "ops-activity"]
+    assert order == [
+        "ops-notices",
+        "ops-ontology",
+        "ops-review",
+        "ops-quality",
+        "ops-sources",
+        "ops-activity",
+    ]
     if name == "desktop":
         notices = page.locator("#ops-notices").bounding_box()
         assert notices["y"] + 40 < VIEWPORTS[name][1], notices
         ontology = page.locator("#ops-ontology").bounding_box()
-        sources = page.locator("#ops-sources").bounding_box()
+        sources = page.locator("#ops-quality").bounding_box()
         review = page.locator("#ops-review").bounding_box()
         assert sources["y"] < ontology["y"] + ontology["height"] + 40, (ontology, sources)
         assert abs(review["y"] - ontology["y"]) < 2 and review["x"] > ontology["x"]

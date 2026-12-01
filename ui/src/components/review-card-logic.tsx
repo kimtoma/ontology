@@ -79,7 +79,7 @@ export const LogicReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(functi
         className={cn("grid min-w-0 gap-2 rounded-xl border bg-card p-4 outline-none", selected && "ring-2 ring-primary/50", decided && "bg-muted/30")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <KindBadge kind={logic.kind} />
-        <span className="font-medium break-words">{itemName(item)}</span>
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{itemName(item)}</span>
         {logic.label && logic.label !== logic.name && <code className="text-xs text-muted-foreground">{logic.name}</code>}
         {logic.ready ? (
           <Badge variant="outline" className="border-green-400 bg-green-100 font-normal text-green-900" data-ready-badge="ready">
@@ -186,7 +186,7 @@ export const ObjectReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(funct
         data-decided={decided ? decided.decision : undefined} aria-current={selected || undefined}
         className={cn("grid min-w-0 gap-2 rounded-xl border bg-card p-4 outline-none", selected && "ring-2 ring-primary/50", decided && "bg-muted/30")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <span className="font-medium break-words">{itemName(item)}</span>
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{itemName(item)}</span>
         <Badge variant="secondary" className="max-w-full font-normal"><span className="truncate">{ot.source} · {ot.schema}.{ot.table}</span></Badge>
         <StateBadge status={ot.status} />
       </div>
