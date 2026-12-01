@@ -756,9 +756,37 @@ export interface PlaygroundSuggestions {
   chat: { examples: string[]; placeholder: string }
   sql: { available: boolean; sources: string[]; examples: string[]; placeholder: string }
   sparql: { examples: SparqlExample[] }
+  /** the node the graph panel starts on: the project's most connected class */
+  graph?: { center: string | null }
 }
 /** Where one input goes (`POST /playground/route`); `reason` is a stable code. */
 export interface PlaygroundRoute { mode: PlaygroundMode; reason: string; sql_available: boolean }
+/** A playground conversation: the caller's own, or one shared with the project. */
+export interface PlaygroundConversation {
+  id: string
+  title: string
+  created_at: string
+  updated_at: string
+  /** `private`: the owner only; `project`: every member of the project may read it */
+  visibility: "private" | "project"
+  /** who started it ("" without accounts) */
+  owner: string
+  mine: boolean
+  can_write: boolean
+  messages?: number
+  modes?: PlaygroundMode[]
+}
+export interface StoredMessage {
+  id: number
+  role: "user" | "assistant"
+  content: string
+  citations: Record<string, ElementChip>
+  incomplete: boolean
+  created_at: string
+  mode: PlaygroundMode
+  /** a data question's SQL and rows, or a SPARQL result (as the client recorded them) */
+  payload: Record<string, unknown>
+}
 export interface IndexStatus {
   workspace: string
   scope: string[]
@@ -1463,6 +1491,19 @@ export const api = {
     sql: (body: { source?: string | null; question: string; conversation_id?: string },
           onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
       streamSse("/playground/sql", body, onEvent, signal),
+    conversations: () =>
+      request<{ conversations: PlaygroundConversation[] }>("/playground/conversations").then((r) => r.conversations),
+    conversation: (id: string) =>
+      request<Omit<PlaygroundConversation, "messages"> & { messages: StoredMessage[] }>(`/playground/conversations/${enc(id)}`),
+    updateConversation: (id: string, body: { title?: string; visibility?: "private" | "project" }) =>
+      request<PlaygroundConversation>(`/playground/conversations/${enc(id)}`, json("PATCH", body)),
+    deleteConversation: (id: string) =>
+      request<{ deleted: string }>(`/playground/conversations/${enc(id)}`, { method: "DELETE" }),
+    /** Keep a data question or a query, and what came back, in a conversation (a new one
+        without `conversation_id`). */
+    recordTurn: (body: { conversation_id?: string | null; mode: "sql" | "sparql"; question: string; answer?: string;
+                         payload: Record<string, unknown> }) =>
+      request<{ conversation_id: string; message_id: number }>("/playground/conversations/turns", json("POST", body)),
     suggestions: (lang: string) =>
       request<PlaygroundSuggestions>(`/playground/suggestions?lang=${encodeURIComponent(lang)}`),
     route: (text: string) => request<PlaygroundRoute>("/playground/route", json("POST", { text })),
@@ -1521,4 +1562,10 @@ export function conceptIdOfChip(chip: ElementChip): string | null {
   }
   const focus = query(chip.graph_link).get("focus")
   return focus && CONCEPT_ID.test(focus) ? focus : null
+}
+
+/** The node of a playground citation chip in the graph (`graph_link`'s `focus`), when it
+    has one: a concept folded into a Term is drawn as that Term. */
+export function graphNodeOfChip(chip: ElementChip): string | null {
+  return new URLSearchParams(chip.graph_link.split("?")[1] ?? "").get("focus")
 }

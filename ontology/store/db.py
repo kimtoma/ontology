@@ -483,6 +483,9 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     (12, lambda conn: _migrate_v12(conn)),
     # Schema v13: the rename AutoOntology -> Ontology (:func:`_migrate_v13`).
     (13, lambda conn: _migrate_v13(conn)),
+    # Schema v14: playground conversations belong to a user and can be shared with the
+    # project; a message records how it was asked (:func:`_migrate_v14`).
+    (14, lambda conn: _migrate_v14(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1133,6 +1136,39 @@ def _migrate_v13(conn: sqlite3.Connection) -> None:
         "UPDATE sources SET pg_database = ? || substr(pg_database, ?) "
         "WHERE substr(pg_database, 1, ?) = ?",
         ("ontology_src_", len(legacy) + 1, len(legacy), legacy),
+    )
+
+
+def _migrate_v14(conn: sqlite3.Connection) -> None:
+    """Schema v14: a playground conversation has an owner (``owner_id``: the user's id;
+    NULL: started without accounts, or before v14) and a ``visibility`` (``private``: the
+    owner only; ``project``: every member of the project may read it). Conversations from
+    before v14 were the project's, so they stay readable by its members (``project``).
+    A message records how it was asked (``mode``: chat, sql or sparql) and, for a data
+    question or a query, what came back (``payload_json``). Safe to re-run."""
+    have = set(_columns(conn, "playground_conversations"))
+    if "owner_id" not in have:
+        conn.execute("ALTER TABLE playground_conversations ADD COLUMN owner_id TEXT")
+    if "owner_name" not in have:
+        conn.execute(
+            "ALTER TABLE playground_conversations ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''"
+        )
+    if "visibility" not in have:
+        conn.execute(
+            "ALTER TABLE playground_conversations ADD COLUMN visibility TEXT NOT NULL "
+            "DEFAULT 'private'"
+        )
+        conn.execute("UPDATE playground_conversations SET visibility = 'project'")
+    have = set(_columns(conn, "playground_messages"))
+    if "mode" not in have:
+        conn.execute("ALTER TABLE playground_messages ADD COLUMN mode TEXT NOT NULL DEFAULT 'chat'")
+    if "payload_json" not in have:
+        conn.execute(
+            "ALTER TABLE playground_messages ADD COLUMN payload_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS playground_conversations_owner "
+        "ON playground_conversations (project_id, owner_id, updated_at)"
     )
 
 

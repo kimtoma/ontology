@@ -8,9 +8,10 @@ import { useEffect, useState } from "react"
 import { AdaptiveResult } from "@/components/playground/result-view"
 import { ChipLink, CitedText, CopyButton } from "@/components/playground/shared"
 import { Badge } from "@/components/ui/badge"
-import { fmtNumber, t, tn, tx, useT } from "@/i18n"
+import { fmtNumber, tn, tx, useT } from "@/i18n"
 import type { ElementChip, RetrievedElement, SparqlResult } from "@/lib/api"
 import { cell, tabulate, type SqlAnswerKind } from "@/lib/playground"
+import { cn } from "@/lib/utils"
 
 export interface ChatState {
   content: string
@@ -41,52 +42,60 @@ export interface SqlState {
 
 const id = (latest: boolean, name: string) => (latest ? name : undefined)
 
-function Retrieved({ items }: { items: RetrievedElement[] }) {
-  const [open, setOpen] = useState(false)
+/** What an answer rests on, folded under it: the cited elements first, then everything the
+    search retrieved. The answer itself stays the first thing read. */
+function Sources({ state }: { state: ChatState }) {
+  const t = useT()
+  const cited = Object.entries(state.citations ?? {})
+  const retrieved = state.retrieved ?? []
+  if (!cited.length && !retrieved.length && !state.unknown?.length) {
+    return <Badge variant="outline" className="mt-3 font-normal" data-citations={0}>{t("playground.chat.noCitations")}</Badge>
+  }
   return (
-    <div className="mt-2 text-xs">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-              className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
-        <ChevronDown className={open ? "size-3.5 rotate-180" : "size-3.5"} aria-hidden />
-        {tn("playground.chat.retrieved", items.length)}
-      </button>
-      {open && (
-        <ul className="mt-2 flex flex-wrap gap-1.5" data-retrieved={items.length}>
-          {items.map((e) => (
-            <li key={e.id} className="inline-flex items-center gap-1">
-              <ChipLink chip={e} refName={e.ref} />
-              <span className="text-muted-foreground tabular-nums">
-                {e.score === null ? t("playground.chat.neighbour") : e.score.toFixed(2)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <details className="group mt-3 text-xs text-muted-foreground" data-citations={cited.length} data-sources>
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 select-none hover:text-foreground">
+        <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+        {cited.length ? tn("playground.chat.sourceCount", cited.length) : t("playground.chat.noCitations")}
+        {!!retrieved.length && <span>· {tn("playground.chat.retrieved", retrieved.length)}</span>}
+      </summary>
+      <div className="mt-2 grid gap-2 border-l pl-3">
+        {!!cited.length && (
+          <ul className="flex flex-wrap gap-1.5">
+            {cited.map(([ref, chip]) => <li key={ref}><ChipLink chip={chip} refName={ref} /></li>)}
+          </ul>
+        )}
+        {!!state.unknown?.length && (
+          <p className="text-amber-900">{t("playground.chat.unknownCitations", { list: state.unknown.join(", ") })}</p>
+        )}
+        {!!retrieved.length && (
+          <div className="grid gap-1.5">
+            <span>{t("playground.chat.alsoRetrieved")}</span>
+            <ul className="flex flex-wrap gap-1.5" data-retrieved={retrieved.length}>
+              {retrieved.map((e) => (
+                <li key={e.id} className="inline-flex items-center gap-1">
+                  <ChipLink chip={e} refName={e.ref} />
+                  <span className="tabular-nums">{e.score === null ? t("playground.chat.neighbour") : e.score.toFixed(2)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
   )
 }
 
 export function ChatAnswer({ state, pending }: { state: ChatState; pending: boolean }) {
   const t = useT()
   return (
-    <div className="text-sm">
+    <div>
       {state.content ? <CitedText text={state.content} citations={state.citations ?? {}} /> : pending && (
-        <span className="inline-flex items-center gap-2 text-muted-foreground">
+        <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden /> {state.phase}
         </span>
       )}
       {state.incomplete && <Badge variant="outline" className="mt-2 font-normal">{t("playground.chat.incomplete")}</Badge>}
-      {!pending && state.citations && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs" data-citations={Object.keys(state.citations).length}>
-          {Object.keys(state.citations).length ? <span className="text-muted-foreground">{t("playground.chat.sources")}</span>
-            : <Badge variant="outline" className="font-normal">{t("playground.chat.noCitations")}</Badge>}
-          {Object.entries(state.citations).map(([ref, chip]) => <ChipLink key={ref} chip={chip} refName={ref} />)}
-          {!!state.unknown?.length && (
-            <span className="text-amber-900">{t("playground.chat.unknownCitations", { list: state.unknown.join(", ") })}</span>
-          )}
-        </div>
-      )}
-      {state.retrieved && <Retrieved items={state.retrieved} />}
+      {!pending && (state.citations || state.retrieved) && <Sources state={state} />}
     </div>
   )
 }
@@ -113,8 +122,13 @@ export function SqlAnswer({ state, pending, latest }: { state: SqlState; pending
     <div className="grid gap-3 text-sm">
       {notices.map((n) => <p key={n} className="text-xs text-amber-900">{n}</p>)}
       {(steps.length > 0 || pending) && (
-        <div>
-          <ol className="grid gap-1 text-xs text-muted-foreground" id={id(latest, "sql-steps")}>
+        // while it runs the steps are the news; once answered they fold under the answer
+        <details open={pending || !answer?.response} className={cn("group text-xs text-muted-foreground", !pending && answer?.response && "order-last")}>
+          <summary className={cn("inline-flex cursor-pointer list-none items-center gap-1 select-none hover:text-foreground", pending && "sr-only")}>
+            <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+            {tn("playground.sql.stepCount", steps.length)}
+          </summary>
+          <ol className="mt-1 grid gap-1" id={id(latest, "sql-steps")}>
             {steps.map((s, i) => (
               <li key={i} className="flex items-center gap-2" data-done={s.done}>
                 {s.done ? <CheckCircle2 className="size-3.5 text-green-900" aria-hidden />
@@ -133,9 +147,9 @@ export function SqlAnswer({ state, pending, latest }: { state: SqlState; pending
             )}
           </ol>
           {pending && running?.node === "react_sql_agent" && (
-            <p className="mt-1 text-xs text-muted-foreground">{t("playground.sql.longStep")}</p>
+            <p className="mt-1">{t("playground.sql.longStep")}</p>
           )}
-        </div>
+        </details>
       )}
       {answer?.response && (
         <div id={id(latest, "sql-answer")} data-kind={kind} className="grid gap-1.5">
@@ -144,7 +158,7 @@ export function SqlAnswer({ state, pending, latest }: { state: SqlState; pending
               <AlertTriangle className="size-4 text-amber-900" aria-hidden /> {t("playground.sql.unconstructable")}
             </p>
           )}
-          <p className="whitespace-pre-wrap break-words leading-relaxed">{translated || answer.response}</p>
+          <p className="whitespace-pre-wrap break-words text-[15px] leading-7">{translated || answer.response}</p>
           {translated && (
             <details className="text-xs text-muted-foreground" id={id(latest, "sql-answer-original")}>
               <summary className="cursor-pointer select-none">{t("playground.sql.original")}</summary>

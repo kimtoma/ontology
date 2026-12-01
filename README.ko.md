@@ -757,7 +757,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/exports` | 내보내기 폴더와 파일 목록. |
 | `GET /api/exports/{rev}/{path}` | 내보낸 파일 하나(`?inline=true`는 미리보기). |
 | `POST /api/playground/chat` | 온톨로지와 대화(SSE, 인용 포함). |
-| `GET /api/playground/conversations[/{id}]`, `DELETE …/{id}` | 저장된 대화. |
+| `GET /api/playground/conversations[/{id}]`, `PATCH …/{id}`, `DELETE …/{id}` | 저장된 대화. 내 대화와 프로젝트에 공유된 대화가 나옵니다. `PATCH` `{title?, visibility?: private\|project}`로 이름을 바꾸거나 공유합니다(소유자만). |
+| `POST /api/playground/conversations/turns` | `{conversation_id?, mode: sql\|sparql, question, answer?, payload}`로 데이터 질문이나 질의와 그 결과를 내 대화에 남깁니다(id가 없으면 새 대화). |
 | `GET` / `POST /api/playground/index` | 검색 인덱스 상태 조회와 재구축. |
 | `POST /api/playground/sql` | 엔진을 통한 자연어→SQL(SSE): `{question, source?}`. |
 | `GET /api/playground/suggestions?lang=en\|ko` | 프로젝트의 스냅숏으로 만든 예시 질문, 입력 안내, SPARQL 예제(모델 호출 없음). |

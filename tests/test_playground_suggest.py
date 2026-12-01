@@ -54,6 +54,7 @@ def test_chat_examples_name_the_projects_own_concepts():
     assert "낙찰 하한율" in out["chat"]["placeholder"]
     # an attribute is never offered as the subject of a question
     assert not any(q.startswith("프로젝트 아이디") for q in chat)
+    assert out["graph"] == {"center": "c-bid"}  # the most connected class
     english = suggest.suggestions(_model(), [], "en")["chat"]["examples"]
     assert english[0] == "How is 낙찰 하한율 defined?"
     assert suggest.suggestions(_model(), [], "fr")["lang"] == "en"
@@ -76,6 +77,7 @@ def test_data_questions_need_a_structured_source():
 def test_an_empty_ontology_still_answers():
     out = suggest.suggestions(MergedOntology(name="x", base="https://example.org/"), [], "ko")
     assert out["chat"] == {"examples": [], "placeholder": "이 온톨로지에 물어보세요"}
+    assert out["graph"] == {"center": None}
     assert all(not e["id"].startswith("project-") for e in out["sparql"]["examples"])
 
 

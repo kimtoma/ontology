@@ -212,7 +212,8 @@ function Crumbs() {
 export function AppShell() {
   const pathname = pagePathname(useLocation().pathname)
   const slug = useProject()?.slug
-  const fullBleed = pathname.startsWith("/graph")  // the graph canvas fills the area under the header
+  // the graph canvas and the playground's panes fill the area under the header
+  const fullBleed = pathname.startsWith("/graph") || pathname.startsWith("/playground")
   const wide = typeof window === "undefined" || window.innerWidth >= 1024
   // the language switch remounts the tree: keep the user's collapsed/expanded choice (sidebar cookie)
   const saved = typeof document === "undefined" ? undefined

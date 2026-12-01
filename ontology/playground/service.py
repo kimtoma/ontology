@@ -294,7 +294,8 @@ class Playground:
             return conversation_id, [
                 {"role": m["role"], "content": m["content"]}
                 for m in self._pg(scope).messages(conversation_id)
-                if not m["incomplete"]
+                # nor is a SPARQL query, or a turn that has no text
+                if not m["incomplete"] and m["mode"] != "sparql" and m["content"].strip()
             ]
         return None, list(history or [])
 

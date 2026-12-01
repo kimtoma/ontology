@@ -11,35 +11,43 @@ import { Button } from "@/components/ui/button"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
-import { conceptIdOfChip, type ElementChip } from "@/lib/api"
+import { conceptIdOfChip, graphNodeOfChip, type ElementChip } from "@/lib/api"
 import { t, tn } from "@/i18n"
 import { cell, ELEMENT_LABEL, toCsv } from "@/lib/playground"
 import { cn } from "@/lib/utils"
 
 const CHIP_CLASS = "inline-flex min-w-0 items-center gap-1 rounded-md border bg-muted/60 px-1.5 py-0.5 text-xs font-medium hover:bg-accent focus-visible:focus-ring outline-none"
+/** the inline form: just the citation number, so the sentence stays readable */
+const PILL_CLASS = "inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 align-[0.1em] text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:focus-ring outline-none"
 
-export function ChipLink({ chip, refName, className }: {
-  chip: ElementChip; refName?: string; className?: string
+/** A cited element. In the playground it opens the concept in the side panel, beside the
+    answer; elsewhere it links to the Ontology page. *compact*: the inline form, only the
+    citation number (the name is its accessible label and tooltip). */
+export function ChipLink({ chip, refName, className, compact = false }: {
+  chip: ElementChip; refName?: string; className?: string; compact?: boolean
 }) {
   const open = useContext(ConceptOpener)
   const conceptId = conceptIdOfChip(chip)
   const title = `${ELEMENT_LABEL[chip.type] ?? chip.type}: ${chip.label}`
-  const body = (
+  const body = compact ? (refName ?? "").replace(/^E/, "") || "•" : (
     <>
       {refName && <span className="text-muted-foreground tabular-nums">{refName}</span>}
       <span className="truncate">{chip.label}</span>
     </>
   )
+  const look = compact ? PILL_CLASS : CHIP_CLASS
   return (
     <span className={cn("inline-flex max-w-full items-center gap-0.5 align-baseline", className)}
           data-citation={refName ?? chip.id} data-concept={conceptId ?? undefined}>
       {conceptId && open ? (
-        <button type="button" title={title} className={CHIP_CLASS} onClick={() => open(conceptId)}>{body}</button>
+        <button type="button" title={title} aria-label={compact ? title : undefined} className={look}
+                onClick={() => open(conceptId, graphNodeOfChip(chip))}>{body}</button>
       ) : (
         <Link to={conceptId ? `/ontology?concept=${encodeURIComponent(conceptId)}` : chip.graph_link || "/graph"}
-              title={title} className={CHIP_CLASS}>{body}</Link>
+              title={title} aria-label={compact ? title : undefined} className={look}>{body}</Link>
       )}
-      {chip.graph_link && (
+      {/* outside the playground there is no side panel: keep the way to the graph page */}
+      {chip.graph_link && !open && !compact && (
         <Link to={chip.graph_link} aria-label={t("playground.showInGraphOf", { label: chip.label })} title={t("concept.showInGraph")}
               className="rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:focus-ring outline-none">
           <Network className="size-3" aria-hidden />
@@ -79,7 +87,7 @@ function inline(text: string, citations: Record<string, ElementChip>, key: strin
     refs.forEach((r, i) => {
       const chip = citations[r]
       parts.push(chip
-        ? <ChipLink key={`${key}-${at}-${i}`} chip={chip} refName={r} className="mx-0.5" />
+        ? <ChipLink key={`${key}-${at}-${i}`} chip={chip} refName={r} className="mx-0.5" compact />
         : <span key={`${key}-${at}-${i}`} className="text-xs text-muted-foreground">[{r}]</span>)
     })
     last = at + m[0].length
@@ -125,7 +133,7 @@ export function CitedText({ text, citations }: {
     }
   })
   flushPara(); flushList()
-  return <div className="grid gap-2 break-words leading-relaxed" data-answer-text>{blocks}</div>
+  return <div className="grid gap-3 break-words text-[15px] leading-7" data-answer-text>{blocks}</div>
 }
 
 export function CopyButton({ text, label = t("playground.copy") }: { text: string; label?: string }) {

@@ -851,7 +851,15 @@ def test_playground_sparql_example_shows_rows(live, browser, name):
     url, _, _ = live
     page = new_page(browser, VIEWPORTS[name])
     page.goto(f"{url}/ui/playground?tab=sparql")
-    page.locator("#playground-provider").wait_for()  # header: provider + model
+    page.locator("#playground-bar #conversation-title").wait_for()  # the console's title bar
+    if name == "desktop":  # the provider and model sit in the bar from the md width up
+        page.locator("#playground-provider").wait_for()
+        # a console: conversations left, side panel right (opened from the bar when closed)
+        page.locator("#history-pane #playground-history").wait_for()
+        if page.locator("#panel-pane").count() == 0:
+            page.click("#panel-toggle")
+        page.click("#panel-pane [data-panel-tab=graph]")
+        page.locator("#inspector-graph canvas").first.wait_for(timeout=30000)
     # one conversation: no tabs, a mode switch in the input box pinned to the foot of the page
     modes = page.locator("#playground-mode [role=radio]").evaluate_all(
         "ms => ms.map(m => m.dataset.mode)"

@@ -814,7 +814,8 @@ installation-wide.
 | `GET /api/exports` | The export folders and their files. |
 | `GET /api/exports/{rev}/{path}` | One exported file (`?inline=true` for a preview). |
 | `POST /api/playground/chat` | Chat with the ontology (SSE, with citations). |
-| `GET /api/playground/conversations[/{id}]`, `DELETE …/{id}` | Stored chats. |
+| `GET /api/playground/conversations[/{id}]`, `PATCH …/{id}`, `DELETE …/{id}` | Stored conversations: the caller's own and the ones shared with the project. `PATCH` `{title?, visibility?: private\|project}` renames or shares one (its owner only). |
+| `POST /api/playground/conversations/turns` | `{conversation_id?, mode: sql\|sparql, question, answer?, payload}` keeps a data question or a query and its result in a conversation of the caller (a new one without an id). |
 | `GET` / `POST /api/playground/index` | State of the retrieval index; rebuilds it. |
 | `POST /api/playground/sql` | Natural language to SQL through the engine (SSE): `{question, source?}`. |
 | `GET /api/playground/suggestions?lang=en\|ko` | Example questions, input hints and SPARQL examples written from the project's own snapshot (no model call). |

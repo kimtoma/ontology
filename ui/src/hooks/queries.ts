@@ -60,6 +60,8 @@ export const keys = {
   workflowRun: (id: string) => [...scope(), "workflows", "run", id] as const,
   get playgroundIndex() { return [...scope(), "playground-index"] as const },
   get sparqlExamples() { return [...scope(), "sparql-examples"] as const },
+  get playgroundConversations() { return [...scope(), "playground-conversations"] as const },
+  playgroundConversation: (id: string) => [...scope(), "playground-conversation", id] as const,
   playgroundSuggestions: (lang: string) => [...scope(), "playground-suggestions", lang] as const,
 }
 

@@ -145,6 +145,13 @@ ROUTES = [
     ("POST", f"{BETA}/playground/sparql", SPARQL, "playground.ask"),
     ("GET", f"{BETA}/playground/conversations", None, "playground.ask"),
     ("GET", f"{BETA}/playground/suggestions", None, "playground.ask"),
+    (
+        "POST",
+        f"{BETA}/playground/conversations/turns",
+        {"mode": "sparql", "question": "ASK {}"},
+        "playground.ask",
+    ),
+    ("PATCH", f"{BETA}/playground/conversations/{'0' * 32}", {"title": "x"}, "playground.ask"),
     ("POST", f"{BETA}/playground/route", {"text": "how many?"}, "playground.ask"),
     ("DELETE", f"{BETA}/playground/conversations/{'0' * 32}", None, "playground.manage"),
     ("POST", f"{BETA}/review/x:1/decision", {"decision": "accept"}, "review.decide"),

@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 
-import { CitedText } from "@/components/playground/shared"
+import { ChipLink, CitedText } from "@/components/playground/shared"
 import { setLang } from "@/i18n/core"
 import { api, parseSse, type SseEvent } from "@/lib/api"
 import { shapeOf, sqlAnswerKind, tabulate, toCsv } from "@/lib/playground"
+import { turnsOf } from "@/lib/playground-turns"
 import PlaygroundPage from "@/pages/playground"
 import { mockFetch, renderPage } from "@/test/utils"
 
@@ -88,11 +89,11 @@ describe("playground helpers", () => {
 
   it("renders citation tokens as chips, text escaped", () => {
     renderPage(<CitedText text={'계약은 <b>약정</b> [E1]. 모름 [E1, E9]'} citations={{ E1: CHIP }} />)
-    // outside the playground (no concept opener) a chip links to the Ontology page
-    const chips = screen.getAllByRole("link", { name: /Contracts/ })
+    // outside the playground (no concept opener) a chip links to the Ontology page; inline it
+    // is only the citation number, named by what it cites
+    const chips = screen.getAllByRole("link", { name: "Term: Contracts" })
     expect(chips[0]).toHaveAttribute("href", "/ontology?concept=term-t-c")
-    expect(screen.getAllByRole("link", { name: "Show Contracts in the graph" })[0])
-      .toHaveAttribute("href", "/graph?focus=term-t-c")
+    expect(chips[0]).toHaveTextContent(/^1$/)
     expect(screen.getByText(/<b>약정<\/b>/)).toBeInTheDocument()
     expect(screen.getByText("[E9]")).toBeInTheDocument()
   })
@@ -119,10 +120,31 @@ describe("playground helpers", () => {
     expect(screen.getByText(/끝 <i>x<\/i>/)).toBeInTheDocument()
   })
 
-  it("omits the graph link of an element that is not a graph node", () => {
-    renderPage(<CitedText text="값 [E1]" citations={{ E1: { ...CHIP, graph_link: "" } }} />)
-    expect(screen.getByRole("link", { name: /Contracts/ })).toHaveAttribute("href", "/ontology?concept=term-t-c")
+  it("a full chip links to the graph page too, unless the element is not a graph node", () => {
+    const { unmount } = renderPage(<ChipLink chip={CHIP} refName="E1" />)
+    expect(screen.getAllByRole("link")[0]).toHaveAttribute("href", "/ontology?concept=term-t-c")
+    expect(screen.getAllByRole("link")[0]).toHaveTextContent("E1Contracts")
+    expect(screen.getByRole("link", { name: "Show Contracts in the graph" })).toHaveAttribute("href", "/graph?focus=term-t-c")
+    unmount()
+    renderPage(<ChipLink chip={{ ...CHIP, graph_link: "" }} refName="E1" />)
     expect(screen.queryByRole("link", { name: "Show Contracts in the graph" })).toBeNull()
+  })
+
+  it("rebuilds the turns of a stored conversation, each with the answer of its mode", () => {
+    const message = (id: number, role: "user" | "assistant", mode: "chat" | "sql" | "sparql", content: string, payload = {}) =>
+      ({ id, role, mode, content, payload, incomplete: false, created_at: "",
+         citations: (role === "assistant" && mode === "chat" ? { E1: CHIP } : {}) as Record<string, typeof CHIP> })
+    const turns = turnsOf([
+      message(1, "user", "chat", "계약이란?"), message(2, "assistant", "chat", "약정입니다 [E1]."),
+      message(3, "user", "sql", "몇 건?"),
+      message(4, "assistant", "sql", "40건", { sql: "SELECT 1", kind: "sql", answer: { response: "40", sql_response_from_db: [{ n: 40 }] } }),
+      message(5, "user", "sparql", "ASK {}"), message(6, "assistant", "sparql", "", { type: "ASK", boolean: true, columns: [], rows: [] }),
+    ])
+    expect(turns.map((x) => [x.question, x.mode, x.pending])).toEqual([
+      ["계약이란?", "chat", false], ["몇 건?", "sql", false], ["ASK {}", "sparql", false]])
+    expect(turns[0].chat).toMatchObject({ content: "약정입니다 [E1].", citations: { E1: CHIP } })
+    expect(turns[1].sql).toMatchObject({ sql: "SELECT 1", answer: { response: "40" }, steps: [] })
+    expect(turns[2].sparql).toMatchObject({ type: "ASK", boolean: true })
   })
 
   it("streams a POST SSE endpoint and raises ApiError before the stream", async () => {
@@ -165,6 +187,7 @@ const TIPS = {
     { id: "project-properties", title: "Properties of bid_project", description: "Every property of bid_project",
       query: "SELECT ?p WHERE { ?p rdfs:domain ?c }" },
     { id: "classes", title: "Classes", description: "All classes", query: "SELECT ?c WHERE { ?c a owl:Class }" }] },
+  graph: { center: "concept-hub" },
 }
 
 describe("result shapes", () => {
@@ -197,18 +220,31 @@ describe("playground page", () => {
   })
 
   it("is one conversation with one input box and a mode switch, no tabs", async () => {
-    mockFetch(BASE)
+    const { calls } = mockFetch(BASE)
     renderPage(<PlaygroundPage />, "/playground")
     expect(await screen.findByText(/ollama · openai\/qwen3:8b/)).toBeInTheDocument()
     expect(screen.queryAllByRole("tab")).toEqual([])
     const modes = within(await screen.findByRole("radiogroup", { name: "How to ask" })).getAllByRole("radio")
     expect(modes.map((m) => m.textContent?.trim())).toEqual(["Auto", "Chat", "SQL", "SPARQL"])
     expect(modes[0]).toBeChecked()
-    // the input box is pinned to the foot of the page
+    // the input box stays at the foot of the page: only the thread above it scrolls
     const composer = document.getElementById("playground-composer")!
-    expect(composer.className).toMatch(/\bsticky\b/)
-    expect(composer.className).toMatch(/\bbottom-0\b/)
+    const scroll = document.getElementById("playground-scroll")!
+    expect(scroll.className).toMatch(/\boverflow-y-auto\b/)
+    expect(scroll).not.toContainElement(composer)
+    expect(composer.className).toMatch(/\bshrink-0\b/)
     expect(composer).toContainElement(await box())
+    // a console: the conversations on the left, the side panel on the right, one bar above
+    expect(document.getElementById("history-pane")).toContainElement(screen.getByRole("navigation", { name: "Conversations" }))
+    // (the side panel starts closed on a narrow window and opens from the bar)
+    expect(document.getElementById("panel-pane")).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Show the side panel" }))
+    expect(document.getElementById("panel-pane")).toContainElement(document.getElementById("playground-inspector"))
+    expect(document.getElementById("inspector-empty")).toHaveTextContent(/opens here beside the conversation/)
+    // the graph tab needs no pick: it starts on the project's most connected class
+    await userEvent.click(screen.getByRole("tab", { name: "Graph" }))
+    await waitFor(() => expect(calls.some((c) => c.path === "/ontology/graph/neighborhood" && /id=concept-hub/.test(c.url))).toBe(true))
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("New conversation")
     // the three ways of asking are explained before the first question
     const about = document.getElementById("playground-modes")!
     expect(within(about).getByText(/from the tables themselves/)).toBeInTheDocument()
@@ -262,13 +298,25 @@ describe("playground page", () => {
     // routed by the service, and the turn says how and why
     expect(JSON.parse(String(calls.find((c) => c.path === "/playground/route")!.init!.body))).toEqual({ text: "계약이란?" })
     expect(within(bubble).getByText("Chat")).toBeInTheDocument()
-    expect(within(bubble).getByText("answered from the ontology")).toBeInTheDocument()
+    expect(within(bubble).getByText(/answered from the ontology/)).toBeInTheDocument()
+    // the answer comes first: its sources are folded under it
+    const sources = bubble.querySelector("[data-sources]") as HTMLDetailsElement
+    expect(sources.open).toBe(false)
+    expect(within(sources).getByText("2 sources")).toBeInTheDocument()
     const body = JSON.parse(String(calls.find((c) => c.path === "/playground/chat")!.init!.body))
     expect(body).toEqual({ question: "계약이란?", conversation_id: null })
+    // a source opens beside the answer, in the side panel: nothing covers the conversation
     await userEvent.click(within(bubble).getAllByRole("button", { name: /계약관리규정/ })[0])
-    const sheet = await screen.findByRole("dialog")
-    expect(await within(sheet).findByText("“계약은 승인 후 체결”")).toBeInTheDocument()
-    expect(within(sheet).getByText(/Folded into the Term/)).toBeInTheDocument()
+    const panel = document.getElementById("panel-pane")!
+    expect(await within(panel).findByText("“계약은 승인 후 체결”")).toBeInTheDocument()
+    expect(within(panel).getByText(/Folded into the Term/)).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByText(/약정입니다/)).toBeVisible()
+    // the same concept in the graph: the other tab of the panel asks for its neighbourhood
+    await userEvent.click(within(panel).getByRole("tab", { name: "Graph" }))
+    await waitFor(() => expect(calls.some((c) => c.path === "/ontology/graph/neighborhood" && /id=concept-abc/.test(c.url))).toBe(true))
+    // the conversation the chat turn started is the current one now
+    expect(calls.some((c) => c.path === "/playground/conversations/turns")).toBe(false)
   })
 
   it("marks a truncated answer as incomplete and shows the error", async () => {
@@ -296,10 +344,18 @@ describe("playground page", () => {
     const result = await byId("sparql-result")
     expect(result.querySelector("[data-shape=bars]")).not.toBeNull()
     expect(within(result).getByText("141")).toBeInTheDocument()
-    expect(screen.getByText("a SPARQL query, run as written")).toBeInTheDocument()
+    expect(screen.getByText(/a SPARQL query, run as written/)).toBeInTheDocument()
     expect(screen.getByText(/ontology.ttl/)).toBeInTheDocument()
     const body = JSON.parse(String(calls.find((c) => c.path === "/playground/sparql")!.init!.body))
     expect(body).toEqual({ query, limit: 500 })
+    // the query and its result are kept in the conversation
+    const kept = await waitFor(() => {
+      const call = calls.find((c) => c.path === "/playground/conversations/turns")
+      expect(call).toBeDefined()
+      return JSON.parse(String(call!.init!.body))
+    })
+    expect(kept).toMatchObject({ conversation_id: null, mode: "sparql", question: query,
+                                 payload: { columns: ["kind", "n"], rows: [["entity", 141], ["metric", 17]] } })
     // the same rows as a table, one click away
     await userEvent.click(within(result).getByRole("button", { name: "Table" }))
     expect(within(result).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["kind", "n"])
@@ -344,7 +400,15 @@ describe("playground page", () => {
     expect(result).toHaveTextContent("customer_count")
     expect(result).toHaveTextContent("40")
     expect(result).not.toHaveTextContent("5a33d98c")
-    expect(screen.getByText("a question about rows or numbers")).toBeInTheDocument()
+    expect(screen.getByText(/a question about rows or numbers/)).toBeInTheDocument()
+    const kept = await waitFor(() => {
+      const call = calls.find((c) => c.path === "/playground/conversations/turns")
+      expect(call).toBeDefined()
+      return JSON.parse(String(call!.init!.body))
+    })
+    expect(kept).toMatchObject({ mode: "sql", answer: "Counts customers.",
+                                 payload: { sql: "SELECT COUNT(*) AS customer_count FROM customers",
+                                            answer: { sql_response_from_db: [{ customer_count: 40 }] } } })
     expect(screen.getByText(/conversation history is not stored upstream/)).toBeInTheDocument()
     expect(document.getElementById("sql-code")).toHaveTextContent("SELECT COUNT(*)")
     // the same question can be put to the ontology instead
@@ -500,6 +564,67 @@ describe("playground page", () => {
     await screen.findByRole("button", { name: "How is 낙찰 하한율 defined?" })
     expect(screen.getByRole("radio", { name: /SQL/ })).toBeDisabled()
     expect(screen.getByText("Off here: this project has no built table source.")).toBeInTheDocument()
+  })
+
+  const CONV = (over: Record<string, unknown>) => ({
+    id: "a".repeat(32), title: "클래스 목록", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+    visibility: "private", owner: "kim@example.com", mine: true, can_write: true, messages: 2, modes: ["sparql"], ...over,
+  })
+  const STORED = [
+    { id: 1, role: "user", mode: "sparql", content: "SELECT ?c WHERE { ?c a owl:Class }", payload: {}, citations: {}, incomplete: false, created_at: "" },
+    { id: 2, role: "assistant", mode: "sparql", content: "", citations: {}, incomplete: false, created_at: "",
+      payload: { type: "SELECT", columns: ["c"], rows: [["onto:term-1"], ["onto:term-2"]], total: 2, truncated: false,
+                 triples: 10, revision: 2, ttl: "ontology.ttl" } },
+  ]
+
+  it("lists my conversations and the shared ones, and opens a stored one with its answers", async () => {
+    const mine = CONV({})
+    const theirs = CONV({ id: "b".repeat(32), title: "하한율 질문", owner: "lee@example.com", mine: false, can_write: false,
+                          visibility: "project", modes: ["chat"] })
+    mockFetch({
+      ...BASE,
+      "GET /playground/conversations": { conversations: [mine, theirs] },
+      [`GET /playground/conversations/${mine.id}`]: { ...mine, messages: STORED },
+    })
+    renderPage(<PlaygroundPage />, "/playground")
+    const history = await screen.findByRole("navigation", { name: "Conversations" })
+    expect(within(await within(history).findByRole("region", { name: "Mine" })).getByText("클래스 목록")).toBeInTheDocument()
+    const shared = within(history).getByRole("region", { name: "Shared with the project" })
+    expect(within(shared).getByText("하한율 질문")).toBeInTheDocument()
+    expect(within(shared).getByText(/lee@example.com/)).toBeInTheDocument()
+    // only my own can be deleted from the list
+    expect(within(history).getByRole("button", { name: "Delete 클래스 목록" })).toBeInTheDocument()
+    expect(within(history).queryByRole("button", { name: "Delete 하한율 질문" })).toBeNull()
+    await userEvent.click(within(history).getByText("클래스 목록"))
+    expect(await screen.findByText("onto:term-2")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("클래스 목록")
+    expect(document.getElementById("playground-start")).toBeNull()
+    expect(await box()).toBeInTheDocument()  // mine: I can continue it
+  })
+
+  it("opens a conversation somebody shared as read-only", async () => {
+    const theirs = CONV({ id: "b".repeat(32), title: "하한율 질문", owner: "lee@example.com", mine: false, can_write: false,
+                          visibility: "project" })
+    mockFetch({
+      ...BASE,
+      "GET /playground/conversations": { conversations: [theirs] },
+      [`GET /playground/conversations/${theirs.id}`]: { ...theirs, messages: STORED },
+    })
+    renderPage(<PlaygroundPage />, `/playground?c=${theirs.id}`)
+    expect(await screen.findByText("onto:term-2")).toBeInTheDocument()
+    expect(screen.getByText("lee@example.com shared this conversation: you can read it, not continue it.")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Message")).toBeNull()
+    expect(screen.getByText("Shared by lee@example.com")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Rename the conversation" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Start my own" }))
+    expect(await box()).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("New conversation")
+  })
+
+  it("says so when a linked conversation is not shared with me", async () => {
+    mockFetch({ ...BASE, "GET /playground/conversations": { conversations: [] } })
+    renderPage(<PlaygroundPage />, `/playground?c=${"c".repeat(32)}`)
+    expect(await screen.findByRole("alert")).toHaveTextContent(/its owner has not shared it with the project/)
   })
 
   it("sends to Build when there is no snapshot", async () => {

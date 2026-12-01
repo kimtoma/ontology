@@ -237,6 +237,9 @@ def suggestions(model: Any, structured: list[str], lang: str | None = None) -> d
             else (text["sql.unavailable"] if not structured else ""),
         },
         "sparql": {"examples": sparql_examples(model, lang)},
+        # where the playground's graph panel starts before anything is picked: the most
+        # connected class of the project
+        "graph": {"center": hubs[0].local if hubs else (classes[0].local if classes else None)},
     }
 
 

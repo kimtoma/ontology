@@ -9,6 +9,22 @@ behaviour).
 
 ### Changed
 
+- The playground is laid out like a developer console: the conversations on the left, the
+  thread and its input box in the middle, a side panel on the right. A source of an answer
+  opens in the side panel, beside the answer instead of over it, with two tabs on the same
+  concept: its details and its neighbourhood in the ontology graph (which starts on the
+  project's most connected class before anything is picked).
+- Playground conversations are kept per user (schema v14). Every turn is stored, data
+  questions and SPARQL queries included (`POST /api/playground/conversations/turns`, at most
+  200 rows of a result), and a stored conversation opens again with its answers. A
+  conversation is private to the user who started it until they share it with the project
+  (`PATCH /api/playground/conversations/{id}` `{visibility: "project"}`): every member can
+  then read it by its link, and only the owner continues, renames, unshares or (with
+  editors) deletes it. Sharing is in the audit log. Conversations from before v14, and all
+  of them without accounts, stay the project's.
+- An answer reads first: the question is one quiet line above it, inline citations are just
+  their numbers, and the sources, everything the search retrieved and the SQL agent's steps
+  are folded under the answer.
 - The playground is one conversation instead of three tabs. One input box, pinned to the
   foot of the page, takes every question; in the automatic mode `POST
   /api/playground/route` picks chat, SQL or SPARQL from the input by rule (a SPARQL query

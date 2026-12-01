@@ -69,6 +69,7 @@ from ontology.playground.sparql import (
     SparqlError,
     SparqlRunner,
 )
+from ontology.playground.store import MAX_PAYLOAD_CHARS, PlaygroundStore
 from ontology.store.db import ProjectStore
 from ontology.web.api import PREFIX, Api, ApiError, mask
 from ontology.web.projects import (
@@ -207,6 +208,23 @@ class SqlIn(_In):
     source: str | None = Field(None, max_length=80)
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: uuid.UUID | None = None
+
+
+class ConversationPatch(_In):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    visibility: str | None = Field(None, pattern="^(private|project)$")
+
+
+class TurnIn(_In):
+    """A data question or a SPARQL query the client ran, to keep in a conversation."""
+
+    conversation_id: str | None = Field(None, pattern="^[0-9a-f]{32}$")
+    mode: str = Field(pattern="^(sql|sparql)$")
+    question: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    #: the answer text (a data question's response); empty for a query
+    answer: str = Field("", max_length=20000)
+    #: what came back: the SQL and its rows, or the SPARQL result (capped by size)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 class RouteIn(_In):
@@ -363,13 +381,21 @@ def _routes(
     async def chat(body: ChatIn, ctx: ProjectContext = Ctx) -> EventSourceResponse:
         ctx.require("playground.ask")
         s = scope(ctx.store)
+        # a new conversation is the caller's; an existing one must be theirs to continue
+        s.pg.owner = (ctx.user_id, ctx.actor if ctx.user_id else "")
         if body.conversation_id:
             conv = s.pg.get_conversation(body.conversation_id)
-            if conv is None or conv["scope"] != s.key:
+            if conv is None or conv["scope"] != s.key or not readable(conv, ctx):
                 raise ApiError(
                     404,
                     "unknown_conversation",
                     f"no conversation {body.conversation_id!r} in this project",
+                )
+            if not mine(conv, ctx):
+                raise ApiError(
+                    403,
+                    "conversation_read_only",
+                    "this conversation was shared with you: start your own to ask",
                 )
         try:
             llm = pg().llm_factory()
@@ -394,23 +420,126 @@ def _routes(
             _guarded(stack, events()), background=BackgroundTask(stack.close)
         )
 
+    # --- conversations ------------------------------------------------------------------
+    #
+    # A conversation belongs to the user who started it and is private until they share it
+    # with the project (`visibility: project`: every member may read it; only the owner
+    # continues, renames, shares or unshares it). One without an owner (started without
+    # accounts, or before schema v14) is the project's. Without accounts everybody is the
+    # same local caller, so every conversation is theirs.
+
+    def mine(conv: dict[str, Any], ctx: ProjectContext) -> bool:
+        return ctx.user_id is None or conv["owner_id"] is None or conv["owner_id"] == ctx.user_id
+
+    def readable(conv: dict[str, Any] | None, ctx: ProjectContext) -> bool:
+        return conv is not None and (mine(conv, ctx) or conv["visibility"] == "project")
+
+    def shown(conv: dict[str, Any], ctx: ProjectContext) -> dict[str, Any]:
+        return {
+            "id": conv["id"],
+            "title": conv["title"],
+            "created_at": conv["created_at"],
+            "updated_at": conv["updated_at"],
+            "visibility": conv["visibility"],
+            "owner": conv["owner_name"],
+            "mine": mine(conv, ctx),
+            "can_write": mine(conv, ctx),
+            **({"messages": conv["messages"]} if "messages" in conv else {}),
+            **({"modes": conv["modes"]} if "modes" in conv else {}),
+        }
+
+    def own_store(ctx: ProjectContext) -> PlaygroundStore:
+        """The project's playground tables, creating conversations as the caller."""
+        store = pg().pg_for(ctx.store)
+        store.owner = (ctx.user_id, ctx.actor if ctx.user_id else "")
+        return store
+
+    def writable(conversation_id: str, ctx: ProjectContext) -> dict[str, Any]:
+        """The caller's own conversation: 404 for one they cannot read (another project's
+        or somebody's private one reads as unknown), 403 for a shared one of somebody else."""
+        conv = pg().pg_for(ctx.store).get_conversation(conversation_id)
+        if not readable(conv, ctx):
+            raise ApiError(404, "unknown_conversation", f"no conversation {conversation_id!r}")
+        assert conv is not None
+        if not mine(conv, ctx):
+            raise ApiError(
+                403,
+                "conversation_read_only",
+                "this conversation was shared with you: only its owner can change it",
+            )
+        return conv
+
     @router.get("/conversations")
     def conversations(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         s = scope(ctx.store)
-        return {"conversations": s.pg.list_conversations(s.key)}
+        rows = s.pg.list_conversations(s.key, viewer=ctx.user_id)
+        return mask({"conversations": [shown(r, ctx) for r in rows]})
 
     @router.get("/conversations/{conversation_id}")
     def conversation(conversation_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         store = pg().pg_for(ctx.store)  # another project's conversation reads as unknown
         conv = store.get_conversation(conversation_id)
-        if conv is None:
+        if not readable(conv, ctx):
             raise ApiError(404, "unknown_conversation", f"no conversation {conversation_id!r}")
-        return mask({**conv, "messages": store.messages(conversation_id)})
+        assert conv is not None
+        return mask({**shown(conv, ctx), "messages": store.messages(conversation_id)})
+
+    @router.patch("/conversations/{conversation_id}")
+    @playground_question
+    def update_conversation(
+        conversation_id: str, body: ConversationPatch, ctx: ProjectContext = Ctx
+    ) -> dict[str, Any]:
+        """Rename a conversation or share it with the project (its owner only)."""
+        ctx.require("playground.ask")
+        writable(conversation_id, ctx)
+        store = pg().pg_for(ctx.store)
+        store.update_conversation(conversation_id, title=body.title, visibility=body.visibility)
+        if body.visibility is not None:
+            ctx.audit(
+                "playground.conversation.share",
+                target=conversation_id,
+                detail={"visibility": body.visibility},
+            )
+        conv = store.get_conversation(conversation_id)
+        assert conv is not None
+        return mask(shown(conv, ctx))
+
+    @router.post("/conversations/turns", status_code=201)
+    @playground_question
+    def record_turn(body: TurnIn, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Keep a data question or a SPARQL query, and what came back, in a conversation of
+        the caller (a new one without ``conversation_id``). Chat turns are stored by
+        ``POST /chat`` itself."""
+        ctx.require("playground.ask")
+        payload = json.dumps(body.payload, ensure_ascii=False, default=str)
+        if len(payload) > MAX_PAYLOAD_CHARS:
+            raise ApiError(
+                413,
+                "too_large",
+                f"the recorded result exceeds {MAX_PAYLOAD_CHARS // 1024} KB: keep fewer rows",
+            )
+        store = own_store(ctx)
+        s = scope(ctx.store)
+        if body.conversation_id:
+            writable(body.conversation_id, ctx)
+            cid = body.conversation_id
+        else:
+            cid = store.create_conversation(s.key, body.question[:80])
+        store.add_message(cid, "user", body.question, mode=body.mode)
+        mid = store.add_message(
+            cid, "assistant", body.answer, mode=body.mode, payload=mask(body.payload)
+        )
+        return {"conversation_id": cid, "message_id": mid}
 
     @router.delete("/conversations/{conversation_id}")
     def delete_conversation(conversation_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
-        ctx.require("playground.manage")
-        if not pg().pg_for(ctx.store).delete_conversation(conversation_id):
+        """The owner deletes their own; somebody else's shared one needs
+        ``playground.manage``."""
+        store = pg().pg_for(ctx.store)
+        conv = store.get_conversation(conversation_id)
+        if not (conv is not None and readable(conv, ctx) and mine(conv, ctx)):
+            ctx.require("playground.manage")
+        if not readable(conv, ctx) or not store.delete_conversation(conversation_id):
             raise ApiError(404, "unknown_conversation", f"no conversation {conversation_id!r}")
         return {"deleted": conversation_id}
 

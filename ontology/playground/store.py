@@ -3,7 +3,8 @@
 
 Shares :class:`ontology.store.db.Store`'s connection helper, like ``AlignmentStore``.
 Schema v8: every row belongs to a project; ``scope`` is a key inside the project (the
-ontology name today). A :class:`PlaygroundStore` reads and writes one project."""
+ontology name today). A :class:`PlaygroundStore` reads and writes one project. Schema v14:
+a conversation has an owner and a visibility, and a message the way it was asked."""
 
 from __future__ import annotations
 
@@ -15,8 +16,12 @@ from typing import Any
 
 from ontology.store.db import Store, now_iso
 
-#: newest conversations kept per source / runs kept per test (older ones pruned on insert)
-MAX_CONVERSATIONS = 50
+#: newest conversations kept per owner in a project (older ones pruned on insert)
+MAX_CONVERSATIONS = 200
+VISIBILITIES = ("private", "project")
+MODES = ("chat", "sql", "sparql")
+#: largest recorded result of a data question or a query, as JSON text
+MAX_PAYLOAD_CHARS = 262_144
 
 
 def _dumps(value: Any) -> str:
@@ -51,6 +56,9 @@ class PlaygroundStore:
     def __init__(self, store: Store, project_id: str | None = None) -> None:
         self.store = store
         self.project_id = project_id or store.default_project_id
+        #: who starts the conversations this store creates: ``(user id, display name)``;
+        #: ``(None, "")`` without accounts (such a conversation belongs to the project)
+        self.owner: tuple[str | None, str] = (None, "")
 
     def _conn(self):
         return self.store._conn()
@@ -153,21 +161,71 @@ class PlaygroundStore:
     # --- conversations ------------------------------------------------------------------
 
     def create_conversation(self, scope: str, title: str) -> str:
+        """A new conversation of :attr:`owner`: private to them, or the project's when
+        there is no owner (accounts off). The owner's oldest ones beyond
+        :data:`MAX_CONVERSATIONS` are pruned."""
         cid = uuid.uuid4().hex
         stamp = now_iso()
+        owner_id, owner_name = self.owner
+        visibility = "private" if owner_id else "project"
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO playground_conversations (id, project_id, scope, title, "
-                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (cid, self.project_id, scope, title[:200], stamp, stamp),
+                "created_at, updated_at, owner_id, owner_name, visibility) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cid,
+                    self.project_id,
+                    scope,
+                    title[:200],
+                    stamp,
+                    stamp,
+                    owner_id,
+                    owner_name,
+                    visibility,
+                ),
             )
             conn.execute(
                 "DELETE FROM playground_conversations WHERE project_id = ? AND scope = ? "
-                "AND id NOT IN (SELECT id FROM playground_conversations WHERE project_id = ? "
-                "AND scope = ? ORDER BY updated_at DESC, rowid DESC LIMIT ?)",
-                (self.project_id, scope, self.project_id, scope, MAX_CONVERSATIONS),
+                "AND owner_id IS ? AND id NOT IN (SELECT id FROM playground_conversations "
+                "WHERE project_id = ? AND scope = ? AND owner_id IS ? "
+                "ORDER BY updated_at DESC, rowid DESC LIMIT ?)",
+                (
+                    self.project_id,
+                    scope,
+                    owner_id,
+                    self.project_id,
+                    scope,
+                    owner_id,
+                    MAX_CONVERSATIONS,
+                ),
             )
         return cid
+
+    def update_conversation(
+        self, conversation_id: str, *, title: str | None = None, visibility: str | None = None
+    ) -> bool:
+        """Rename a conversation and/or change who may read it; False when it is unknown."""
+        sets, args = [], []
+        if title is not None:
+            sets.append("title = ?")
+            args.append(title[:200])
+        if visibility is not None:
+            if visibility not in VISIBILITIES:
+                raise ValueError(f"visibility must be one of {VISIBILITIES}")
+            sets.append("visibility = ?")
+            args.append(visibility)
+        if not sets:
+            return self.get_conversation(conversation_id) is not None
+        with self._conn() as conn:
+            return (
+                conn.execute(
+                    f"UPDATE playground_conversations SET {', '.join(sets)} "  # noqa: S608
+                    "WHERE id = ? AND project_id = ?",
+                    (*args, conversation_id, self.project_id),
+                ).rowcount
+                > 0
+            )
 
     def delete_conversation(self, conversation_id: str) -> bool:
         with self._conn() as conn:
@@ -187,16 +245,29 @@ class PlaygroundStore:
             ).fetchone()
         return dict(row) if row else None
 
-    def list_conversations(self, scope: str, limit: int = 50) -> list[dict[str, Any]]:
+    def list_conversations(
+        self, scope: str, limit: int = MAX_CONVERSATIONS, *, viewer: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Newest first. *viewer*: a user id -- their own conversations, the ones shared
+        with the project and the ones without an owner; None (accounts off, the CLI): all."""
+        where, args = "", [self.project_id, scope]
+        if viewer is not None:
+            where = "AND (c.owner_id IS NULL OR c.owner_id = ? OR c.visibility = 'project') "
+            args.append(viewer)
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT c.*, (SELECT count(*) FROM playground_messages m WHERE "
-                "m.conversation_id = c.id) AS messages FROM playground_conversations c "
-                "WHERE c.project_id = ? AND c.scope = ? "
+                "m.conversation_id = c.id) AS messages, (SELECT group_concat(DISTINCT m.mode) "
+                "FROM playground_messages m WHERE m.conversation_id = c.id) AS modes "
+                "FROM playground_conversations c "
+                f"WHERE c.project_id = ? AND c.scope = ? {where}"  # noqa: S608
                 "ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?",
-                (self.project_id, scope, limit),
+                (*args, limit),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [
+            {**dict(r), "modes": sorted((r["modes"] or "").split(",")) if r["modes"] else []}
+            for r in rows
+        ]
 
     def add_message(
         self,
@@ -209,6 +280,8 @@ class PlaygroundStore:
         provider: str = "",
         model: str = "",
         incomplete: bool = False,
+        mode: str = "chat",
+        payload: dict[str, Any] | None = None,
     ) -> int:
         stamp = now_iso()
         with self._conn() as conn:
@@ -219,8 +292,8 @@ class PlaygroundStore:
                 raise KeyError(f"no conversation {conversation_id!r} in this project")
             cur = conn.execute(
                 "INSERT INTO playground_messages (conversation_id, role, content, "
-                "retrieved_json, citations_json, provider, model, incomplete, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "retrieved_json, citations_json, provider, model, incomplete, created_at, "
+                "mode, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     conversation_id,
                     role,
@@ -231,6 +304,8 @@ class PlaygroundStore:
                     model,
                     int(incomplete),
                     stamp,
+                    mode,
+                    _dumps(payload or {}),
                 ),
             )
             conn.execute(
@@ -258,6 +333,8 @@ class PlaygroundStore:
                 "model": r["model"],
                 "incomplete": bool(r["incomplete"]),
                 "created_at": r["created_at"],
+                "mode": r["mode"],
+                "payload": json.loads(r["payload_json"] or "{}"),
             }
             for r in rows
         ]

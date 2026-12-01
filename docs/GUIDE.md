@@ -521,6 +521,22 @@ SPARQL) or ask the same question the other way with one click. Before the first 
 the page lists example questions and queries written from this project's own ontology (its
 most connected classes, its metrics, its tables), and the input hint names one of them.
 
+The page has three parts, like a developer console:
+
+- **Conversations** (left). Everything you ask is kept: chat answers, data questions and
+  queries. With accounts on a conversation is yours alone until you share it: **Share →
+  Project members** lets every member of the project open it by its link and read it, while
+  only you continue, rename or unshare it. Conversations other members shared are listed
+  under yours.
+- **The conversation** (middle). The question is one line, the answer below it is what you
+  read first; its sources, everything the search retrieved and the SQL agent's steps are
+  folded under it.
+- **The side panel** (right). Click a citation number or a source and the concept opens
+  here, beside the answer: **Details** (definition, synonyms, evidence, relations) and
+  **Graph** (the concept and what it is linked to; click a node for its details,
+  double-click to move there). Before you pick anything the graph starts on the project's
+  most connected class.
+
 The three ways of asking, and what each is for:
 
 - **Chat** answers in sentences from the ontology (concepts, relations, rules, evidence)
