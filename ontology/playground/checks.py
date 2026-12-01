@@ -8,7 +8,8 @@ without a model:
 * ``sparql`` -- the query and its result (columns and rows, as recorded: at most the
   recorder's row cap). It passes while the query returns the same columns and the same
   rows, in any order.
-* ``chat`` -- the question and the concepts the accepted answer cited. It passes while
+* ``chat`` -- the question and the concepts the accepted answer cited (evidence quotes and
+  documents it cited are left out: their ids change with every build). It passes while
   retrieval for the question still finds every one of them: the model is not asked again,
   so a pass says the answer's sources are still there and still found, not that the
   wording would be the same.
@@ -32,6 +33,8 @@ from ontology.store.db import Store, now_iso
 MODES: tuple[str, ...] = ("chat", "sparql")
 MAX_CHECKS = 200
 MAX_DIFF = 10
+#: ids that mean the same thing in every revision (class and individual nodes)
+STABLE_PREFIXES: tuple[str, ...] = ("concept-", "term-")
 
 
 class CheckError(ValueError):
@@ -71,11 +74,13 @@ def expectation(messages: list[dict[str, Any]], message_id: int) -> tuple[str, s
         cited = [
             {"id": str(c.get("id")), "label": str(c.get("label") or c.get("id"))}
             for c in (answer.get("citations") or {}).values()
-            if isinstance(c, dict) and c.get("id")
+            # concepts only: an evidence quote or a document gets a new id with every build
+            if isinstance(c, dict) and str(c.get("id") or "").startswith(STABLE_PREFIXES)
         ]
+        cited = list({c["id"]: c for c in cited}.values())
         if not cited:
             raise CheckError(
-                400, "not_checkable", "the answer cites nothing: there is nothing to check"
+                400, "not_checkable", "the answer cites no concept: there is nothing to check"
             )
         return mode, question, {"cited": cited}
     raise CheckError(400, "not_checkable", "data questions are not checks: their rows change")

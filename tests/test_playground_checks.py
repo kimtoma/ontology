@@ -54,7 +54,11 @@ def test_expectation_of_a_stored_turn():
             "id": 4,
             "role": "assistant",
             "mode": "chat",
-            "citations": {"E1": {"id": "concept-a", "label": "계약", "type": "class"}},
+            "citations": {
+                "E1": {"id": "concept-a", "label": "계약", "type": "class"},
+                "E2": {"id": "ev-12", "label": "계약", "type": "evidence"},
+                "E3": {"id": "concept-a", "label": "계약", "type": "class"},
+            },
         },
         {"id": 5, "role": "user", "content": "몇 건?", "mode": "sql"},
         {"id": 6, "role": "assistant", "mode": "sql", "payload": {}},
@@ -146,13 +150,13 @@ def test_a_chat_check_asks_retrieval_only(env, monkeypatch):
         turn["conversation_id"],
         "assistant",
         "계약은 ... [E1]",
-        citations={"E1": {"id": "c-1", "label": "계약", "type": "class"}},
+        citations={"E1": {"id": "concept-1", "label": "계약", "type": "class"}},
     )
     made = editor.post(
         f"{PG}/checks", json={"conversation_id": turn["conversation_id"], "message_id": mid}
     )
     assert made.status_code == 201 and made.json()["expect"] == {
-        "cited": [{"id": "c-1", "label": "계약"}]
+        "cited": [{"id": "concept-1", "label": "계약"}]
     }
 
     class Hit:
@@ -160,9 +164,9 @@ def test_a_chat_check_asks_retrieval_only(env, monkeypatch):
             self.element = type("E", (), {"id": eid})()
 
     class Idx:
-        by_id = {"c-1": 1, "c-2": 2}
+        by_id = {"concept-1": 1, "c-2": 2}
 
-    found = ["c-1"]
+    found = ["concept-1"]
 
     def retrieve(self, scope, question, top_k):
         if not found:
