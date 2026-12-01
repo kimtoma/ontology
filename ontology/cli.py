@@ -881,7 +881,9 @@ def _tracked(view, detail: dict):
     )
 
 
-def _decide(item_id: str, decision: str, relation, term, note: str) -> None:
+def _decide(
+    item_id: str, decision: str, relation, term, note: str, text: str | None = None
+) -> None:
     from ontology.web.review import ReviewError, decide_item
 
     settings = _settings()
@@ -897,6 +899,7 @@ def _decide(item_id: str, decision: str, relation, term, note: str) -> None:
             term_id=term,
             note=(note or "").strip(),
             decided_by="local",
+            text=text,
             audit=_audit_to(store),
         )
     except ReviewError as exc:
@@ -911,15 +914,19 @@ def _decide(item_id: str, decision: str, relation, term, note: str) -> None:
 @review_app.command("accept")
 def review_accept(
     item_id: str = typer.Argument(
-        ..., help="al:<id>, ax:<id>, ob:<type>, lg:<candidate> or alias:<term id>|<alias>"
+        ...,
+        help="al:<id>, ax:<id>, ob:<type>, lg:<candidate>, df:<concept id> or "
+        "alias:<term id>|<alias>",
     ),
     relation: str = typer.Option(None, "--relation", help="same | related | narrower | broader"),
     term: str = typer.Option(None, "--term", help="Term id (default: the item's)."),
     note: str = typer.Option("", "--note"),
+    text: str = typer.Option(None, "--text", help="df: items: the definition to save."),
 ) -> None:
     """Accept an alignment proposal, an axiom, a rejected alias, an object type (bound at
-    once) or a logic candidate (saved as a draft definition)."""
-    _decide(item_id, "accept", relation, term, note)
+    once), a logic candidate (saved as a draft definition) or, with --text, the
+    definition of a concept that has none."""
+    _decide(item_id, "accept", relation, term, note, text)
 
 
 @review_app.command("reject")

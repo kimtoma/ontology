@@ -753,7 +753,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/ontology/diff[?from=&to=]` | 두 리비전 사이의 변경(기본값: 최신과 그 직전): 추가·삭제·변경된 클래스(바뀐 필드 포함), 공리, 병합, 소스, 개수 변화. |
 | `GET /api/review?category=&status=pending\|decided\|all&page=&size=` | 검토 대기 목록: 분류별 `counts`, `unapplied`, 항목(개념, 용어, 관계, 신뢰도, 근거 설명, 근거 인용, `decision`). `category=folds`는 자동 병합 목록(배지에 안 셈), 신선도는 `category=stale_sources`나 `?sources=1`일 때만 계산. |
 | `GET /api/review/pending-count` | `{pending, counts, unapplied}`(사이드바 배지). |
-| `POST /api/review/{id}/decision`, `DELETE /api/review/{id}/decision` | 항목에 `{decision: accept\|reject\|acknowledge, relation?, term_id?, note?}`를 기록하거나 지웁니다. |
+| `POST /api/review/{id}/decision`, `DELETE /api/review/{id}/decision` | 항목에 `{decision: accept\|reject\|acknowledge, relation?, term_id?, note?}`를 기록하거나 지웁니다. `df:` 항목(`category=definitions`: 정의를 아직 써야 하는 개념)은 `{decision: accept, text, drafted?}`를 받습니다. |
+| `POST /api/review/df:{개념 id}/draft` | 온톨로지가 그 개념에 대해 가진 내용만으로 채팅 모델이 쓴 정의 초안: `{text, grounded, provider, model}`. 저장하지 않습니다. |
 | `GET /api/sources/freshness[?refresh=1]` | 소스별 `state`(`fresh`, `stale`, `never_built`, `unknown`)와 이유(파일 추가·변경·삭제, 스키마·읽기 설정 변경), 60초 캐시. |
 | `GET /api/exports` | 내보내기 폴더와 파일 목록. |
 | `GET /api/exports/{rev}/{path}` | 내보낸 파일 하나(`?inline=true`는 미리보기). |

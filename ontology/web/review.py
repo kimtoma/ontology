@@ -21,6 +21,11 @@ Categories, in this order:
   the spec (or an edited one, ``spec``) as a draft definition at once, rejecting hides it;
 * ``stale_sources`` (``src:<source name>``): sources whose inputs changed since the last
   build (``web/freshness.py``); the action is a build, not a decision.
+* ``definitions`` (``df:<concept id>``), listed only when asked for
+  (``category=definitions``): document concepts whose definition says nothing yet (the
+  ``defined`` check of :mod:`ontology.ontology.quality`); accepting takes the text a
+  person wrote or edited (``text``; ``POST /api/review/<id>/draft`` asks the chat model
+  for a first version) and the next apply puts it in front of the concept's definitions;
 * ``folds`` (``fold:<concept id>``), listed only when asked for (``category=folds``): the
   concepts the judge folded into a Term (accepted ``same``), so a wrong merge can be
   rejected -- the next apply unfolds it and takes its synonyms off the Term.
@@ -40,7 +45,14 @@ from typing import Any
 
 from ontology.store.alignments import AlignmentRecord, AlignmentStore
 from ontology.store.db import Store, scoped
-from ontology.store.decisions import ACCEPT_RELATIONS, Decision, DecisionStore, alias_key
+from ontology.store.decisions import (
+    ACCEPT_RELATIONS,
+    DEFINITION_MAX_CHARS,
+    DEFINITION_MIN_CHARS,
+    Decision,
+    DecisionStore,
+    alias_key,
+)
 from ontology.store.documents import DocumentStore
 
 CATEGORIES: tuple[str, ...] = (
@@ -51,10 +63,12 @@ CATEGORIES: tuple[str, ...] = (
     "objects",
     "logic",
     "stale_sources",
+    "definitions",
     "folds",
 )
-#: listed (and counted in ``total``) only when asked for: every automatic fold
-ON_REQUEST: tuple[str, ...] = ("folds",)
+#: listed (and counted in ``total``) only when asked for: every automatic fold, and the
+#: definitions still to write (work to pick up, not a verdict waiting for a person)
+ON_REQUEST: tuple[str, ...] = ("definitions", "folds")
 PREFIX_OF: dict[str, str] = {
     "folds": "fold",
     "proposals": "al",
@@ -64,6 +78,7 @@ PREFIX_OF: dict[str, str] = {
     "objects": "ob",
     "logic": "lg",
     "stale_sources": "src",
+    "definitions": "df",
 }
 CATEGORY_OF: dict[str, str] = {v: k for k, v in PREFIX_OF.items()}
 #: decision kind of each category (stale sources take no decision)
@@ -75,6 +90,7 @@ KIND_OF: dict[str, str] = {
     "aliases": "alias",
     "objects": "object",
     "logic": "logic",
+    "definitions": "definition",
 }
 AXIOM_RELATIONS: tuple[str, ...] = ("related", "narrower", "broader")
 AXIOM_MIN_CONFIDENCE = 0.6
@@ -296,6 +312,14 @@ class Inbox:
                     alias=alias,
                     suggested="reject",
                 )
+        if self.model is not None:
+            from ontology.ontology.quality import quality
+
+            checks = {c["id"]: c for c in quality(self.model, limit=None)["checks"]}
+            for node in checks["defined"]["items"]:
+                cid = str(node["id"]).removeprefix("concept-")
+                if cid in self.concepts and ("definition", cid) not in self._decided:
+                    self._add("definitions", cid, term=None, relation=None, suggested="accept")
         for otype in scoped(self.store).object_types().list("proposed"):
             self._add_object(otype)
         self._add_logic()
@@ -473,9 +497,12 @@ class Inbox:
         note: str,
         decided_by: str,
         spec: Any = None,
+        text: str | None = None,
+        drafted: bool = False,
     ) -> Decision:
         """Record a decision on *item_id*. A ``logic`` item takes effect at once (accept:
-        a draft definition from the candidate's spec, or from *spec* when given)."""
+        a draft definition from the candidate's spec, or from *spec* when given). A
+        ``definitions`` item takes *text* (*drafted*: a model wrote its first version)."""
         category, subject = parse_item_id(item_id)
         if category == "stale_sources":
             raise ReviewError(
@@ -496,7 +523,10 @@ class Inbox:
             "alignment": ("accept", "reject"),
             "alias": ("accept", "reject"),
             "object": ("accept", "reject"),
+            "definition": ("accept",),
         }.get(kind, ("acknowledge",))
+        if (text is not None) != (kind == "definition"):
+            raise ReviewError(400, "invalid_request", "text is for (and needed by) df: items")
         if decision not in allowed:
             raise ReviewError(
                 400, "invalid_decision", f"a {category} item takes {' or '.join(allowed)}"
@@ -540,6 +570,20 @@ class Inbox:
             payload["concept_name"] = (item["concept"] or {}).get("name", "")
         if kind == "object":
             payload["class"] = subject
+        if kind == "definition":
+            written = " ".join((text or "").split())
+            if not DEFINITION_MIN_CHARS <= len(written) <= DEFINITION_MAX_CHARS:
+                raise ReviewError(
+                    400,
+                    "invalid_definition",
+                    f"a definition takes {DEFINITION_MIN_CHARS} to {DEFINITION_MAX_CHARS} "
+                    "characters",
+                )
+            payload.update(
+                text=written,
+                drafted=bool(drafted),
+                concept_name=(item["concept"] or {}).get("name", ""),
+            )
         return self.decisions.put(
             Decision(kind, subject, decision, payload, note=note, decided_by=decided_by)
         )
@@ -606,6 +650,8 @@ def decide_item(
     note: str = "",
     decided_by: str = "local",
     spec: Any = None,
+    text: str | None = None,
+    drafted: bool = False,
 ) -> Decision:
     """Decide *item_id* the same way from the web API and the CLI, and audit it once
     (``logic.accept|reject`` for an ``lg:`` item, else ``review.decide``). An ``ob:`` item
@@ -634,6 +680,8 @@ def decide_item(
         note=note,
         decided_by=decided_by,
         spec=spec,
+        text=text,
+        drafted=drafted,
     )
     if item_id.startswith("lg:"):
         payload = recorded.payload

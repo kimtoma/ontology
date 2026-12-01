@@ -495,7 +495,7 @@ class _Build:
         gone = [
             d
             for d in pending
-            if d.kind in CONCEPT_KINDS and docs.get_concept(d.subject_key) is None
+            if d.kind in (*CONCEPT_KINDS, "definition") and docs.get_concept(d.subject_key) is None
         ]
         done = [
             d

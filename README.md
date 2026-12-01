@@ -810,7 +810,8 @@ installation-wide.
 | `GET /api/ontology/diff[?from=&to=]` | What changed between two revisions (default: the latest against the one before): classes added, removed and changed (with the fields), axioms, merges, sources and the change in counts. |
 | `GET /api/review?category=&status=pending\|decided\|all&page=&size=` | The review inbox: `counts` per category, `unapplied`, and the items with concept, Term, relation, confidence, rationale, evidence and `decision`. `category=folds` lists the automatic merges (not in the badge); freshness is computed only for `category=stale_sources` or `?sources=1`. |
 | `GET /api/review/pending-count` | `{pending, counts, unapplied}` (the sidebar badge). |
-| `POST /api/review/{id}/decision`, `DELETE /api/review/{id}/decision` | Records `{decision: accept\|reject\|acknowledge, relation?, term_id?, note?}` on an item, or removes it. |
+| `POST /api/review/{id}/decision`, `DELETE /api/review/{id}/decision` | Records `{decision: accept\|reject\|acknowledge, relation?, term_id?, note?}` on an item, or removes it. A `df:` item (`category=definitions`: a concept whose definition is still to write) takes `{decision: accept, text, drafted?}`. |
+| `POST /api/review/df:{concept id}/draft` | A first version of that definition from the chat model, made only from what the ontology holds about the concept: `{text, grounded, provider, model}`. Nothing is saved. |
 | `GET /api/sources/freshness[?refresh=1]` | Per source: `state` (`fresh`, `stale`, `never_built`, `unknown`) and the reasons (files added, changed or removed, schema or reader changed), cached 60 s. |
 | `GET /api/exports` | The export folders and their files. |
 | `GET /api/exports/{rev}/{path}` | One exported file (`?inline=true` for a preview). |

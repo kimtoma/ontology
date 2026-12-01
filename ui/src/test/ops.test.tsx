@@ -51,7 +51,7 @@ const DIFF = {
             totals: { added: 1, removed: 0 } },
   sources: { added: [], removed: [] }, counts_delta: { classes: -1 },
 }
-const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, objects: 0, logic: 0, stale_sources: 1, folds: 3, total: axioms + 2 })
+const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, objects: 0, logic: 0, stale_sources: 1, definitions: 0, folds: 3, total: axioms + 2 })
 const item = (n: number): ReviewItem => ({
   id: `ax:c${n}`, category: "axioms",
   concept: { id: `c${n}`, node: `concept-c${n}`, name: `계약ID${n}`, kind: "attribute", source: "quick-docs", definition: "계약 식별자." },
@@ -248,7 +248,7 @@ describe("Review page", () => {
     renderPage(<><ReviewPage /><Toaster /></>, "/review")
     const tabs = await screen.findAllByRole("tab")
     expect(tabs.map((x) => x.getAttribute("data-tab"))).toEqual(
-      ["proposals", "axioms", "unaligned", "aliases", "objects", "logic", "approvals", "stale_sources", "folds"])
+      ["proposals", "axioms", "unaligned", "aliases", "objects", "logic", "approvals", "stale_sources", "definitions", "folds"])
     await waitFor(() => expect(screen.getByRole("tab", { name: /Merged/ })).toHaveTextContent("3"))
     // no category in the URL: the first waiting one with items, never the merges
     expect(screen.getByRole("tab", { name: /Relations/ })).toHaveAttribute("aria-selected", "true")
@@ -259,9 +259,41 @@ describe("Review page", () => {
     expect(polls).toBeGreaterThan(0)
   })
 
+  it("drafts, edits and saves the definition of a concept that has none", async () => {
+    const user = userEvent.setup()
+    const df: ReviewItem = {
+      id: "df:c9", category: "definitions",
+      concept: { id: "c9", node: "concept-c9", name: "실주", kind: "entity", source: "docs", definition: "Glossary term 실주." },
+      term: null, relation: null, confidence: null, rationale: "", suggested_action: "accept", evidence: [], decision: null,
+    }
+    const saved = { ...DECISION(9), kind: "definition", relation: null, payload: { text: "입찰에 참여했지만 낙찰받지 못한 것." } }
+    const { calls } = mockFetch(dashboardRoutes({
+      "GET /review": { ...LISTING([df]), category: "definitions" },
+      "POST /review/df:c9/draft": { item: "df:c9", text: "입찰에 참여했지만 낙찰받지 못함.", grounded: false, provider: "claude", model: "sonnet" },
+      "POST /review/df:c9/decision": () => ({ item: { ...df, decision: saved }, decision: saved }),
+    }))
+    renderPage(<ReviewPage />, "/review?category=definitions")
+    const box = await screen.findByRole("textbox", { name: "Definition of 실주" })
+    const card = box.closest<HTMLElement>("[data-review-item]")!
+    const save = within(card).getByRole("button", { name: "Save definition" })
+    expect(save).toBeDisabled()
+    await user.click(within(card).getByRole("button", { name: "Draft with the model" }))
+    await waitFor(() => expect(box).toHaveValue("입찰에 참여했지만 낙찰받지 못함."))
+    expect(card.querySelector("[data-ungrounded]")).not.toBeNull()
+    expect(within(card).getByText(/Drafted by sonnet/)).toBeInTheDocument()
+    await user.clear(box)
+    await user.type(box, "입찰에 참여했지만 낙찰받지 못한 것.")
+    await user.click(save)
+    await waitFor(() => expect(card).toHaveAttribute("data-decided", "accept"))
+    const body = JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.includes("/decision"))!.init?.body))
+    expect(body).toEqual({ decision: "accept", text: "입찰에 참여했지만 낙찰받지 못한 것.", drafted: true })
+    expect(card.querySelector("[data-saved-definition]")).toHaveTextContent("입찰에 참여했지만 낙찰받지 못한 것.")
+    expect(within(card).queryByRole("textbox")).toBeNull()
+  })
+
   it("shows the empty state with the last-checked time", async () => {
     mockFetch(dashboardRoutes({
-      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, objects: 0, logic: 0, stale_sources: 0, folds: 0, total: 0 }),
+      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, objects: 0, logic: 0, stale_sources: 0, definitions: 0, folds: 0, total: 0 }),
       "GET /review/pending-count": { pending: 0, counts: { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, folds: 0, total: 0 }, unapplied: 0 },
     }))
     renderPage(<ReviewPage />, "/review")

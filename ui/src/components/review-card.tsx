@@ -1,14 +1,16 @@
-import { Check, Hammer, Loader2, Undo2, X } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
+import { Check, Hammer, Loader2, Sparkles, Undo2, X } from "lucide-react"
 import { forwardRef, useState } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
 
 import { RelationChip } from "@/components/concept-sheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { isAlignment, itemName, RELATIONS, suggestedRelation, type DecideArgs } from "@/hooks/use-review"
 import { fmtDate, type MessageKey, useT } from "@/i18n"
-import { DECISION_WORD, type AcceptRelation, type Decision, type ReviewItem } from "@/lib/api"
+import { api, DECISION_WORD, errorMessage, type AcceptRelation, type Decision, type ReviewItem } from "@/lib/api"
 import { CKIND_LABEL } from "@/lib/labels"
 import { ago, freshnessText } from "@/lib/ops"
 import { cn } from "@/lib/utils"
@@ -29,6 +31,48 @@ export function DecisionBadge({ decision }: { decision: Decision }) {
       <span title={fmtDate(decision.decided_at)}>{t("review.decided.by", { who: decision.decided_by, ago: ago(decision.decided_at) })}</span>
       <span>· {decision.applied_revision ? t("review.decided.applied", { n: decision.applied_revision }) : t("review.decided.pending")}</span>
     </span>
+  )
+}
+
+const DEFINITION_MIN = 12
+
+/** Writing the definition of a concept that has none: a text box, a first version from
+    the chat model on request, and Save. Nothing is saved until the person saves it. */
+function DefinitionEditor({ item, busy, disabled, onDecide }: {
+  item: ReviewItem; busy?: boolean; disabled: boolean; onDecide: (args: DecideArgs) => void
+}) {
+  const t = useT()
+  const [text, setText] = useState("")
+  // the model's text as it came back: saving it unchanged or edited still records "drafted"
+  const [drafted, setDrafted] = useState(false)
+  const draft = useMutation({
+    mutationFn: () => api.draftDefinition(item.id),
+    onSuccess: (d) => { setText(d.text); setDrafted(true) },
+  })
+  const written = text.trim()
+  return (
+    <div className="grid gap-2" data-definition-editor>
+      <Textarea value={text} rows={3} maxLength={1500} disabled={disabled || draft.isPending}
+                aria-label={t("review.definition.label", { name: itemName(item) })}
+                placeholder={t("review.definition.placeholder")}
+                onChange={(e) => setText(e.target.value)} />
+      {draft.error && <p className="text-xs text-destructive" role="alert">{errorMessage(draft.error)}</p>}
+      {draft.data && !draft.data.grounded && drafted && (
+        <p className="text-xs text-amber-900" data-ungrounded>{t("review.definition.ungrounded")}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={busy || disabled || written.length < DEFINITION_MIN} data-action="accept"
+                onClick={() => onDecide({ item, decision: "accept", text: written, drafted })}>
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Check aria-hidden />} {t("review.definition.save")}
+        </Button>
+        <Button size="sm" variant="outline" disabled={disabled || draft.isPending} data-action="draft"
+                onClick={() => draft.mutate()}>
+          {draft.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
+          {draft.isPending ? t("review.definition.drafting") : t("review.definition.draft")}
+        </Button>
+        {draft.data && drafted && <span className="text-xs text-muted-foreground">{t("review.definition.by", { model: draft.data.model })}</span>}
+      </div>
+    </div>
   )
 }
 
@@ -101,6 +145,12 @@ const ConceptReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function Co
         </p>
       )}
       {!compact && item.rationale && <p className="text-sm text-pretty">{item.rationale}</p>}
+      {item.category === "definitions" && decided && typeof decided.payload.text === "string" && (
+        <p className="rounded-md border-l-2 border-green-400 bg-muted/40 px-3 py-1.5 text-sm" data-saved-definition>{decided.payload.text}</p>
+      )}
+      {item.category === "definitions" && !decided && (
+        <DefinitionEditor item={item} busy={busy} disabled={archived} onDecide={onDecide} />
+      )}
       {!compact && evidence.length > 0 && (
         <ul className="grid gap-1.5" aria-label={t("review.evidence")}>
           {evidence.map((e, i) => (
@@ -127,7 +177,7 @@ const ConceptReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function Co
               <Hammer aria-hidden /> {t("review.buildSource")}
             </Button>
           )
-        ) : item.category === "unaligned" ? (
+        ) : item.category === "definitions" ? null : item.category === "unaligned" ? (
           <Button size="sm" variant="outline" disabled={busy || archived} data-action="acknowledge"
                   onClick={() => onDecide({ item, decision: "acknowledge" })}>
             <Check aria-hidden /> {t("review.keepSeparate")}

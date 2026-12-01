@@ -15,6 +15,10 @@ Subjects:
   alias onto the Term's labels in the next snapshot; ``reject`` keeps it off.
 * ``concept`` -- ``subject_key`` = the concept id: ``acknowledge`` an unaligned concept
   (it stays its own class; the review inbox stops listing it).
+* ``definition`` (schema v15) -- ``subject_key`` = the concept id: ``accept`` a definition
+  a person wrote or edited (``payload.text``; ``payload.drafted``: a model drafted it). It
+  leads the concept's definitions from the next snapshot on; the concept's alignment and
+  ``concept`` decisions are untouched.
 
 ``applied_revision`` is the snapshot that first reflected the decision (an ``apply`` run,
 or a build whose align pass applied it); NULL while pending. It is a revision of the
@@ -32,7 +36,7 @@ from typing import Any
 from ontology.store.db import Store, now_iso
 
 #: the kinds an ``apply`` run reflects in the next snapshot
-ONTOLOGY_KINDS: tuple[str, ...] = ("alignment", "alias", "concept")
+ONTOLOGY_KINDS: tuple[str, ...] = ("alignment", "alias", "concept", "definition")
 #: schema v10: kinds that take effect at once and never go through an apply run --
 #: ``object`` (``subject_key`` = the class's local name: accept an object type proposal)
 #: and ``logic`` (an extracted logic candidate)
@@ -43,11 +47,14 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "alignment": ("accept", "reject"),
     "alias": ("accept", "reject"),
     "concept": ("acknowledge",),
+    "definition": ("accept",),
     "object": ("accept", "reject"),
     "logic": ("accept", "reject"),
 }
 #: relations an accepted alignment may take
 ACCEPT_RELATIONS: tuple[str, ...] = ("same", "related", "narrower", "broader")
+#: what a definition must hold to be saved
+DEFINITION_MIN_CHARS, DEFINITION_MAX_CHARS = 12, 1500
 #: kinds keyed by a concept id: a concept holds one decision of either kind
 CONCEPT_KINDS: tuple[str, str] = ("alignment", "concept")
 #: rationale prefix of an alignment row a decision wrote
@@ -128,6 +135,13 @@ class DecisionStore:
                 raise ValueError(f"accept needs a relation in {', '.join(ACCEPT_RELATIONS)}")
             if not decision.payload.get("term_id"):
                 raise ValueError("accept needs a Term")
+        if decision.kind == "definition":
+            text = str(decision.payload.get("text") or "").strip()
+            if not DEFINITION_MIN_CHARS <= len(text) <= DEFINITION_MAX_CHARS:
+                raise ValueError(
+                    f"a definition takes {DEFINITION_MIN_CHARS} to {DEFINITION_MAX_CHARS} "
+                    "characters"
+                )
         with self._conn() as conn:
             if decision.kind in CONCEPT_KINDS:  # one decision per concept, whatever its kind
                 conn.execute(

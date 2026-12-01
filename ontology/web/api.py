@@ -156,6 +156,10 @@ class DecisionIn(BaseModel):
     #: logic accept: an edited spec (a mapping, or its YAML / JSON text) saved instead of
     #: the candidate's
     spec: dict[str, Any] | str | None = None
+    #: definitions accept: the definition to save (what the person wrote or edited)
+    text: str | None = Field(default=None, max_length=4000)
+    #: definitions accept: the chat model drafted the text (recorded with the decision)
+    drafted: bool = False
 
 
 class RunIn(BaseModel):
@@ -1028,6 +1032,33 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             ),
         }
 
+    @router.post("/review/{item_id:path}/draft")
+    async def review_draft(item_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """A first version of the definition of a ``df:`` item, from the chat model
+        (``ontology/define.py``). Nothing is saved: the person edits and accepts it."""
+        from starlette.concurrency import run_in_threadpool
+
+        from ontology.ontology.define import draft
+        from ontology.playground.llm import LLMError, llm_for
+
+        ctx.require("review.decide")
+        if not item_id.startswith("df:"):
+            raise ApiError(400, "not_draftable", "only definitions (df:) items take a draft")
+        inbox = await run_in_threadpool(lambda: api.inbox(project=ctx.store))
+        item = _review(lambda: inbox.item(item_id))
+        concept = item["concept"] or {}
+        quotes = [str(e.get("quote") or "") for e in item.get("evidence") or []]
+        try:
+            found = await draft(
+                llm_for(api.settings), inbox.model, concept.get("node", ""), concept, quotes
+            )
+        except LLMError as exc:
+            raise ApiError(exc.status, exc.code, exc.message) from exc
+        if not found["text"]:
+            raise ApiError(502, "empty_draft", "the model returned no definition")
+        ctx.audit("review.draft", target=item_id[:300], detail={"model": found["model"]})
+        return {"item": item_id, **found}
+
     @router.post("/review/{item_id:path}/decision")
     def review_decide(
         item_id: str, body: dict[str, Any], ctx: ProjectContext = Ctx
@@ -1051,6 +1082,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 note=req.note.strip(),
                 decided_by=ctx.actor,
                 spec=req.spec,
+                text=req.text,
+                drafted=req.drafted,
                 audit=ctx.audit,
             )
         )

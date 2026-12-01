@@ -15,6 +15,16 @@ behaviour).
   verified quote and, with structured data, that are tied to a term of the data, each with
   the first concepts to fill in. Computed from the snapshot, without a model call.
 
+- Writing definitions from the review page (schema v15). The new **Definitions** tab
+  (`GET /api/review?category=definitions`, listed on request and not counted in the badge)
+  holds the document concepts whose definition says nothing yet. A person writes the text
+  and saves it (`POST /api/review/df:<concept id>/decision` `{decision: "accept", text}`,
+  `onto review accept df:<id> --text ...`); **Draft with the model**
+  (`POST /api/review/df:<concept id>/draft`) fills in a first version made only from what
+  the ontology holds about the concept and says when that is not enough to define it. The
+  next apply puts the saved text in front of the concept's definitions; undoing takes it
+  off again.
+
 ### Changed
 
 - The playground is laid out like a developer console: the conversations on the left, the

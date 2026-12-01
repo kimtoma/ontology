@@ -317,7 +317,14 @@ def test_overview_renders_after_a_snapshot(live, browser, name, lang):
     page.goto(f"{url}/ui/?lang={lang}")
     page.locator("main h1", has_text="개요" if lang == "ko" else "Overview").wait_for()
     assert page.locator("#checklist").count() == 0
-    for card in ("ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity", "ops-notices"):
+    for card in (
+        "ops-ontology",
+        "ops-review",
+        "ops-quality",
+        "ops-sources",
+        "ops-activity",
+        "ops-notices",
+    ):
         page.locator(f"#{card}").wait_for()
     assert page.locator("#ops-revision").get_attribute("data-revision") == str(summary["revision"])
     page.locator("#ops-delta[data-to]").wait_for(timeout=15000)
@@ -446,7 +453,18 @@ def test_review_accept_then_apply_flow(live, browser):
     card.wait_for()
     assert page.locator("#review-list [data-review-item]").count() >= 1
     tabs = page.locator("#review-tabs [data-tab]").evaluate_all("ts => ts.map(t => t.dataset.tab)")
-    assert tabs == ["proposals", "axioms", "unaligned", "aliases", "stale_sources", "folds"], tabs
+    assert tabs == [
+        "proposals",
+        "axioms",
+        "unaligned",
+        "aliases",
+        "objects",
+        "logic",
+        "approvals",
+        "stale_sources",
+        "definitions",
+        "folds",
+    ], tabs
     card.locator("[data-action=accept]").click()
     page.locator(f"[data-review-item='{first['id']}'][data-decided=accept]").wait_for()
     assert posts == [{"decision": "accept", "relation": first["relation"]}], posts

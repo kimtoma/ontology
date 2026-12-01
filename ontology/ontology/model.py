@@ -701,7 +701,8 @@ def _add_decisions(
     term_class: dict[str, str],
     decisions: Sequence[Any],
 ) -> None:
-    """Accepted aliases onto their Term's labels, and :attr:`MergedOntology.decisions`."""
+    """Accepted aliases onto their Term's labels, a person's definition in front of its
+    concept's own, and :attr:`MergedOntology.decisions`."""
     concepts = {c.id: (d.source, c.name) for d in documents for c in d.concepts}
     for d in sorted(decisions, key=lambda d: (d.kind, d.subject_key)):
         source, label = concepts.get(d.subject_key, ("", ""))
@@ -717,6 +718,18 @@ def _add_decisions(
                 cls.rejected_aliases = [r for r in cls.rejected_aliases if r not in hits]
                 _add_unique(cls.alt_labels, alias)
             source, label = cls.documents_source, alias
+        elif d.kind == "definition":
+            text = str(d.payload.get("text") or "").strip()
+            node = f"concept-{d.subject_key}"
+            if d.subject_key not in concepts or not text:
+                continue
+            if node in model.classes:
+                held = model.classes[node].definitions
+                model.classes[node].definitions = [text, *(x for x in held if x != text)]
+            elif node in model.individuals:
+                model.individuals[node].comment = text
+            else:
+                continue  # folded into a Term: the Term's description stands
         elif d.subject_key not in concepts:
             continue
         model.decisions.append(

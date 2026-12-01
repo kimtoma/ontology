@@ -486,6 +486,9 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # Schema v14: playground conversations belong to a user and can be shared with the
     # project; a message records how it was asked (:func:`_migrate_v14`).
     (14, lambda conn: _migrate_v14(conn)),
+    # Schema v15: a review decision may be a definition a person wrote for a concept
+    # (:func:`_migrate_v15`).
+    (15, lambda conn: _migrate_v15(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1137,6 +1140,21 @@ def _migrate_v13(conn: sqlite3.Connection) -> None:
         "WHERE substr(pg_database, 1, ?) = ?",
         ("ontology_src_", len(legacy) + 1, len(legacy), legacy),
     )
+
+
+def _migrate_v15(conn: sqlite3.Connection) -> None:
+    """Schema v15: ``review_decisions`` rebuilt with the kind ``definition`` (rows kept).
+    Safe to re-run."""
+    current = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'review_decisions'"
+    ).fetchone()
+    if current is None or "'definition'" not in (current[0] or ""):
+        _rebuild(
+            conn,
+            "review_decisions",
+            _V10_REVIEW_DECISIONS.replace("'logic')", "'logic', 'definition')"),
+            project_expr=repr(DEFAULT_PROJECT_ID),
+        )
 
 
 def _migrate_v14(conn: sqlite3.Connection) -> None:

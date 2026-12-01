@@ -51,6 +51,9 @@ export interface DecideArgs {
   relation?: AcceptRelation
   /** logic accept: the edited spec (YAML) */
   spec?: string
+  /** definitions accept: the text to save, and whether the model drafted it */
+  text?: string
+  drafted?: boolean
 }
 
 /** Decide, undo and announce (aria-live) review items; the nav badge and the apply banner
@@ -59,9 +62,11 @@ export function useReviewActions() {
   const qc = useQueryClient()
   const [announcement, setAnnouncement] = useState("")
   const decide = useMutation({
-    mutationFn: ({ item, decision, relation, spec }: DecideArgs) =>
+    mutationFn: ({ item, decision, relation, spec, text, drafted }: DecideArgs) =>
       api.decide(item.id, relation && isAlignment(item) ? { decision, relation }
-        : spec !== undefined && item.category === "logic" ? { decision, spec } : { decision }),
+        : spec !== undefined && item.category === "logic" ? { decision, spec }
+        : text !== undefined && item.category === "definitions" ? { decision, text, drafted: !!drafted }
+        : { decision }),
     onSuccess: (res, { item, decision }) => {
       patchItem(qc, item.id, res.decision, res.item)
       invalidateAfterDecision(qc)

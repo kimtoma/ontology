@@ -48,7 +48,9 @@ def substance(definition: str) -> str:
     return " ".join(_GENERATED.sub(" ", definition or "").split())
 
 
-def _check(name: str, passed: list[bool], nodes: list[dict[str, Any]]) -> dict[str, Any]:
+def _check(
+    name: str, passed: list[bool], nodes: list[dict[str, Any]], limit: int | None
+) -> dict[str, Any]:
     missing = [n for ok, n in zip(passed, nodes, strict=True) if not ok]
     total = len(nodes)
     return {
@@ -57,11 +59,12 @@ def _check(name: str, passed: list[bool], nodes: list[dict[str, Any]]) -> dict[s
         "total": total,
         "share": round((total - len(missing)) / total, 4) if total else None,
         "missing": len(missing),
-        "items": missing[:MAX_ITEMS],
+        "items": missing[:limit],
     }
 
 
-def quality(model: MergedOntology) -> dict[str, Any]:
+def quality(model: MergedOntology, *, limit: int | None = MAX_ITEMS) -> dict[str, Any]:
+    """The checks of *model*; each lists its first *limit* failing concepts (None: all)."""
     related: set[str] = set()
     pointed: set[str] = set()
     for p in model.properties.values():
@@ -132,5 +135,5 @@ def quality(model: MergedOntology) -> dict[str, Any]:
         applies = [(f, n) for f, n in zip(flags[name], nodes, strict=True) if f is not None]
         if name == "grounded":
             applies += [(True, n) for n in merged]
-        checks.append(_check(name, [bool(f) for f, _ in applies], [n for _, n in applies]))
+        checks.append(_check(name, [bool(f) for f, _ in applies], [n for _, n in applies], limit))
     return {"concepts": len(nodes), "checks": checks}

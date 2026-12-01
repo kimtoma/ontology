@@ -342,17 +342,19 @@ export interface AgentTools {
 /* --- review inbox, revisions, freshness (web/review.py, revisions.py, freshness.py) -------- */
 
 export type ReviewCategory =
-  | "proposals" | "axioms" | "unaligned" | "aliases" | "objects" | "logic" | "stale_sources" | "folds"
-/** The review tabs. `folds` (automatic merges a person may reject) is listed only when asked
-    for and never counted in the badge total. */
+  | "proposals" | "axioms" | "unaligned" | "aliases" | "objects" | "logic" | "stale_sources"
+  | "definitions" | "folds"
+/** The review tabs. `definitions` (concepts whose definition is still to write) and `folds`
+    (automatic merges a person may reject) are listed only when asked for and never counted
+    in the badge total. */
 export const REVIEW_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "folds",
+  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "definitions", "folds",
 ]
 /** The categories that wait for a person (the badge and the Overview counts). */
 export const WAITING_CATEGORIES: ReviewCategory[] = [
   "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources",
 ]
-export type DecisionKind = "alignment" | "alias" | "concept" | "object" | "logic"
+export type DecisionKind = "alignment" | "alias" | "concept" | "object" | "logic" | "definition"
 export type DecisionValue = "accept" | "reject" | "acknowledge"
 /** The UI word of a decision value: the API's `acknowledge` reads "Keep separate". */
 export const DECISION_WORD: Record<DecisionValue, "accept" | "reject" | "keepSeparate"> = {
@@ -448,6 +450,19 @@ export interface DecisionRequest {
   note?: string
   /** logic accept: an edited spec (YAML text) saved instead of the candidate's */
   spec?: string
+  /** definitions accept: the definition to save, and whether the model drafted it */
+  text?: string
+  drafted?: boolean
+}
+
+/** `POST /review/df:<id>/draft`: the chat model's first version of a definition. */
+export interface DefinitionDraft {
+  item: string
+  text: string
+  /** false: the ontology does not say what the concept means; the draft only restates it */
+  grounded: boolean
+  provider: string
+  model: string
 }
 
 export interface RevisionEntry {
@@ -1401,6 +1416,8 @@ export const api = {
   /** Item ids keep their ":" and "|" (the route takes a path); each part is encoded. */
   decide: (itemId: string, body: DecisionRequest) =>
     request<{ item: ReviewItem; decision: Decision }>(`/review/${encItem(itemId)}/decision`, json("POST", body)),
+  draftDefinition: (itemId: string) =>
+    request<DefinitionDraft>(`/review/${encItem(itemId)}/draft`, { method: "POST" }),
   undoDecision: (itemId: string) =>
     request<{ removed: string }>(`/review/${encItem(itemId)}/decision`, { method: "DELETE" }),
   concepts: (params: ConceptQuery) => {

@@ -659,6 +659,7 @@ sidebar). The categories, in plain words:
 | **Unaligned** | Document concepts that match nothing in your tables (new ones first). | **Keep separate** keeps it as a concept of its own and stops listing it. |
 | **Synonyms** | Names kept off a table concept's synonyms because they look like a column name, an ID or a number. | **Accept** makes the name a synonym; **Reject** keeps it off. |
 | **Sources** | A source whose files or schema changed since its last build. | **Build changed sources**. |
+| **Definitions** | Concepts whose definition says nothing yet (the **Defined** bar of the overview). Nothing waits here, and the tab is not counted in the sidebar number. | Write one or two sentences and **Save definition**. **Draft with the model** fills the box with a first version made only from what the ontology already holds about the concept; edit it before saving. It warns when the ontology does not say what the concept means. The next apply puts your text in front of the concept's definitions. |
 | **Merged** | Document concepts the model merged into a table concept by itself. Nothing waits here, and the tab is not counted in the sidebar number. | **Reject** a wrong merge: the next apply takes it apart and removes the synonym it added. |
 
 Each card shows the concept and its definition, the candidate, the model's confidence and

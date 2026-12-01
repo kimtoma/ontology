@@ -132,7 +132,13 @@ function QualityCard({ revision, className }: { revision: number; className?: st
                        aria-valuenow={pct ?? 0} aria-label={t(`overview.quality.${c.id}` as MessageKey)}>
                     <div className="h-full rounded-full bg-foreground/70" style={{ width: `${pct ?? 0}%` }} />
                   </div>
-                  <p className="text-xs text-muted-foreground">{t(`overview.quality.${c.id}.hint` as MessageKey)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(`overview.quality.${c.id}.hint` as MessageKey)}
+                    {c.id === "defined" && c.missing > 0 && (
+                      <> <Link to="/review?category=definitions" id="btn-write-definitions"
+                               className="font-medium text-foreground underline-offset-4 hover:underline">{t("overview.quality.write")}</Link></>
+                    )}
+                  </p>
                   {c.missing > 0 && (
                     <details className="text-xs">
                       <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
