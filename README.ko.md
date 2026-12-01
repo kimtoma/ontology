@@ -364,6 +364,7 @@ Ollama의 `bge-m3`):
 | documents | `.md` `.markdown` `.txt` `.html` `.htm` | 기본 리더 | 제목 트리. 본문은 UTF-8 또는 CP949. |
 | documents | `.csv` `.tsv` | 기본 리더 | 표 섹션 하나. 첫 행이 헤더이며, 최대 `ONTOLOGY_DOC_TABLE_MAX_ROWS`행까지 담고 그 뒤에는 "… N more rows (M total)" 줄이 붙습니다. |
 | documents | `.doc` | 기본 리더(olefile) | Word 97-2003 본문과 표, 이미지는 제외. 암호화되었거나 읽을 수 없는 파일은 해결 방법(`.docx`로 저장)과 함께 실패합니다. |
+| documents | `.yaml` `.yml` `.json` | 기본 리더(가져오기) | 이미 있는 온톨로지를 Apache Ossie 시맨틱 모델이나 온톨로지 문서, 또는 컨텍스트 그래프(`structured-context-source`)로 가져옵니다. 데이터셋, 필드, 지표, 관계, 그레인, 노드·엣지 유형이 근거가 붙은 개념과 관계가 되며 모델을 호출하지 않습니다. 폴더 안에서 이 형식이 아닌 파일은 무시합니다. OKF 용어집 개념(`type: Business Term` 또는 `Metric`인 `.md`)도 같은 방식으로 가져옵니다. |
 | documents | `.hwp` `.hwpx` `.hml` `.hwpml` `.pdf` `.docx` `.pptx` `.xls` `.xlsx` | kordoc | Node.js 20 이상과 `tools install-kordoc`이 필요합니다. PDF는 `--ocr`로 실행되어 스캔한 페이지도 인식합니다. |
 | documents | `.png` `.jpg` `.jpeg` `.webp` | kordoc OCR | OCR 모델이 필요합니다(`tools install-kordoc`). `ONTOLOGY_VISION_MODEL`을 설정하면 Ollama 비전 모델이 OCR 텍스트 앞에 "이미지 설명" 섹션을 붙입니다. |
 

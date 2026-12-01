@@ -7,6 +7,25 @@ behaviour).
 
 ## Unreleased
 
+### Added
+
+- Import an existing ontology: a documents source now reads Apache Ossie documents
+  (`.yaml`, `.yml`, `.json`), either a semantic model (`datasets`, `relationships`,
+  `metrics`; also the wrapped `semantic_model: [...]` shape and the KT extension keys
+  `logical_name`, `business_purpose`, `top_values`) or an Ossie ontology (what
+  `onto export` writes as `ossie/ontology.yaml`). Datasets become entity concepts, fields
+  attribute concepts, metrics metric concepts and relationships relations, each with a
+  verified quote as evidence. No model is called: the extract step reads the document's
+  fact lines in-process, and a source made only of Ossie documents merges concepts by name
+  and synonym, never by the similarity judge. In a folder, other `.yaml`/`.json` files stay
+  ignored; a file named on its own that is not an Ossie document fails with `NOT_OSSIE`.
+  The same import reads two more shapes: an OKF glossary concept (Markdown whose
+  frontmatter has `type: Business Term`, `Metric` or `Business Concept` and a `title`;
+  synonyms, business meaning and formula sections are kept, and an OKF `index.md` is
+  skipped), and a context graph (`.json` with `schema_version: structured-context-source/N`):
+  tables and columns, declared joins, grains with their parents, and the node and edge
+  types of a document knowledge graph. Topics and inferred join paths are not imported.
+
 ### Fixed
 
 - A no-change rebuild after the first build no longer re-judges alignments: the align

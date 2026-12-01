@@ -201,6 +201,11 @@ def input_fingerprint(
                 digest.update(f"reader\0{reader}\0".encode())
             if any(p.suffix.lower() in extract_job.TABLE_SUFFIXES for p in files):
                 digest.update(f"table\0{extract_job.TABLE_FORMAT}\0".encode())
+            if any(
+                p.suffix.lower() in formats.DOCUMENT_OSSIE_SUFFIXES | {".md", ".markdown"}
+                for p in files
+            ):
+                digest.update(f"ossie\0{extract_job.ossie_import.FORMAT_VERSION}\0".encode())
             if home is not None and any(
                 p.suffix.lower() in extract_job.readers.kordoc.EXTENSIONS for p in files
             ):

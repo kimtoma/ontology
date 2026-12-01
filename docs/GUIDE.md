@@ -377,6 +377,18 @@ alignment with the tables.
 
 - HWP (the binary format) and HWPX are both read. If an old HWP fails, save it as HWPX or
   PDF in Hangul.
+- **An ontology you already have** goes into a documents source too: an Apache Ossie
+  semantic model or ontology file (`.yaml`, `.yml`, `.json`), for example one exported from
+  another tool or Ontology's own `ossie/ontology.yaml`. Its datasets, fields, metrics and
+  relationships are imported as they are, as concepts and relations with the file's own
+  wording as evidence. No model reads the file, so the import takes seconds and adds
+  nothing that is not written in it. Keep such files in a source of their own: concepts
+  are then matched only by name and synonym. Fields with the same name in several
+  datasets (a shared key) become one concept linked to each dataset. Two more shapes are
+  imported the same way: an OKF glossary (Markdown files whose header says `type: Business
+  Term` or `Metric`; put the unzipped bundle in the folder) and a context graph export
+  (`.json`, `schema_version: structured-context-source/...`) with tables, columns, joins,
+  grains and node and edge types.
 - `.doc` is read without extra tools, text and tables only (no images, text boxes or
   footnotes). Encrypted files fail with "save as .docx".
 - A CSV in a documents source is read as one table section of at most 200 rows

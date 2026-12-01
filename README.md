@@ -384,6 +384,7 @@ returns the same list as `formats`.
 | documents | `.md` `.markdown` `.txt` `.html` `.htm` | native | Heading tree; text as UTF-8 or CP949. |
 | documents | `.csv` `.tsv` | native | One table section; the first row is the header; at most `ONTOLOGY_DOC_TABLE_MAX_ROWS` rows, then a "… N more rows (M total)" line. |
 | documents | `.doc` | native (olefile) | Word 97-2003 text and tables, no images. Encrypted or unreadable files fail with a remedy: save as `.docx`. |
+| documents | `.yaml` `.yml` `.json` | native (import) | An existing ontology as an Apache Ossie semantic model or ontology, or a context graph (`structured-context-source`): datasets, fields, metrics, relationships, grains and node/edge types become concepts and relations with verified evidence, without a model call. In a folder, files that are none of these are ignored. An OKF glossary concept (`.md` with `type: Business Term` or `Metric`) is imported the same way. |
 | documents | `.hwp` `.hwpx` `.hml` `.hwpml` `.pdf` `.docx` `.pptx` `.xls` `.xlsx` | kordoc | Needs Node.js 20+ and `tools install-kordoc`. PDFs run with `--ocr`: scanned pages are recognised. |
 | documents | `.png` `.jpg` `.jpeg` `.webp` | kordoc OCR | Needs the OCR models (`tools install-kordoc`). With `ONTOLOGY_VISION_MODEL` set, an Ollama vision model adds an "Image description" section before the OCR text. |
 

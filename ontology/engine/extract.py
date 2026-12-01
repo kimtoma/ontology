@@ -37,7 +37,7 @@ from ontology.engine.jobs import (
 )
 from ontology.store.db import Run, Source, Store, now_iso, scoped
 from ontology.store.documents import DocumentStore
-from ontology.unstructured import chunker, consolidate, readers, report
+from ontology.unstructured import chunker, consolidate, ossie_import, readers, report
 from ontology.unstructured.extractor import (
     ChunkJob,
     ChunkOutcome,
@@ -158,6 +158,8 @@ def reader_fingerprint(settings: Settings, path: Path, ocr: Callable[[], str]) -
             f"rows={settings.doc_table_max_rows};cols={readers.DOC_TABLE_MAX_COLS};"
             f"table_format={TABLE_FORMAT}"
         )
+    if ext in formats.DOCUMENT_OSSIE_SUFFIXES or ext in (".md", ".markdown"):
+        parts.append(f"import={ossie_import.FORMAT_VERSION}")
     if ext == ".pdf" or ext in formats.IMAGE_SUFFIXES:
         parts.append(f"ocr={ocr()}")
     if ext in formats.IMAGE_SUFFIXES and settings.vision_model:
@@ -461,20 +463,67 @@ def _step_read(ctx: _ExtractCtx) -> dict[str, Any]:
     }
 
 
+def _imported_doc_ids(ctx: _ExtractCtx) -> set[str]:
+    """Documents read by the Ossie importer: their chunks are fact lines, not prose."""
+    return {d.id for d in ctx.docs.list_documents(ctx.source.id) if d.engine == ossie_import.ENGINE}
+
+
+def _import_chunks(ctx: _ExtractCtx, chunks: list[Any], titles: dict[str, str]) -> int:
+    """Extract the fact-line chunks of imported Ossie documents in-process (no model call)."""
+    concepts = relations = 0
+    for c in chunks:
+        extraction = ossie_import.extract_chunk(c.text)
+        detail = {
+            "path": "import",
+            "seconds": 0.0,
+            "concepts": len(extraction.concepts),
+            "relations": len(extraction.relations),
+            "unverified_evidence": sum(not x.evidence_verified for x in extraction.concepts)
+            + sum(not x.evidence_verified for x in extraction.relations),
+        }
+        name = CHUNK_STEP_PREFIX + c.id
+        ctx.store.start_step(ctx.run.id, name)
+        ctx.docs.set_chunk_extraction(c.id, extraction.to_dict(), detail)
+        ctx.store.finish_step(ctx.run.id, name, status="succeeded", detail=detail)
+        concepts += detail["concepts"]
+        relations += detail["relations"]
+    if chunks:
+        logger.info(
+            "  imported %d chunk(s) of %d ontology document(s): %d concept(s), %d relation(s) "
+            "stated (no model call)",
+            len(chunks),
+            len({c.doc_id for c in chunks}),
+            concepts,
+            relations,
+        )
+    return len(chunks)
+
+
 def _step_extract(ctx: _ExtractCtx) -> dict[str, Any]:
     titles = {d.id: d.title for d in ctx.docs.list_documents(ctx.source.id)}
     all_chunks = ctx.docs.chunks_for_source(ctx.source.id)
+    imported_docs = _imported_doc_ids(ctx)
     pending = [c for c in all_chunks if c.extraction is None]
+    # imported documents never wait for --max-chunks and never reach the model
+    imported = _import_chunks(ctx, [c for c in pending if c.doc_id in imported_docs], titles)
+    pending = [c for c in pending if c.doc_id not in imported_docs]
     limited = pending[: ctx.max_chunks] if ctx.max_chunks is not None else pending
     detail: dict[str, Any] = {
         "chunks": len(all_chunks),
-        "pending": len(pending),
-        "attempted": len(limited),
+        "pending": len(pending) + imported,
+        "attempted": len(limited) + imported,
         "remaining": len(pending) - len(limited),
+        "imported": imported,
     }
     if not limited:
-        logger.info("  nothing to extract (%d chunk(s) already extracted)", len(all_chunks))
-        return {**detail, "succeeded": 0, "failed": 0, "paths": {}}
+        if not imported:
+            logger.info("  nothing to extract (%d chunk(s) already extracted)", len(all_chunks))
+        return {
+            **detail,
+            "succeeded": imported,
+            "failed": 0,
+            "paths": {"import": imported} if imported else {},
+        }
     totals = {c.doc_id: 0 for c in all_chunks}
     for c in all_chunks:
         totals[c.doc_id] += 1
@@ -550,8 +599,10 @@ def _step_extract(ctx: _ExtractCtx) -> dict[str, Any]:
     extractor = Extractor(ctx.backends.extraction())
     outcomes = extractor.run(jobs, workers=ctx.workers, on_start=on_start, on_done=on_done)
     succeeded = sum(o.extraction is not None for o in outcomes)
+    if imported:
+        paths["import"] = imported
     detail.update(
-        succeeded=succeeded,
+        succeeded=succeeded + imported,
         failed=len(outcomes) - succeeded,
         paths=paths,
         mode=extractor.mode,
@@ -562,7 +613,7 @@ def _step_extract(ctx: _ExtractCtx) -> dict[str, Any]:
         upstream_retries=retried["retries"],
         max_chunk_seconds=max((o.detail.get("seconds", 0.0) for o in outcomes), default=0.0),
     )
-    if succeeded == 0:
+    if succeeded == 0 and not imported:
         raise RuntimeError(
             f"all {len(outcomes)} chunk extraction(s) failed; first error: "
             f"{errors[0] if errors else '?'}"
@@ -664,6 +715,12 @@ def _step_consolidate(ctx: _ExtractCtx) -> dict[str, Any]:
     threshold = consolidate.threshold_from_env()
     max_judge = consolidate.max_judge_from_env()
     config = consolidation_config(ctx.settings, threshold, max_judge)
+    # an imported ontology already says which concepts are distinct: a source made only of
+    # Ossie documents merges by name and synonym, never by the similarity judge
+    imported_docs = _imported_doc_ids(ctx)
+    import_only = bool(chunks) and all(c.doc_id in imported_docs for c in chunks)
+    if import_only:
+        config = {**config, "semantic_merge": False}
     previous = _last_consolidation(ctx)
     current = ctx.docs.ontology_identity(ctx.source.id)
     # cache identity = extractions + config (a consolidation recorded without a config
@@ -688,8 +745,8 @@ def _step_consolidate(ctx: _ExtractCtx) -> dict[str, Any]:
     extractions = [(cid, ValidatedExtraction.from_dict(ext)) for cid, ext in pairs]
     result = consolidate.consolidate(
         extractions,
-        embedder=ctx.backends.embed(),
-        judge=make_judge(ctx.backends.judge()),
+        embedder=None if import_only else ctx.backends.embed(),
+        judge=None if import_only else make_judge(ctx.backends.judge()),
         threshold=threshold,
         max_judge=max_judge,
     )

@@ -122,15 +122,20 @@
       "engine": "kordoc-ocr",
       "note": "OCR (needs the OCR models); optional vision caption"
     },
+    ".json": {
+      "kind": "document",
+      "engine": "native",
+      "note": "existing ontology (Ossie semantic model or ontology, or a context graph), imported as concepts and relations (no model call)"
+    },
     ".markdown": {
       "kind": "document",
       "engine": "native",
-      "note": "heading tree"
+      "note": "heading tree; an OKF glossary concept is imported as written"
     },
     ".md": {
       "kind": "document",
       "engine": "native",
-      "note": "heading tree"
+      "note": "heading tree; an OKF glossary concept is imported as written"
     },
     ".pdf": {
       "kind": "document",
@@ -171,6 +176,16 @@
       "kind": "document",
       "engine": "kordoc",
       "note": "Excel sheets as tables"
+    },
+    ".yaml": {
+      "kind": "document",
+      "engine": "native",
+      "note": "existing ontology (Ossie semantic model or ontology, or a context graph), imported as concepts and relations (no model call)"
+    },
+    ".yml": {
+      "kind": "document",
+      "engine": "native",
+      "note": "existing ontology (Ossie semantic model or ontology, or a context graph), imported as concepts and relations (no model call)"
     }
   }
 }

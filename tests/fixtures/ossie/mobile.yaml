@@ -1,0 +1,67 @@
+# Synthetic Ossie semantic model with the KT extension keys (logical_name, top_values).
+version: 0.3.0.dev0
+name: mobile_monthly_contract
+description: 모바일 월별 회선 분석 모델
+datasets:
+- name: mbl_behavior_month
+  source: kfm.mbl_behavior_month
+  description: 모바일 회선의 월별 이용 행태
+  primary_key: [SVC_CONT_ID, BASE_YM]
+  ai_context:
+    synonyms: [월별 이용 행태]
+  fields:
+  - name: SVC_CONT_ID
+    expression: {dialects: [{dialect: ANSI_SQL, expression: SVC_CONT_ID}]}
+    datatype: String
+    logical_name: 서비스계약아이디
+  - name: BASE_YM
+    expression: {dialects: [{dialect: ANSI_SQL, expression: BASE_YM}]}
+    dimension: {is_time: true}
+    datatype: String
+    logical_name: 기준년월
+    business_purpose: 데이터의 기준 월. 월별 데이터는 익월 11일에 만든다.
+  - name: SND_CTGRY_NM1
+    expression: {dialects: [{dialect: ANSI_SQL, expression: SND_CTGRY_NM1}]}
+    description: 한 달 송신 통화 건수 1위 업종 카테고리 이름
+    datatype: String
+    ai_context:
+      synonyms: [송신건수1위업종]
+    logical_name: 송신통화업종카테고리명1
+    top_values: [음식점-한식, 병원-내과의원]
+  - name: NFLX_DATA_QNT
+    expression: {dialects: [{dialect: ANSI_SQL, expression: NFLX_DATA_QNT}]}
+    datatype: Decimal
+    logical_name: 넷플릭스모바일데이터사용량
+  - name: UTUBE_DATA_QNT
+    expression: {dialects: [{dialect: ANSI_SQL, expression: UTUBE_DATA_QNT}]}
+    datatype: Decimal
+    logical_name: 유튜브모바일데이터사용량
+- name: svc_cont_month
+  source: kfm.svc_cont_month
+  primary_key: [SVC_CONT_ID, BASE_YM]
+  fields:
+  - name: SVC_CONT_ID
+    expression: {dialects: [{dialect: ANSI_SQL, expression: SVC_CONT_ID}]}
+    datatype: String
+    logical_name: 서비스계약아이디
+  - name: BASE_YM
+    expression: {dialects: [{dialect: ANSI_SQL, expression: BASE_YM}]}
+    datatype: String
+    logical_name: 기준년월
+relationships:
+- name: behavior_to_contract
+  from: mbl_behavior_month
+  to: svc_cont_month
+  from_columns: [SVC_CONT_ID, BASE_YM]
+  to_columns: [SVC_CONT_ID, BASE_YM]
+metrics:
+- name: ott_data_usage_sum
+  expression:
+    dialects:
+    - dialect: DATABRICKS
+      expression: "SUM(COALESCE(mbl_behavior_month.NFLX_DATA_QNT, 0) + COALESCE(mbl_behavior_month.UTUBE_DATA_QNT, 0))"
+  description: OTT 서비스 모바일 데이터 사용량 합계.
+  datatype: Decimal
+  ai_context:
+    synonyms: [OTT 데이터 사용 합계]
+  logical_name: OTT모바일데이터사용량합

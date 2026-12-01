@@ -20,7 +20,9 @@ from ontology import formats
 from ontology.config import REPO_ROOT
 from ontology.unstructured import kordoc
 
-NATIVE_EXTENSIONS: frozenset[str] = formats.DOCUMENT_NATIVE_SUFFIXES
+NATIVE_EXTENSIONS: frozenset[str] = (
+    formats.DOCUMENT_NATIVE_SUFFIXES | formats.DOCUMENT_OSSIE_SUFFIXES
+)
 SUPPORTED_EXTENSIONS: frozenset[str] = formats.DOCUMENT_SUFFIXES
 PATH_SEP = " > "
 #: Rows a CSV/TSV document keeps (``ONTOLOGY_DOC_TABLE_MAX_ROWS``).
@@ -46,6 +48,9 @@ MIME_TYPES: dict[str, str] = {
     ".csv": "text/csv",
     ".tsv": "text/tab-separated-values",
     ".doc": "application/msword",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".json": "application/json",
     ".pdf": "application/pdf",
     ".hwp": "application/x-hwp",
     ".hwpx": "application/hwp+zip",
@@ -114,8 +119,33 @@ def discover_documents(target: Path, *, recursive: bool = False) -> list[Path]:
         if p.is_file()
         and is_supported(p)
         and not any(part.startswith(".") for part in p.relative_to(target).parts)
+        and _importable(p)
     ]
     return sorted(files)
+
+
+def _importable(path: Path) -> bool:
+    """In a folder, a ``.yaml``/``.yml``/``.json`` file counts only when it is an Ossie
+    document: other configuration and data files stay ignored, as before the importer. (A
+    file named on its own is always read, and fails with ``NOT_OSSIE`` if it is not one.)"""
+    from ontology.unstructured import ossie_import
+
+    if path.suffix.lower() in (".md", ".markdown"):
+        try:  # an OKF index.md only links to the concept files
+            with path.open(encoding="utf-8", errors="replace") as fh:
+                return not ossie_import.is_okf_index(fh.read(4096))
+        except OSError:
+            return True
+    if path.suffix.lower() not in formats.DOCUMENT_OSSIE_SUFFIXES:
+        return True
+
+    try:
+        if path.stat().st_size > doc_max_bytes():
+            return True  # read_document reports FILE_TOO_LARGE
+        ossie_import.parse(_read_text(path), suffix=path.suffix.lower())
+    except (ossie_import.OssieFormatError, ReadError, OSError):
+        return False
+    return True
 
 
 def _env_int(name: str, default: int) -> int:
@@ -181,6 +211,18 @@ def read_document(
         from ontology.unstructured import doc_word97
 
         return doc_word97.read_doc(path, max_bytes=max_bytes)
+    if ext in formats.DOCUMENT_OSSIE_SUFFIXES:
+        from ontology.unstructured import ossie_import
+
+        try:
+            return ossie_import.read_ossie(path, _read_text(path, max_bytes=max_bytes))
+        except ossie_import.OssieFormatError as exc:
+            raise ReadError(
+                f"{path.name}: {exc}",
+                code="NOT_OSSIE",
+                remedy="a .yaml/.yml/.json file in a documents source must be an Ossie "
+                "semantic model or ontology; convert other files to Markdown or text",
+            ) from exc
     if ext in (".md", ".markdown"):
         return read_markdown(path, max_bytes=max_bytes)
     if ext == ".txt":
@@ -347,6 +389,10 @@ def read_markdown(path: Path, *, max_bytes: int | None = None) -> Document:
     from markdown_it import MarkdownIt
 
     source = _read_text(path, max_bytes=max_bytes)
+    from ontology.unstructured import ossie_import
+
+    if (glossary := ossie_import.read_okf(path, source)) is not None:
+        return glossary  # an OKF glossary concept: imported as written, no model call
     lines = source.split("\n")
     offsets = [0]
     for line in lines:

@@ -253,6 +253,20 @@ merge -> snapshot
     chunk text.
   - `consolidate` merges duplicates across chunks and documents with embedding similarity
     plus an LLM merge judge.
+  - **Imported ontologies** (`unstructured/ossie_import.py`). A `.yaml`/`.yml`/`.json`
+    file is read as an Apache Ossie semantic model or ontology, or a context graph
+    (`structured-context-source/N`: tables, columns, joins, grains, node and edge types),
+    and a Markdown file with an OKF concept frontmatter (`type: Business Term`, `Metric`,
+    `Business Concept`) as a glossary entry (an OKF `index.md` is not discovered). Each is
+    rendered as *fact
+    lines* (`concept :: kind :: name :: definition`, `relation :: ...`), one small section
+    per dataset, field, metric and relationship; the document's `engine` is `import`.
+    `extract` parses the chunks of such documents in-process (step detail `path: import`,
+    never a model call, not limited by `--max-chunks`), and the fact line or the definition
+    is the verified evidence quote. A source whose chunks are all imported consolidates
+    without the embedder and the judge (`config.semantic_merge: false`): by name and
+    synonym only. Align, merge and everything later see an ordinary documents source. In a
+    folder, a `.yaml`/`.json` file that is not an Ossie document is not discovered.
 - **Align.** Each documents source is aligned against the union of all structured
   sources' Terms: embedding retrieval, then an LLM judge, then the identity policy
   (`identity-v2.2`, `unstructured/align.py`). Accepted `same` verdicts add the concept's

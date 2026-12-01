@@ -300,6 +300,37 @@ def test_documents_only_build_skips_align(env):
     assert model.aligned_terms() == set()
 
 
+def test_imported_ossie_document_builds_into_the_snapshot_without_a_model(env, tmp_path):
+    """An Ossie semantic model in a documents source becomes classes, properties and
+    evidence of the snapshot; no chunk reaches the extraction model."""
+    target = tmp_path / "imported"
+    target.mkdir()
+    fixture = Path(__file__).parent / "fixtures" / "ossie" / "mobile.yaml"
+    (target / "mobile.yaml").write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    ex.ensure_documents_source(env["store"], "ontospace", target)
+
+    class NoModel(FakeLLM):
+        def structured(self, system, human, schema):
+            raise AssertionError("an imported ontology must not call a model")
+
+    result = run(env, llm=NoModel())
+    assert result.status == "succeeded", result
+    model = MergedOntology.from_dict(env["store"].latest_snapshot().model)
+    labels = {c.label: c for c in model.classes.values()}
+    assert {"mbl_behavior_month", "svc_cont_month", "기준년월", "OTT모바일데이터사용량합"} <= set(
+        labels
+    )
+    assert "Metric" in labels["OTT모바일데이터사용량합"].extra_types
+    assert "BASE_YM" in labels["기준년월"].alt_labels
+    assert model.without_evidence == []
+    assert all(e.verified for e in model.evidence.values())
+    counts = model.counts()
+    assert counts["classes_document"] == 8
+    # 7 has_attribute links as datatype properties; measured_by and related_to as object ones
+    assert counts["relation_datatype_properties"] == 7
+    assert counts["relation_properties"] == 2
+
+
 class Failing(FakeLLM):
     def structured(self, system, human, schema):
         raise ValueError("model unavailable")

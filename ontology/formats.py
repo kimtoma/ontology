@@ -29,6 +29,9 @@ STRUCTURED_SUFFIXES: frozenset[str] = (
 DOCUMENT_NATIVE_SUFFIXES: frozenset[str] = frozenset(
     {".md", ".markdown", ".txt", ".html", ".htm", ".csv", ".tsv", ".doc"}
 )
+#: An existing ontology to import: an Apache Ossie semantic model or ontology
+#: (:mod:`ontology.unstructured.ossie_import`); read in-process, no model call.
+DOCUMENT_OSSIE_SUFFIXES: frozenset[str] = frozenset({".yaml", ".yml", ".json"})
 #: Documents parsed by the kordoc engine (Node >= 20, `tools install-kordoc`).
 DOCUMENT_KORDOC_SUFFIXES: frozenset[str] = frozenset(
     {".hwp", ".hwpx", ".hml", ".hwpml", ".pdf", ".docx", ".pptx", ".xls", ".xlsx"}
@@ -36,7 +39,7 @@ DOCUMENT_KORDOC_SUFFIXES: frozenset[str] = frozenset(
 #: Images: kordoc's built-in OCR (PP-OCRv5 korean models, `tools install-kordoc`).
 IMAGE_SUFFIXES: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 DOCUMENT_SUFFIXES: frozenset[str] = (
-    DOCUMENT_NATIVE_SUFFIXES | DOCUMENT_KORDOC_SUFFIXES | IMAGE_SUFFIXES
+    DOCUMENT_NATIVE_SUFFIXES | DOCUMENT_OSSIE_SUFFIXES | DOCUMENT_KORDOC_SUFFIXES | IMAGE_SUFFIXES
 )
 
 _STRUCTURED_NOTES = {
@@ -48,14 +51,19 @@ _STRUCTURED_NOTES = {
     **dict.fromkeys(SQLITE_SUFFIXES, "one table per SQLite table"),
 }
 _DOCUMENT_NOTES = {
-    ".md": "heading tree",
-    ".markdown": "heading tree",
+    ".md": "heading tree; an OKF glossary concept is imported as written",
+    ".markdown": "heading tree; an OKF glossary concept is imported as written",
     ".txt": "plain text (UTF-8 or CP949)",
     ".html": "heading tree; scripts and navigation dropped",
     ".htm": "heading tree; scripts and navigation dropped",
     ".csv": "one table section (first row is the header, capped rows)",
     ".tsv": "one table section (first row is the header, capped rows)",
     ".doc": "Word 97-2003 text and tables (no images); encrypted files are refused",
+    **dict.fromkeys(
+        DOCUMENT_OSSIE_SUFFIXES,
+        "existing ontology (Ossie semantic model or ontology, or a context graph), imported as "
+        "concepts and relations (no model call)",
+    ),
     ".hwp": "Hancom HWP 5.x",
     ".hwpx": "Hancom HWPX",
     ".hml": "Hancom HWPML",
@@ -73,7 +81,7 @@ def document_engine(suffix: str) -> str:
     """``native`` | ``kordoc`` | ``kordoc-ocr`` for a document suffix (lowercase, dotted)."""
     if suffix in IMAGE_SUFFIXES:
         return "kordoc-ocr"
-    if suffix in DOCUMENT_NATIVE_SUFFIXES:
+    if suffix in DOCUMENT_NATIVE_SUFFIXES or suffix in DOCUMENT_OSSIE_SUFFIXES:
         return "native"
     if suffix in DOCUMENT_KORDOC_SUFFIXES:
         return "kordoc"

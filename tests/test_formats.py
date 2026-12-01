@@ -7,7 +7,9 @@ from ontology.unstructured import kordoc, readers
 def test_readers_and_loaders_use_the_formats_module():
     assert loaders.SUPPORTED_SUFFIXES == formats.STRUCTURED_SUFFIXES
     assert ".xls" in loaders.SUPPORTED_SUFFIXES
-    assert readers.NATIVE_EXTENSIONS == formats.DOCUMENT_NATIVE_SUFFIXES
+    assert readers.NATIVE_EXTENSIONS == (
+        formats.DOCUMENT_NATIVE_SUFFIXES | formats.DOCUMENT_OSSIE_SUFFIXES
+    )
     assert readers.SUPPORTED_EXTENSIONS == formats.DOCUMENT_SUFFIXES
     assert kordoc.EXTENSIONS == formats.DOCUMENT_KORDOC_SUFFIXES | formats.IMAGE_SUFFIXES
     assert {".csv", ".tsv", ".doc"} <= readers.NATIVE_EXTENSIONS
