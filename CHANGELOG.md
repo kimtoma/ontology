@@ -15,6 +15,12 @@ behaviour).
   verified quote and, with structured data, that are tied to a term of the data, each with
   the first concepts to fill in. Computed from the snapshot, without a model call.
 
+- Check questions in the playground (schema v16). **Keep as a check** under a query result
+  or a chat answer stores it (`POST /api/playground/checks`), and **Run all** in the new
+  **Checks** tab of the side panel (`POST /api/playground/checks/run`) asks every check
+  again on the latest revision: a query must return the same rows, and for a chat answer
+  retrieval must still find the concepts it cited. No model is called. A result from an
+  earlier revision is shown as not run. Data questions cannot be checks.
 - Writing definitions from the review page (schema v15). The new **Definitions** tab
   (`GET /api/review?category=definitions`, listed on request and not counted in the badge)
   holds the document concepts whose definition says nothing yet. A person writes the text

@@ -537,7 +537,12 @@ The page has three parts, like a developer console:
   here, beside the answer: **Details** (definition, synonyms, evidence, relations) and
   **Graph** (the concept and what it is linked to; click a node for its details,
   double-click to move there). Before you pick anything the graph starts on the project's
-  most connected class.
+  most connected class. The third tab, **Checks**, holds the answers you marked as right:
+  under a query result or a chat answer you trust choose **Keep as a check** (editors),
+  and after a build press **Run all** to see whether the ontology still gives it. A query
+  must return the same rows; for a chat answer the search must still find the concepts it
+  cited (the model is not asked again, so a run takes seconds). Data questions cannot be
+  checks: their rows change without the ontology changing.
 
 The three ways of asking, and what each is for:
 
@@ -778,7 +783,7 @@ all: not in the project switcher, not on the Projects page.
 |---|---|
 | **Viewer** | Read everything in the project (Overview, Review list, Sources, Build, Ontology, Graph, Objects, Logic), download exports and the agent skill, ask the playground (chat, SQL, SPARQL) and read its conversations, see computed values |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them, approve action runs that need a reviewer |
-| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete playground conversations, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
+| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete playground conversations, keep and run check questions, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
 | **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, accept object types, activate actions and workflows, approve runs that need an owner, create *execute* agent tokens |
 | **Admin** | Owner of every project, plus create projects, change **Settings** and restart, invite and manage users, read the whole audit log |
 

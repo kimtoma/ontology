@@ -760,6 +760,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/exports/{rev}/{path}` | 내보낸 파일 하나(`?inline=true`는 미리보기). |
 | `POST /api/playground/chat` | 온톨로지와 대화(SSE, 인용 포함). |
 | `GET /api/playground/conversations[/{id}]`, `PATCH …/{id}`, `DELETE …/{id}` | 저장된 대화. 내 대화와 프로젝트에 공유된 대화가 나옵니다. `PATCH` `{title?, visibility?: private\|project}`로 이름을 바꾸거나 공유합니다(소유자만). |
+| `GET /api/playground/checks`, `POST /api/playground/checks` `{conversation_id, message_id}`, `DELETE /api/playground/checks/{id}`, `POST /api/playground/checks/run` | 검증 질문: 저장된 답변을 검증 질문으로 남기고(SPARQL SELECT 결과 전체, 또는 대화 답변이 인용한 개념), 실행하면 최신 리비전에서 모델 호출 없이 모두 다시 물어 `pass` / `fail` / `error`와 달라진 점을 기록합니다. 추가·삭제·실행은 편집자 역할이 필요합니다. |
 | `POST /api/playground/conversations/turns` | `{conversation_id?, mode: sql\|sparql, question, answer?, payload}`로 데이터 질문이나 질의와 그 결과를 내 대화에 남깁니다(id가 없으면 새 대화). |
 | `GET` / `POST /api/playground/index` | 검색 인덱스 상태 조회와 재구축. |
 | `POST /api/playground/sql` | 엔진을 통한 자연어→SQL(SSE): `{question, source?}`. |

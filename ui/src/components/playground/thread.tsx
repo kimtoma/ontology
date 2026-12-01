@@ -8,9 +8,10 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  ArrowUp, Database, Eye, MessagesSquare, RotateCcw, Sparkles, Square, Wand2, type LucideIcon,
+  ArrowUp, Database, Eye, ListChecks, MessagesSquare, RotateCcw, Sparkles, Square, Wand2, type LucideIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 
 import {
   ChatAnswer, SparqlAnswer, SqlAnswer, type ChatState, type SqlAnswerBody, type SqlState,
@@ -21,13 +22,14 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { keys } from "@/hooks/queries"
+import { useCan } from "@/lib/auth"
 import { fmtNumber, useLang, useT, type MessageKey } from "@/i18n"
 import {
   api, errorMessage, type ElementChip, type PlaygroundMode, type RetrievedElement, type SparqlExample,
   type SseEvent,
 } from "@/lib/api"
 import { COMPOSER_MODES, SPARQL_HINT, SQL_NODE_LABEL, sqlAnswerKind, type ComposerMode } from "@/lib/playground"
-import { EMPTY_SQL, sparqlPayload, sqlPayload, turnsOf, type Turn } from "@/lib/playground-turns"
+import { checkable, EMPTY_SQL, sparqlPayload, sqlPayload, turnsOf, type Turn } from "@/lib/playground-turns"
 import { cn } from "@/lib/utils"
 
 const MODE_ICON: Record<ComposerMode, LucideIcon> = {
@@ -163,6 +165,7 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
         chat((c) => ({ ...c, citations: d.citations as Record<string, ElementChip>, unknown: d.unknown as string[] }))
       } else if (ev.event === "done") {
         if (d.conversation_id) kept(String(d.conversation_id))
+        if (typeof d.message_id === "number") patch(id, (turn) => ({ ...turn, answerId: d.message_id as number }))
       } else if (ev.event === "stream_truncated") chat((c) => ({ ...c, incomplete: true }))
       else if (ev.event === "error") patch(id, (turn) => ({ ...turn, error: String(d.detail ?? d.error) }))
     }
@@ -219,11 +222,29 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
     return state
   }
 
+  const canCheck = useCan("playground.manage")
+  const [keeping, setKeeping] = useState<number | null>(null)
+  /** Keep a stored answer as a check question of the project. */
+  const keepCheck = async (turn: Turn) => {
+    if (turn.answerId == null || !live.current) return
+    setKeeping(turn.id)
+    try {
+      await api.playground.addCheck({ conversation_id: live.current, message_id: turn.answerId })
+      qc.invalidateQueries({ queryKey: keys.playgroundChecks })
+      toast.success(t("playground.check.kept"))
+    } catch (err) {
+      toast.error(t("playground.check.keepFailed"), { description: errorMessage(err) })
+    } finally {
+      setKeeping(null)
+    }
+  }
+
   /** Keep a finished data question or query in the conversation (never fails the turn). */
-  const record = async (body: Parameters<typeof api.playground.recordTurn>[0]) => {
+  const record = async (id: number, body: Parameters<typeof api.playground.recordTurn>[0]) => {
     try {
       const saved = await api.playground.recordTurn({ ...body, conversation_id: live.current })
       kept(saved.conversation_id)
+      patch(id, (turn) => ({ ...turn, answerId: saved.message_id }))
     } catch { /* the answer is on screen; only its copy in the history is missing */ }
   }
 
@@ -250,11 +271,11 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
       if (how === "sparql") {
         const result = await api.playground.sparql({ query: question, limit: 500 })
         patch(id, (turn) => ({ ...turn, sparql: result }))
-        await record({ mode: "sparql", question, payload: sparqlPayload(result) })
+        await record(id, { mode: "sparql", question, payload: sparqlPayload(result) })
       } else if (how === "sql") {
         const state = await runSql(id, question, ctrl.signal)
         if (state.answer) {
-          await record({ mode: "sql", question, answer: state.answer.response_ko || state.answer.response || "",
+          await record(id, { mode: "sql", question, answer: state.answer.response_ko || state.answer.response || "",
                          payload: sqlPayload(state) })
         }
       } else await runChat(id, question, ctrl.signal)
@@ -389,6 +410,13 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
                           <button type="button" className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline"
                                   onClick={() => ask(turn.question, "sql")} disabled={busy}>
                             <RotateCcw className="size-3" aria-hidden /> {t("playground.retry.sql")}
+                          </button>
+                        )}
+                        {canCheck && checkable(turn) && conversationId && (
+                          <button type="button" data-action="keep-check" disabled={keeping === turn.id}
+                                  className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline"
+                                  onClick={() => keepCheck(turn)}>
+                            <ListChecks className="size-3" aria-hidden /> {t("playground.check.keep")}
                           </button>
                         )}
                         {!readOnly && turn.mode === "sql" && (

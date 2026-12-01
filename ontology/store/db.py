@@ -489,6 +489,26 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # Schema v15: a review decision may be a definition a person wrote for a concept
     # (:func:`_migrate_v15`).
     (15, lambda conn: _migrate_v15(conn)),
+    # Schema v16: check questions of the playground (``ontology/playground/checks.py``).
+    (
+        16,
+        """
+        CREATE TABLE IF NOT EXISTS playground_checks (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects (id),
+            mode TEXT NOT NULL CHECK (mode IN ('chat', 'sparql')),
+            question TEXT NOT NULL,
+            expect_json TEXT NOT NULL DEFAULT '{}',
+            created_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            last_status TEXT CHECK (last_status IN ('pass', 'fail', 'error')),
+            last_revision INTEGER,
+            last_detail_json TEXT NOT NULL DEFAULT '{}',
+            last_run_at TEXT,
+            UNIQUE (project_id, mode, question)
+        );
+        """,
+    ),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration

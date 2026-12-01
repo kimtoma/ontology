@@ -794,6 +794,38 @@ export interface PlaygroundSuggestions {
 }
 /** Where one input goes (`POST /playground/route`); `reason` is a stable code. */
 export interface PlaygroundRoute { mode: PlaygroundMode; reason: string; sql_available: boolean }
+/** A check question (`ontology/playground/checks.py`): a stored answer asked again on later
+    revisions. */
+export interface PlaygroundCheck {
+  id: string
+  mode: "chat" | "sparql"
+  question: string
+  created_by: string
+  created_at: string
+  /** the last run; null before the first one */
+  last: {
+    status: "pass" | "fail" | "error"
+    revision: number
+    run_at: string
+    detail: {
+      reason?: "rows" | "columns" | "sources"
+      missing_count?: number
+      added_count?: number
+      gone?: { id: string; label: string }[]
+      not_found?: { id: string; label: string }[]
+      message?: string
+    }
+  } | null
+  /** never run, or run on an earlier revision than the latest */
+  stale?: boolean
+}
+
+export interface PlaygroundChecks {
+  revision: number | null
+  counts: { pass: number; fail: number; error: number; stale: number }
+  checks: PlaygroundCheck[]
+}
+
 /** A playground conversation: the caller's own, or one shared with the project. */
 export interface PlaygroundConversation {
   id: string
@@ -1540,6 +1572,11 @@ export const api = {
     recordTurn: (body: { conversation_id?: string | null; mode: "sql" | "sparql"; question: string; answer?: string;
                          payload: Record<string, unknown> }) =>
       request<{ conversation_id: string; message_id: number }>("/playground/conversations/turns", json("POST", body)),
+    checks: () => request<PlaygroundChecks>("/playground/checks"),
+    addCheck: (body: { conversation_id: string; message_id: number }) =>
+      request<PlaygroundCheck>("/playground/checks", json("POST", body)),
+    deleteCheck: (id: string) => request<{ deleted: string }>(`/playground/checks/${enc(id)}`, { method: "DELETE" }),
+    runChecks: () => request<PlaygroundChecks>("/playground/checks/run", { method: "POST" }),
     suggestions: (lang: string) =>
       request<PlaygroundSuggestions>(`/playground/suggestions?lang=${encodeURIComponent(lang)}`),
     route: (text: string) => request<PlaygroundRoute>("/playground/route", json("POST", { text })),

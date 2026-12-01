@@ -34,7 +34,9 @@ SYSTEM = (
     "not where it is stored: leave out table and column names unless the meaning depends "
     "on them. Write in Korean when the facts are mostly Korean, else in the language of "
     "the facts. If the facts do not say what the concept means, write the most that can "
-    "honestly be said from its name and relations and set grounded to false."
+    "honestly be said from its name and relations and set grounded to false. The "
+    "definition is the sentence itself: never mention the facts, the evidence, node types "
+    "or what is missing in it."
 )
 
 

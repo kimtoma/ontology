@@ -602,6 +602,37 @@ describe("playground page", () => {
     expect(await box()).toBeInTheDocument()  // mine: I can continue it
   })
 
+  it("keeps a stored answer as a check and runs the checks in the side panel", async () => {
+    const mine = CONV({})
+    const check = { id: "k1", mode: "sparql", question: STORED[0].content, created_by: "kim@example.com", created_at: "", last: null, stale: true }
+    const failed = { ...check, stale: false,
+                     last: { status: "fail", revision: 3, run_at: "", detail: { reason: "rows", missing_count: 1, added_count: 2 } } }
+    let kept = false
+    const { calls } = mockFetch({
+      ...BASE,
+      "GET /playground/conversations": { conversations: [mine] },
+      [`GET /playground/conversations/${mine.id}`]: { ...mine, messages: STORED },
+      "GET /playground/checks": () => ({ revision: 3, counts: { pass: 0, fail: 0, error: 0, stale: kept ? 1 : 0 }, checks: kept ? [check] : [] }),
+      "POST /playground/checks": () => { kept = true; return check },
+      "POST /playground/checks/run": { revision: 3, counts: { pass: 0, fail: 1, error: 0, stale: 0 }, checks: [failed] },
+    })
+    renderPage(<PlaygroundPage />, `/playground?c=${mine.id}&panel=checks`)
+    expect(await screen.findByText(/No checks yet/)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: "Keep as a check" }))
+    await waitFor(() => expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.endsWith("/playground/checks"))!.init?.body)))
+      .toEqual({ conversation_id: mine.id, message_id: 2 }))
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-check=k1]")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(row).toHaveAttribute("data-state", "stale")
+    await userEvent.click(screen.getByRole("button", { name: "Run all" }))
+    await waitFor(() => expect(row).toHaveAttribute("data-state", "fail"))
+    expect(row).toHaveTextContent("Failed · revision 3 · 1 rows missing, 2 new")
+    expect(document.getElementById("checks-summary")).toHaveTextContent("0 passed · 1 failed · 0 not run on this revision")
+  })
+
   it("opens a conversation somebody shared as read-only", async () => {
     const theirs = CONV({ id: "b".repeat(32), title: "하한율 질문", owner: "lee@example.com", mine: false, can_write: false,
                           visibility: "project" })

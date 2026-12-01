@@ -817,6 +817,7 @@ installation-wide.
 | `GET /api/exports/{rev}/{path}` | One exported file (`?inline=true` for a preview). |
 | `POST /api/playground/chat` | Chat with the ontology (SSE, with citations). |
 | `GET /api/playground/conversations[/{id}]`, `PATCH …/{id}`, `DELETE …/{id}` | Stored conversations: the caller's own and the ones shared with the project. `PATCH` `{title?, visibility?: private\|project}` renames or shares one (its owner only). |
+| `GET /api/playground/checks`, `POST /api/playground/checks` `{conversation_id, message_id}`, `DELETE /api/playground/checks/{id}`, `POST /api/playground/checks/run` | Check questions: a stored answer kept as a check (a whole SPARQL SELECT result, or the concepts a chat answer cited), and a run that asks every check again on the latest revision without a model call and records `pass` / `fail` / `error` with what differs. Adding, deleting and running need the editor role. |
 | `POST /api/playground/conversations/turns` | `{conversation_id?, mode: sql\|sparql, question, answer?, payload}` keeps a data question or a query and its result in a conversation of the caller (a new one without an id). |
 | `GET` / `POST /api/playground/index` | State of the retrieval index; rebuilds it. |
 | `POST /api/playground/sql` | Natural language to SQL through the engine (SSE): `{question, source?}`. |

@@ -162,14 +162,15 @@ export default function PlaygroundPage() {
   const conversationId = params.get("c")
   const conceptId = params.get("concept")
   const node = params.get("node")
-  const tab: InspectorTab = params.get("panel") === "graph" ? "graph" : "details"
+  const shown = params.get("panel")
+  const tab: InspectorTab = shown === "graph" || shown === "checks" ? shown : "details"
   const [lang] = useLang()
   const tips = useQuery({
     queryKey: keys.playgroundSuggestions(lang), queryFn: () => api.playground.suggestions(lang),
     staleTime: 5 * 60_000, enabled: !!ontology.data,
   })
   const [history, setHistory] = useState(() => wide(1024))
-  const [panel, setPanel] = useState(() => wide(1280) || !!params.get("concept"))
+  const [panel, setPanel] = useState(() => wide(1280) || !!params.get("concept") || !!params.get("panel"))
   const set = useCallback((patch: Record<string, string | null>) => {
     setParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -245,7 +246,7 @@ export default function PlaygroundPage() {
               {panel && (
                 <aside className={cn(pane, "right-0 w-[min(26rem,92vw)] border-l lg:w-[26rem] lg:shrink-0 xl:w-[30rem]")} id="panel-pane">
                   <Inspector conceptId={conceptId} node={node} tab={tab} start={tips.data?.graph?.center ?? null}
-                             onTab={(next) => set({ panel: next === "graph" ? "graph" : null })}
+                             onTab={(next) => set({ panel: next === "details" ? null : next })}
                              onOpen={openConcept} onNode={(id) => set({ node: id, concept: /^(term|concept)-/.test(id) ? id : conceptId })}
                              onClose={() => setPanel(false)} />
                 </aside>

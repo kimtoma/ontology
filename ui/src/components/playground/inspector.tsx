@@ -3,11 +3,12 @@
    its neighbourhood in the ontology graph. Picking a node or a related concept moves both. */
 
 import { useQuery } from "@tanstack/react-query"
-import { ExternalLink, Network, PanelRightClose, ScrollText } from "lucide-react"
+import { ExternalLink, ListChecks, Network, PanelRightClose, ScrollText } from "lucide-react"
 import { useTheme } from "next-themes"
 import { lazy, Suspense, useMemo, useRef, useState } from "react"
 
 import { ConceptBody, OriginBadge } from "@/components/concept-sheet"
+import { ChecksPanel } from "@/components/playground/checks-panel"
 import { ErrorState } from "@/components/empty-state"
 import type { ExploreHandle } from "@/components/graph/explore-canvas"
 import { ProjectLink as Link } from "@/components/project-link"
@@ -24,7 +25,7 @@ import { cn } from "@/lib/utils"
 
 const ExploreCanvas = lazy(() => import("@/components/graph/explore-canvas"))
 
-export type InspectorTab = "details" | "graph"
+export type InspectorTab = "details" | "graph" | "checks"
 const CONCEPT_NODE = /^(term|concept)-/
 const RELS = new Set(DEFAULT_RELS)
 const NONE: ReadonlySet<string> = new Set()
@@ -125,7 +126,7 @@ export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode, 
     <div className="flex h-full min-h-0 flex-col" id="playground-inspector" data-tab={tab}>
       <div className="flex items-center gap-1 border-b px-2 py-1.5">
         <div role="tablist" aria-label={t("playground.panel.title")} className="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-          {([["details", ScrollText], ["graph", Network]] as const).map(([key, Icon]) => (
+          {([["details", ScrollText], ["graph", Network], ["checks", ListChecks]] as const).map(([key, Icon]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} data-panel-tab={key}
                     onClick={() => onTab(key)}
                     className={cn("inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring",
@@ -140,7 +141,9 @@ export function Inspector({ conceptId, node, start, tab, onTab, onOpen, onNode, 
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto" role="tabpanel">
-        {!center ? (
+        {tab === "checks" ? (
+          <ChecksPanel />
+        ) : !center ? (
           <p className="p-4 text-sm leading-relaxed text-muted-foreground" id="inspector-empty">{t("playground.panel.empty")}</p>
         ) : tab === "graph" ? (
           <MiniGraph key={center} center={center} onOpen={onOpen} onCenter={onNode} />

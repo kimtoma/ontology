@@ -52,6 +52,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
+from ontology.playground.checks import (
+    CheckError,
+    CheckStore,
+    compare_chat,
+    compare_sparql,
+    expectation,
+)
 from ontology.playground.index import DEFAULT_TOP_K
 from ontology.playground.llm import LLMError, llm_for
 from ontology.playground.service import (
@@ -208,6 +215,13 @@ class SqlIn(_In):
     source: str | None = Field(None, max_length=80)
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: uuid.UUID | None = None
+
+
+class CheckIn(_In):
+    #: the stored answer to keep as a check: a conversation the caller can read, and the id
+    #: of one of its assistant messages
+    conversation_id: str = Field(pattern="^[0-9a-f]{32}$")
+    message_id: int = Field(ge=1)
 
 
 class ConversationPatch(_In):
@@ -542,6 +556,90 @@ def _routes(
         if not readable(conv, ctx) or not store.delete_conversation(conversation_id):
             raise ApiError(404, "unknown_conversation", f"no conversation {conversation_id!r}")
         return {"deleted": conversation_id}
+
+    # --- check questions ----------------------------------------------------------------
+    #
+    # Answers a person marked as right, asked again on a later revision
+    # (``ontology/playground/checks.py``): no model call, so a run costs a query or an
+    # embedding per check.
+
+    def checks_of(ctx: ProjectContext) -> CheckStore:
+        return CheckStore(api.store, ctx.store.id)
+
+    def listed(ctx: ProjectContext) -> dict[str, Any]:
+        head = ctx.store.latest_snapshot(with_model=False)
+        revision = head.revision if head is not None else None
+        found = checks_of(ctx).list()
+        for c in found:
+            c["stale"] = c["last"] is None or c["last"]["revision"] != revision
+        counts = {
+            k: sum(1 for c in found if c["last"] and not c["stale"] and c["last"]["status"] == k)
+            for k in ("pass", "fail", "error")
+        }
+        counts["stale"] = sum(1 for c in found if c["stale"])
+        return mask({"revision": revision, "counts": counts, "checks": found})
+
+    @router.get("/checks")
+    def list_checks(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.ask")
+        return listed(ctx)
+
+    @router.post("/checks", status_code=201)
+    @playground_question
+    def add_check(body: CheckIn, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Keep a stored answer as a check: what it returned (SPARQL) or cited (chat) is
+        what later revisions are compared with."""
+        ctx.require("playground.manage")
+        store = pg().pg_for(ctx.store)
+        conv = store.get_conversation(body.conversation_id)
+        if not readable(conv, ctx):
+            raise ApiError(404, "unknown_conversation", f"no conversation {body.conversation_id!r}")
+        try:
+            mode, question, expect = expectation(
+                store.messages(body.conversation_id), body.message_id
+            )
+            made = checks_of(ctx).put(mode, question, expect, ctx.actor)
+        except CheckError as exc:
+            raise ApiError(exc.status, exc.code, exc.message) from exc
+        ctx.audit("playground.check.add", target=made["id"], detail={"mode": mode})
+        return mask(made)
+
+    @router.delete("/checks/{check_id}")
+    def delete_check(check_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        if not checks_of(ctx).delete(check_id):
+            raise ApiError(404, "unknown_check", f"no check {check_id[:80]!r}")
+        ctx.audit("playground.check.delete", target=check_id[:80])
+        return {"deleted": check_id}
+
+    @router.post("/checks/run")
+    async def run_checks(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Ask every check again on the latest revision and record the results."""
+        ctx.require("playground.manage")
+        s = scope(ctx.store)
+        store = checks_of(ctx)
+
+        def one(check: dict[str, Any]) -> dict[str, Any]:
+            try:
+                if check["mode"] == "sparql":
+                    result = sparql_answer(
+                        api, sparql, check["question"], limit=MAX_LIMIT, project=ctx.store
+                    )
+                    return compare_sparql(check["expect"], result)
+                idx, hits = pg().retrieve(s, check["question"], DEFAULT_TOP_K)
+                return compare_chat(check["expect"], {h.element.id for h in hits}, set(idx.by_id))
+            except (SparqlError, PlaygroundError, ApiError) as exc:
+                message = getattr(exc, "message", None) or getattr(exc, "detail", None)
+                return {"status": "error", "message": str(message or exc)[:300]}
+
+        def run_all() -> None:
+            for check in store.list():
+                store.record(check["id"], s.revision, one(check))
+
+        with hold(s):
+            await anyio.to_thread.run_sync(run_all)
+        ctx.audit("playground.check.run", detail={"revision": s.revision})
+        return listed(ctx)
 
     # --- NL -> SQL (upstream) -----------------------------------------------------------
 

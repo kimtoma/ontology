@@ -13,6 +13,8 @@ export interface Turn {
   /** why the router chose the mode (a code); unset when the user chose it */
   reason?: string
   pending: boolean
+  /** the stored answer (its message id), once the turn is kept in a conversation */
+  answerId?: number
   error?: string
   chat?: ChatState
   sql?: SqlState
@@ -39,6 +41,15 @@ export function sqlPayload(state: SqlState): Record<string, unknown> {
   }
 }
 
+/** Whether a finished turn can be kept as a check: a whole SELECT result, or a chat answer
+    that cites something (data questions are not checks: their rows change). */
+export function checkable(turn: Turn): boolean {
+  if (turn.pending || turn.error || turn.answerId == null) return false
+  if (turn.mode === "sparql") return turn.sparql?.type === "SELECT" && !turn.sparql.truncated
+  if (turn.mode === "chat") return !turn.chat?.incomplete && Object.keys(turn.chat?.citations ?? {}).length > 0
+  return false
+}
+
 export function sparqlPayload(result: SparqlResult): Record<string, unknown> {
   const cut = result.rows.length > RECORDED_ROWS
   return { ...result, rows: result.rows.slice(0, RECORDED_ROWS), truncated: result.truncated || cut,
@@ -56,6 +67,7 @@ export function turnsOf(messages: StoredMessage[]): Turn[] {
     const turn = turns[turns.length - 1]
     if (!turn) continue
     turn.mode = m.mode
+    turn.answerId = m.id
     if (m.mode === "sparql") turn.sparql = m.payload as unknown as SparqlResult
     else if (m.mode === "sql") {
       const p = m.payload as { sql?: string; kind?: SqlAnswerKind; answer?: SqlAnswerBody }
