@@ -633,6 +633,32 @@ describe("playground page", () => {
     expect(document.getElementById("checks-summary")).toHaveTextContent("0 passed · 1 failed · 0 not run on this revision")
   })
 
+  it("asks before deleting a conversation and shows the question as a block without role names", async () => {
+    const mine = CONV({ visibility: "project" })
+    const { calls } = mockFetch({
+      ...BASE,
+      "GET /playground/conversations": { conversations: [mine] },
+      [`GET /playground/conversations/${mine.id}`]: { ...mine, messages: STORED },
+      [`DELETE /playground/conversations/${mine.id}`]: { deleted: mine.id },
+    })
+    renderPage(<PlaygroundPage />, `/playground?c=${mine.id}`)
+    const question = (await screen.findByText(STORED[0].content, { selector: "p" })).closest("[data-role=user]")!
+    // the names are for screen readers only: the shapes tell question and answer apart
+    expect(within(question as HTMLElement).getByText("You")).toHaveClass("sr-only")
+    expect(question.querySelector("p")).toHaveClass("bg-muted")
+    const deleted = () => calls.filter((c) => c.method === "DELETE")
+    await userEvent.click(await screen.findByRole("button", { name: "Delete 클래스 목록" }))
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this conversation?" })
+    expect(dialog).toHaveTextContent("also for the project members it is shared with")
+    expect(deleted()).toHaveLength(0)
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(deleted()).toHaveLength(0)
+    await userEvent.click(screen.getByRole("button", { name: "Delete 클래스 목록" }))
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }))
+    await waitFor(() => expect(deleted()).toHaveLength(1))
+  })
+
   it("opens a conversation somebody shared as read-only", async () => {
     const theirs = CONV({ id: "b".repeat(32), title: "하한율 질문", owner: "lee@example.com", mine: false, can_write: false,
                           visibility: "project" })

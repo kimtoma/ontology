@@ -6,6 +6,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Database, MessagesSquare, Plus, Sparkles, Trash2, Users, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
@@ -44,11 +49,31 @@ function Row({ c, active, onSelect, onDeleted }: {
         </span>
       </button>
       {c.mine && (
-        <button type="button" disabled={remove.isPending} onClick={() => remove.mutate()}
-                aria-label={t("playground.history.delete", { title: c.title })}
-                className="absolute top-1.5 right-1 rounded p-1 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:focus-ring">
-          <Trash2 className="size-3.5" aria-hidden />
-        </button>
+        // deleting cannot be undone: it asks first
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <button type="button" disabled={remove.isPending}
+                    aria-label={t("playground.history.delete", { title: c.title })}
+                    className="absolute top-1.5 right-1 rounded p-1 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:focus-ring data-[state=open]:opacity-100">
+              <Trash2 className="size-3.5" aria-hidden />
+            </button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("playground.history.confirm.title")}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(c.visibility === "project" && !!c.owner ? "playground.history.confirm.shared" : "playground.history.confirm.body",
+                   { title: c.title || t("playground.history.untitled") })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" data-action="confirm-delete" onClick={() => remove.mutate()}>
+                {t("playground.history.confirm.action")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </li>
   )

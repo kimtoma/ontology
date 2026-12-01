@@ -308,7 +308,6 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
       {index.data?.stale && idx && ` · ${t("playground.chat.stale")}`}
     </>
   )
-  const role = "w-10 shrink-0 pt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" id="playground-thread">
@@ -372,19 +371,20 @@ function ThreadBody({ mode, onMode, source, sources, onSource, conversationId, o
             const latest = turn === last
             const Icon = turn.mode ? MODE_ICON[turn.mode] : Wand2
             return (
-              <article key={turn.id} className="grid gap-3 border-b pb-6 last:border-b-0" data-turn={turn.mode ?? "routing"}>
-                {/* the question: one quiet line above its answer */}
-                <div className="flex gap-3" data-role="user">
-                  <span className={role}>{t("playground.role.user")}</span>
-                  <p className={cn("min-w-0 flex-1 text-sm text-muted-foreground break-words whitespace-pre-wrap",
+              <article key={turn.id} className="grid gap-4" data-turn={turn.mode ?? "routing"}>
+                {/* the question: a tinted block on the right; the answer is the page itself.
+                    The shapes tell them apart, the names are for screen readers only */}
+                <div className="flex justify-end" data-role="user">
+                  <span className="sr-only">{t("playground.role.user")}</span>
+                  <p className={cn("max-w-[85%] min-w-0 rounded-2xl rounded-tr-sm bg-muted px-4 py-2.5 text-sm break-words whitespace-pre-wrap",
                                    turn.mode === "sparql" && "font-mono text-xs")}>
                     {turn.question}
                   </p>
                 </div>
                 {/* the answer: the content first, how it was asked and its sources after */}
-                <div className="flex gap-3" data-role="assistant">
-                  <span className={role}>{t("playground.role.assistant")}</span>
-                  <div className="grid min-w-0 flex-1 gap-2">
+                <div data-role="assistant">
+                  <span className="sr-only">{t("playground.role.assistant")}</span>
+                  <div className="grid min-w-0 gap-2">
                     {!turn.mode && (
                       <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                         <Wand2 className="size-4" aria-hidden /> {t("playground.routing")}

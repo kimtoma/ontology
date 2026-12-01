@@ -529,9 +529,9 @@ The page has three parts, like a developer console:
   queries. With accounts on a conversation is yours alone until you share it: **Share →
   Project members** lets every member of the project open it by its link and read it, while
   only you continue, rename or unshare it. Conversations other members shared are listed
-  under yours.
-- **The conversation** (middle). The question is one line, the answer below it is what you
-  read first; its sources, everything the search retrieved and the SQL agent's steps are
+  under yours. Deleting a conversation asks first: it cannot be undone.
+- **The conversation** (middle). Your question is a tinted block on the right, the answer
+  below it fills the column and is what you read first; its sources, everything the search retrieved and the SQL agent's steps are
   folded under it.
 - **The side panel** (right). Click a citation number or a source and the concept opens
   here, beside the answer: **Details** (definition, synonyms, evidence, relations) and

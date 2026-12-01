@@ -46,6 +46,9 @@ behaviour).
   then read it by its link, and only the owner continues, renames, unshares or (with
   editors) deletes it. Sharing is in the audit log. Conversations from before v14, and all
   of them without accounts, stay the project's.
+- In the playground a question is a tinted block on the right and the answer fills the
+  column: the two are told apart by shape, without the "You" / "Answer" labels (kept for
+  screen readers). Deleting a conversation from the list asks for confirmation first.
 - An answer reads first: the question is one quiet line above it, inline citations are just
   their numbers, and the sources, everything the search retrieved and the SQL agent's steps
   are folded under the answer.
