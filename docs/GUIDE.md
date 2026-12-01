@@ -729,7 +729,7 @@ need `uv run onto up`; the others read the local data and work with it down.
 | Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose\|execute] [--action NAME]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage`, `skill export [-o F]` |
 | Objects | `uv run onto object types [--status S]`, `object bind <type> [--key K] [--title T]`, `object list <type> [-q TEXT] [--filter col=value]`, `object get <type> <key>` (a type by table, label, `term-…` or `ot_…`) |
 | Logic | `uv run onto logic list [--kind K] [--status S]`, `logic show <kind> <name>`, `logic validate -f F`, `logic apply -f F`, `logic test <name> --key K [--param p=v]` (or `-f F`), `logic activate <kind> <name>`, `logic retire <kind> <name>`, `logic extract [--wait]`, `logic candidates [--ready] [--status S]`, `logic accept <id> [-f F] [--note N]`, `logic reject <id> [--note N]` |
-| Actions and approvals | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
+| Actions and approvals | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K] [--expect SHA]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
 | Workflows | `uv run onto workflow list`, `workflow run <name> [--wait]`, `workflow runs [--status S] [--workflow W]`, `workflow show <run>`, `workflow cancel <run>` |
 | Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
 | Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>` |
@@ -1006,6 +1006,13 @@ Runs**). Open one to see the preview it was submitted with, then **Approve** or 
 - **When approved**, the preconditions are checked again on today's data and the action's
   current version. If one no longer holds, or the action was changed or retired meanwhile,
   the run becomes **Failed** with the reason instead of applying.
+- **Sealed preview**: the card shows a short fingerprint ("Sealed preview"). It covers
+  exactly what you were shown: the effects and the notifications. If the data changed so
+  that approving would do something else, the run fails with "The data changed after this
+  was requested, so it was not applied" and nothing is written or sent; ask for it again to
+  see the new preview. Runs requested before this seal existed are approved as before. From
+  a terminal, `onto action run ... --expect <fingerprint>` refuses if the plan differs from
+  the preview you saw.
 - **Revert**: an applied run's **Revert** puts the values back (editor role, or the action's
   role if higher). If a later edit changed the same value, reverting is refused; an owner
   can **Revert anyway**.

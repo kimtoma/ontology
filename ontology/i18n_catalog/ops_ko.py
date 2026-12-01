@@ -338,6 +338,8 @@ MESSAGES: dict[str, str] = {
     "ops.action_json_needs_yes": "--json은 묻지 않고 실행합니다: --yes를 붙이세요",
     "ops.action_not_submittable": "지금 {key}에는 이 액션을 실행할 수 없습니다",
     "ops.action_run": "실행 {id}: {status}",
+    "ops.action_sealed": "  봉인된 미리보기: {sha}",
+    "help.action.expect": "본 미리보기의 payload_sha256: 지금 계획이 다르면 거부합니다(payload_changed).",
     "help.workflow": "워크플로: 활성 워크플로를 지금 실행하고 실행 기록을 보거나 취소 (list, run, runs, show, cancel).",
     "help.workflow.list": "활성 워크플로 목록: 트리거, 개체 유형, 다음 예약 시각, 최근 실행.",
     "help.workflow.name": "워크플로 이름.",

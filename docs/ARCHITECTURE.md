@@ -651,6 +651,8 @@ chains of references settle. History rows record each change (`system` for reval
   allowed. Either may reject (withdraw) the request. Approving re-checks the
   preconditions, the action's current active version and the function versions recorded
   at submit (`preview.functions`): otherwise the run becomes `failed` (`function_changed`).
+  It then compares the fresh plan's `payload_sha256` with the one sealed in
+  `preview.payload_sha256` at submit: a difference fails the run (`payload_changed`).
 - **Function pins**: activating an action or workflow stores the versions of every
   function it calls, transitively (`logic_defs.function_pins_json`, v12; NULL for older
   rows, pinned on first use). Submit, approve and workflow start/resume refuse with 409

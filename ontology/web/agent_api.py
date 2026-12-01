@@ -180,6 +180,7 @@ class PreviewActionArgs(_Args):
 
 class SubmitActionArgs(PreviewActionArgs):
     idempotency_key: str | None = Field(None, min_length=1, max_length=200)
+    expected_sha256: str | None = Field(None, min_length=1, max_length=64)
 
 
 class GetActionRunArgs(_Args):
@@ -362,7 +363,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
         "preview_action",
         "Preview an action on one object without running it: parameters as coerced, each "
         "precondition's result, the effects (old -> new value), whether approval is needed "
-        "and whether this token may submit it. Read-only.",
+        "whether this token may submit it, and payload_sha256: the fingerprint of exactly "
+        "what would happen (pass it to submit_action as expected_sha256). Read-only.",
         _ACTION_PROPS,
         PreviewActionArgs,
     ),
@@ -372,13 +374,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], type[_Args]]] = [
         "scope, and an action whose agent policy allows it). With propose the run always "
         "waits for a person's approval; with execute it follows the action's approval "
         "rules. Values go to Ontology's edit layer (sources are never written) and "
-        "every run can be reverted. Pass idempotency_key to make retries safe.",
+        "every run can be reverted. Pass idempotency_key to make retries safe, and "
+        "expected_sha256 (from preview_action) to refuse with payload_changed if the plan "
+        "differs now. A run that waits for approval is sealed with that fingerprint: if "
+        "the data changed by approval, it fails instead of applying something else.",
         {
             **_ACTION_PROPS,
             "idempotency_key": {
                 "type": "string",
                 "maxLength": 200,
                 "description": "A retry with the same key returns the first run.",
+            },
+            "expected_sha256": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "payload_sha256 of the preview you saw: 409 payload_changed "
+                "if the plan differs now.",
             },
         },
         SubmitActionArgs,
@@ -760,6 +772,7 @@ class AgentService:
             args.params,
             caller,
             idempotency_key=args.idempotency_key,
+            expected_sha256=args.expected_sha256,
             mailer=self._mailer(),
         )
         return {

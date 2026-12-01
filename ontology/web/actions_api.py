@@ -42,6 +42,7 @@ class PreviewIn(BaseModel):
 
 class SubmitIn(PreviewIn):
     idempotency_key: str | None = Field(None, min_length=1, max_length=200)
+    expected_sha256: str | None = Field(None, min_length=1, max_length=64)
 
 
 class RejectIn(BaseModel):
@@ -146,6 +147,7 @@ def add_action_routes(router: APIRouter, api: Any, ctx_dep: Any) -> None:
                 req.params,
                 caller,
                 idempotency_key=req.idempotency_key,
+                expected_sha256=req.expected_sha256,
                 mailer=mailer_of(request),
             )
         )

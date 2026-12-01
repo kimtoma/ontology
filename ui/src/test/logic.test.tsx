@@ -364,6 +364,21 @@ describe("Review: approvals, logic proposals and object types", () => {
     expect(await within(mine).findByRole("alert")).toHaveTextContent("someone else must approve it (four-eyes rule)")
   })
 
+  it("shows the sealed fingerprint and explains a payload_changed approval", async () => {
+    const user = userEvent.setup()
+    const sha = "0123456789abcdef".repeat(4)
+    mockFetch({
+      "GET /review/pending-count": PENDING,
+      "GET /actions/runs": { runs: [RUN({ preview: { ...preview(4), key: "INV-3", payload_sha256: sha } })] },
+      "POST /actions/runs/act_9/approve": { run: RUN({ status: "failed", can_approve: false, error: "x", result: { failure: "payload_changed" } }) },
+    })
+    renderAt(<ReviewPage />, "/review?category=approvals", "owner")
+    const card = await found("[data-approval-run=act_9]")
+    expect(card.querySelector("[data-seal]")).toHaveTextContent("Sealed preview 0123456789ab")
+    await user.click(within(card).getByRole("button", { name: "Approve" }))
+    expect(await screen.findByText(/The data changed after this was requested/)).toBeInTheDocument()
+  })
+
   it("rejects a run with a note", async () => {
     const user = userEvent.setup()
     const { calls } = mockFetch({

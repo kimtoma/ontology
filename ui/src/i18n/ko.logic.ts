@@ -167,6 +167,8 @@ export const koLogic: Record<keyof typeof enLogic, string> = {
   "logic.run.revertForce": "그래도 되돌리기",
   "logic.run.waitingFor": "{role}의 승인을 기다리는 중입니다.",
   "logic.run.approvedToast": "승인됨: {key}의 {action}",
+  "logic.run.sealed": "봉인된 미리보기",
+  "logic.run.payloadChanged": "요청한 뒤 데이터가 바뀌어 적용하지 않았습니다. 다시 요청하면 새 미리보기를 볼 수 있습니다.",
   "logic.run.approvedButFailed": "승인했지만 액션을 적용하지 못했습니다",
   "logic.run.rejectedToast": "반려됨: {key}의 {action}",
   "logic.run.revertedToast": "되돌림: {key}의 {action}",

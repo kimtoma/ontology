@@ -7,7 +7,22 @@ behaviour).
 
 ## Unreleased
 
+### Changed
+
+- Approvals are sealed. A run that waits for approval now carries `payload_sha256` (SHA-256 of
+  the action version, function pins, object, parameters, effects and rendered notifications)
+  in its preview. Approving plans again; when the result differs from what the approver was
+  shown (for example a notification body computed from changed data), the run fails with
+  `payload_changed` and writes and sends nothing. Runs submitted before this change have no
+  fingerprint and approve as before.
+
 ### Added
+
+- `expected_sha256` on submit (API, agent tool `submit_action`; `onto action run --expect`):
+  409 `payload_changed` when the plan differs from the preview that was seen.
+  `preview_action` returns `payload_sha256`. The approval card shows the first 12
+  characters ("Sealed preview"), `onto action approve` prints the fingerprint, and the
+  `payload_changed` failure has a plain message in English and Korean.
 
 - Completeness of the ontology (`GET /api/ontology/quality`, `onto ontology quality`, the
   **Completeness** card of the overview): the share of concepts that are connected to

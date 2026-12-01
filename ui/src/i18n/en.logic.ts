@@ -172,6 +172,8 @@ export const enLogic = {
   "logic.run.revertForce": "Revert anyway",
   "logic.run.waitingFor": "Waiting for a {role} to approve.",
   "logic.run.approvedToast": "Approved: {action} on {key}",
+  "logic.run.sealed": "Sealed preview",
+  "logic.run.payloadChanged": "The data changed after this was requested, so it was not applied. Ask for it again to see the new preview.",
   "logic.run.approvedButFailed": "Approved, but the action could not be applied",
   "logic.run.rejectedToast": "Rejected: {action} on {key}",
   "logic.run.revertedToast": "Reverted: {action} on {key}",

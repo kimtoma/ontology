@@ -88,6 +88,18 @@ function ParamList({ params }: { params: Record<string, unknown> }) {
   )
 }
 
+/** The short fingerprint of the preview a run was sealed with (first 12 hex characters). */
+function Seal({ preview }: { preview: ActionPreview | null }) {
+  const t = useT()
+  const sha = preview?.payload_sha256
+  if (!sha) return null
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-seal={sha} title={sha}>
+      {t("logic.run.sealed")} <code className="font-mono">{sha.slice(0, 12)}</code>
+    </span>
+  )
+}
+
 /** One pending action run waiting for the caller's approval (Review → Approvals). */
 export function ApprovalCard({ run, onOpen, decisions }: {
   run: ActionRun
@@ -119,6 +131,7 @@ export function ApprovalCard({ run, onOpen, decisions }: {
       </div>
       <ParamList params={run.params} />
       {run.preview && <PreviewSummary preview={run.preview} compact />}
+      <Seal preview={run.preview} />
       {err && (
         <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive"
            data-error={err.code}>{err.message}</p>
@@ -231,8 +244,9 @@ function ActionRunBody({ runId }: { runId: string }) {
                 )}
               </dl>
               <ParamList params={run.params} />
-              {run.error && <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive">{run.error}</p>}
+              {run.error && <p role="alert" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive">{run.result?.failure === "payload_changed" ? t("logic.run.payloadChanged") : run.error}</p>}
               {run.preview && <PreviewSummary preview={run.preview} />}
+              <Seal preview={run.preview} />
               {q.data && q.data.edits.length > 0 && (
                 <section className="grid gap-1" aria-label={t("logic.run.edits")}>
                   <h4 className="text-xs font-medium text-muted-foreground">{t("logic.run.edits")}</h4>

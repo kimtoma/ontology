@@ -217,6 +217,7 @@ def test_token_scopes_and_agent_action_tools(client):
         {"name": ACTION, "key": "INV-2", "params": {"단계": 1}, "idempotency_key": "a1"},
     )
     assert not err and sub["created"] and sub["run"]["status"] == "pending_approval"
+    assert len(sub["run"]["preview"]["payload_sha256"]) == 64
     assert sub["run"]["approval_role"] == "owner" and sub["run"]["via"] == "agent"
     assert sub["run"]["token_id"] == proposer["record"]["id"]
     rest = c.post(
@@ -230,6 +231,29 @@ def test_token_scopes_and_agent_action_tools(client):
         headers={"Authorization": f"Bearer {proposer['token']}"},
     ).json()
     assert got["run"]["status"] == "pending_approval" and got["run"]["can_approve"] is False
+    # expected_sha256: the preview's fingerprint is accepted, a stale one refused
+    err, seen = _rpc(c, proposer["token"], "preview_action", {"name": ACTION, "key": "INV-3"})
+    sha = seen["preview"]["payload_sha256"]
+    err, stale = _rpc(
+        c,
+        proposer["token"],
+        "submit_action",
+        {"name": ACTION, "key": "INV-3", "expected_sha256": "0" * 64},
+    )
+    assert err and stale["error"] == "payload_changed"
+    err, fine = _rpc(
+        c,
+        proposer["token"],
+        "submit_action",
+        {"name": ACTION, "key": "INV-3", "expected_sha256": sha},
+    )
+    assert not err and fine["run"]["preview"]["payload_sha256"] == sha
+    bad = c.post(
+        f"/agent/v1/actions/{ACTION}/submit",
+        json={"key": "INV-3", "expected_sha256": "0" * 64},
+        headers={"Authorization": f"Bearer {proposer['token']}"},
+    )
+    assert bad.status_code == 409 and bad.json()["error"] == "payload_changed"
     # the execute token is capped by the spec's agent policy (propose)
     err, sub2 = _rpc(c, executor["token"], "submit_action", {"name": ACTION, "key": "INV-3"})
     assert not err and sub2["run"]["status"] == "pending_approval"

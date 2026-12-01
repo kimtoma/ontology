@@ -562,7 +562,13 @@ the person who created the agent's token**: the run records that person
 user approves). A workflow's requests may be approved by the owner who activated it: it is
 owner-activated automation editors cannot change. The requester (or the token's creator)
 may withdraw (reject) their own request. An approval fails (`function_changed`) when a
-function the action uses changed since the submit. A revert needs an editor (or the action's `min_role`, if higher); when a later
+function the action uses changed since the submit. A waiting run is **sealed**: the preview
+carries `payload_sha256` (SHA-256 of the canonical JSON of the action version, function pins,
+object, parameters, effects and rendered notifications). Approving plans again, and if the
+fingerprint differs the run becomes `failed` with `payload_changed` (nothing written, nothing
+sent); runs submitted before this seal have no fingerprint and approve as before. `onto action run
+--expect <sha>` (API and agent tools: `expected_sha256`) refuses with 409 `payload_changed`
+when the fresh plan differs from the preview you saw. A revert needs an editor (or the action's `min_role`, if higher); when a later
 edit changed the same property, only an owner can force it.
 
 #### Workflows
@@ -899,8 +905,8 @@ towards the token's rate limit.
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; one revision folder as a zip |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |
 | `GET /agent/v1/functions[?type=]`, `POST /agent/v1/functions/{name}/call` | `list_functions`, `call_function`: `{key, type?, params?}` |
-| `GET /agent/v1/actions[?type=]`, `POST /agent/v1/actions/{name}/preview` | `list_actions`, `preview_action`: `{key, params?}` |
-| `POST /agent/v1/actions/{name}/submit`, `GET /agent/v1/actions/runs/{id}` | `submit_action` (write scope): `{key, params?, idempotency_key?}`; `get_action_run` |
+| `GET /agent/v1/actions[?type=]`, `POST /agent/v1/actions/{name}/preview` | `list_actions`, `preview_action`: `{key, params?}` (returns `payload_sha256`) |
+| `POST /agent/v1/actions/{name}/submit`, `GET /agent/v1/actions/runs/{id}` | `submit_action` (write scope): `{key, params?, idempotency_key?, expected_sha256?}`; `get_action_run` |
 | `GET /agent/v1/openapi.json` | The OpenAPI description of these routes |
 
 A missing, wrong, revoked or expired token is answered 401 `{"error": "unauthorized"}`. A

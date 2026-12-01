@@ -2802,6 +2802,8 @@ def _print_preview(p: dict[str, Any]) -> None:
         typer.echo(f"  approval: {a['role']} ({a['reason']})")
     for n in p["notify"]:
         typer.echo(f"  notify {n['recipients']} recipient(s): {_short(n['subject'], 60)}")
+    if p.get("payload_sha256"):
+        typer.echo(msg("ops.action_sealed", sha=p["payload_sha256"]))
     if not p["permission"]["allowed"]:
         typer.echo(f"  needs the {p['permission']['min_role']} role")
 
@@ -2858,6 +2860,7 @@ def action_run(
     idempotency_key: str = typer.Option(
         None, "--idempotency-key", help=msg("help.action.idempotency")
     ),
+    expect: str = typer.Option(None, "--expect", help=msg("help.action.expect")),
     as_json: bool = _JSON,
 ) -> None:
     seg = _action_seg(name)
@@ -2873,6 +2876,8 @@ def action_run(
             raise typer.Exit(1)
     if idempotency_key:
         payload["idempotency_key"] = idempotency_key
+    if expect:
+        payload["expected_sha256"] = expect
     body = _guard(lambda: _local().call("POST", f"/actions/{seg}/submit", json=payload))
     from ontology.logic import actions as runner
     from ontology.logic import workflows
@@ -2924,6 +2929,9 @@ def _run_decision(run_id: str, verb: str, payload: dict[str, Any], as_json: bool
         return
     run = body["run"]
     typer.echo(msg("ops.action_run", id=run["id"], status=run["status"]))
+    sealed = (run.get("preview") or {}).get("payload_sha256")
+    if sealed:
+        typer.echo(msg("ops.action_sealed", sha=sealed))
     if run.get("error"):
         typer.echo(f"  {run['error']}")
 

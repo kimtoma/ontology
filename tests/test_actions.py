@@ -587,3 +587,81 @@ def test_listener_sees_decisions(setup):
     finally:
         actions.remove_listener(listener)
     assert seen == ["applied", "reverted"]
+
+
+# --- sealed payload ------------------------------------------------------------------------
+
+
+def test_payload_sha256_is_stable_and_follows_the_plan(setup):
+    settings, view, backend = setup
+    a = actions.preview(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)["payload_sha256"]
+    assert (
+        len(a) == 64
+        and a
+        == actions.preview(settings, view, ACTION, "INV-2", {"단계": 4}, VIEWER)["payload_sha256"]
+    )  # the caller is not part of it
+    assert (
+        a != actions.preview(settings, view, ACTION, "INV-2", {"단계": 3}, OWNER)["payload_sha256"]
+    )
+    assert (
+        a != actions.preview(settings, view, ACTION, "INV-3", {"단계": 4}, OWNER)["payload_sha256"]
+    )
+    run, _ = actions.submit(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)
+    assert run.preview["payload_sha256"] == a  # stored in preview_json
+    assert view.action_runs().get(run.id).preview["payload_sha256"] == a
+
+
+def test_submit_expected_sha256(setup):
+    settings, view, backend = setup
+    sha = actions.preview(settings, view, ACTION, "INV-2", {"단계": 1}, EDITOR)["payload_sha256"]
+    with pytest.raises(ObjectError) as e:
+        actions.submit(
+            settings, view, ACTION, "INV-2", {"단계": 1}, EDITOR, expected_sha256="0" * 64
+        )
+    assert e.value.status == 409 and e.value.code == "payload_changed"
+    with pytest.raises(ObjectError) as e:
+        actions.submit(settings, view, ACTION, "INV-2", {"단계": 1}, EDITOR, expected_sha256="xyz")
+    assert e.value.status == 400
+    assert view.action_runs().list(limit=10) == []  # refused before any run
+    run, created = actions.submit(
+        settings, view, ACTION, "INV-2", {"단계": 1}, EDITOR, expected_sha256=sha
+    )
+    assert created and run.preview["payload_sha256"] == sha
+    # the data changed after the preview: refused
+    for row in backend.tables["public.invoices"]["rows"]:
+        if row["청구ID"] == "INV-3":
+            row["수납금액"] = (row.get("수납금액") or 0) + 7
+    sha3 = actions.preview(settings, view, ACTION, "INV-3", {}, EDITOR)["payload_sha256"]
+    for row in backend.tables["public.invoices"]["rows"]:
+        if row["청구ID"] == "INV-3":
+            row["수납금액"] = (row.get("수납금액") or 0) + 7
+    with pytest.raises(ObjectError) as e:
+        actions.submit(settings, view, ACTION, "INV-3", {}, EDITOR, expected_sha256=sha3)
+    assert e.value.code == "payload_changed"
+
+
+def test_legacy_run_without_fingerprint_still_approves(setup):
+    settings, view, backend = setup
+    run, _ = actions.submit(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)
+    preview = {k: v for k, v in run.preview.items() if k != "payload_sha256"}
+    with sqlite3.connect(view.store.path) as conn:
+        conn.execute(
+            "UPDATE action_runs SET preview_json = ? WHERE id = ?", (json.dumps(preview), run.id)
+        )
+    for row in backend.tables["public.invoices"]["rows"]:
+        if row["청구ID"] == "INV-2":
+            row["수납금액"] = (row.get("수납금액") or 0) + 1000
+    other = Caller("boss@x", role="owner", four_eyes=True)
+    assert actions.approve(settings, view, run.id, other).status == "applied"
+
+
+def test_four_eyes_is_checked_before_the_seal(setup):
+    settings, view, backend = setup
+    run, _ = actions.submit(settings, view, ACTION, "INV-2", {"단계": 4}, OWNER)
+    for row in backend.tables["public.invoices"]["rows"]:
+        if row["청구ID"] == "INV-2":
+            row["수납금액"] = (row.get("수납금액") or 0) + 1000
+    with pytest.raises(ObjectError) as e:
+        actions.approve(settings, view, run.id, OWNER)
+    assert e.value.code == "self_approval"
+    assert view.action_runs().get(run.id).status == "pending_approval"  # still decidable

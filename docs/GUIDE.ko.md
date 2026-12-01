@@ -671,7 +671,7 @@ quickstart 샘플에서 1초 미만입니다(큰 온톨로지에서는 약 1분,
 | 연결 | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose\|execute] [--action NAME]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage`, `skill export [-o F]` |
 | 개체 | `uv run onto object types [--status S]`, `object bind <type> [--key K] [--title T]`, `object list <type> [-q TEXT] [--filter col=value]`, `object get <type> <key>` (유형은 표 이름, 라벨, `term-…`, `ot_…`) |
 | 로직 | `uv run onto logic list [--kind K] [--status S]`, `logic show <kind> <name>`, `logic validate -f F`, `logic apply -f F`, `logic test <name> --key K [--param p=v]`(또는 `-f F`), `logic activate <kind> <name>`, `logic retire <kind> <name>`, `logic extract [--wait]`, `logic candidates [--ready] [--status S]`, `logic accept <id> [-f F] [--note N]`, `logic reject <id> [--note N]` |
-| 액션과 승인 | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
+| 액션과 승인 | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K] [--expect SHA]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
 | 워크플로 | `uv run onto workflow list`, `workflow run <name> [--wait]`, `workflow runs [--status S] [--workflow W]`, `workflow show <run>`, `workflow cancel <run>` |
 | 프로젝트 | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>` |
 
@@ -917,6 +917,11 @@ function 연체일수`로 하나를 활성화합니다.
   함께 실패합니다. 활성 액션이 쓰는 펑션을 활성화하거나 중지하는 일은 소유자가 합니다.
 - **승인하면** 오늘의 데이터와 액션의 현재 버전으로 실행 조건을 다시 확인합니다. 조건이 더는 맞지
   않거나 그사이 액션이 바뀌었거나 중지되었으면, 적용하지 않고 이유와 함께 **실패**가 됩니다.
+- **봉인된 미리보기**: 카드에 짧은 지문("봉인된 미리보기")이 보입니다. 지문은 보신 내용 그대로, 즉
+  효과와 알림을 묶습니다. 그사이 데이터가 바뀌어 승인하면 다른 일이 일어나게 되면 실행은 "요청한 뒤
+  데이터가 바뀌어 적용하지 않았습니다"라며 실패하고, 쓰기나 발송은 없습니다. 다시 요청하면 새
+  미리보기를 볼 수 있습니다. 봉인 이전에 요청한 실행은 이전처럼 승인됩니다. 터미널에서는
+  `onto action run ... --expect <지문>`이 본 미리보기와 계획이 다르면 거부합니다.
 - **되돌리기**: 적용된 실행의 **되돌리기**는 값을 원래대로 돌립니다(편집자, 또는 액션 역할이 더
   높으면 그 역할). 나중의 수정이 같은 값을 바꿨으면 거부되며, 소유자는 **그래도 되돌리기**를 할 수
   있습니다.

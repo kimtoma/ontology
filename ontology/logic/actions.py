@@ -27,7 +27,13 @@ Flow
   preconditions again on the current data and the current active version of the action:
   a run whose precondition no longer holds, whose action changed or is no longer active,
   or one of whose functions changed since the submit (``function_changed``), becomes
-  ``failed`` (with ``error``) instead of applied.
+  ``failed`` (with ``error``) instead of applied. The submit seals the preview:
+  ``preview.payload_sha256`` (:func:`payload_sha256`, over the action version, pins,
+  object, params, effects and rendered notifications); approving plans again and, when
+  the fresh fingerprint differs, fails the run with ``payload_changed`` (nothing written
+  or sent). Runs submitted before the seal existed carry no fingerprint and approve as
+  before. ``submit(expected_sha256=...)`` refuses (409 ``payload_changed``) when the
+  fresh plan differs from the preview the caller saw.
 * :func:`revert` -- an applied run's edits reverted (the run becomes ``reverted``):
   needs editor or the action's ``min_role``, whichever is higher; 409 ``superseded`` when
   a later edit changed one of the same properties, unless an owner passes ``force``.
@@ -70,6 +76,7 @@ resumes paused steps from them; it can also poll ``view.action_runs().get(id)``)
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
 import re
@@ -104,6 +111,11 @@ MAX_RECIPIENTS = 50
 MAX_RUN_RECIPIENTS = 200
 MAX_NOTE_CHARS = 1000
 AGENT_MODES = ("none", "propose", "execute")
+PAYLOAD_CHANGED_MESSAGE = (
+    "The data changed after this was requested, so it was not applied. "
+    "Ask for it again to see the new preview."
+)
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
 def rank(role: str | None) -> int:
@@ -530,6 +542,31 @@ def _own(run: ActionRun, caller: Caller) -> bool:
 # --- views ------------------------------------------------------------------------------
 
 
+def payload_sha256(plan: _Plan) -> str:
+    """The fingerprint of what a plan would do: SHA-256 (hex) of canonical JSON (sorted
+    keys, no whitespace, UTF-8) of the action name and version, the function pins, the
+    object type and key, the parameters, the effects and the rendered notifications
+    (subject, body, sorted recipients). Independent of who asks. Preview, submit and
+    approve all use this one function (see ``docs/INVARIANTS.md`` #12)."""
+    payload = {
+        "action": plan.name,
+        "version": plan.version,
+        "functions": plan.functions,
+        "object_type": plan.otype.class_local,
+        "object_key": plan.record["key"],
+        "params": plan.params,
+        "effects": plan.effects,
+        "notifications": [
+            {"subject": m["subject"], "body": m["body"], "recipients": sorted(m["recipients"])}
+            for m in plan.messages
+        ],
+    }
+    text = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _preview_dict(plan: _Plan, caller: Caller) -> dict[str, Any]:
     spec = plan.spec
     allowed = rank(caller.role) >= rank(spec.permission.min_role)
@@ -577,6 +614,7 @@ def _preview_dict(plan: _Plan, caller: Caller) -> dict[str, Any]:
         },
         "ok": not plan.failures and not plan.effect_errors,
         "functions": plan.functions,
+        "payload_sha256": payload_sha256(plan),
     }
     out["can_submit"] = bool(out["ok"] and allowed)
     return out
@@ -825,12 +863,19 @@ def submit(
     caller: Caller | None = None,
     *,
     idempotency_key: str | None = None,
+    expected_sha256: str | None = None,
     mailer: Any = None,
     when: dt.date | None = None,
 ) -> tuple[ActionRun, bool]:
     """Submit action *name* on object *key*: ``(run, created)`` -- ``created`` False when
-    *idempotency_key* found an earlier run (returned as it is now)."""
+    *idempotency_key* found an earlier run (returned as it is now). *expected_sha256* (the
+    ``payload_sha256`` of a preview) refuses with 409 ``payload_changed`` when the fresh
+    plan differs from what was previewed."""
     caller = caller or Caller("local")
+    if expected_sha256 is not None:
+        expected_sha256 = str(expected_sha256).strip().lower()
+        if not _SHA256_RE.fullmatch(expected_sha256):
+            raise _err(400, "invalid_expected_sha256", "expected_sha256 is 64 hex characters")
     if idempotency_key is not None:
         idempotency_key = str(idempotency_key).strip()
         if not idempotency_key or len(idempotency_key) > MAX_IDEMPOTENCY_CHARS:
@@ -843,6 +888,8 @@ def submit(
         plan = _plan(settings, view, name, key, params, when=when)
         _require_run(plan.spec, caller)
         approval_role = _approval_role(plan, caller)
+        if expected_sha256 is not None and payload_sha256(plan) != expected_sha256:
+            raise _err(409, "payload_changed", PAYLOAD_CHANGED_MESSAGE)
         if plan.failures:
             raise _err(
                 409,
@@ -971,6 +1018,10 @@ def approve(
         if plan.effect_errors:
             reason = "; ".join(e["error"]["message"] for e in plan.effect_errors)
             return _fail(view, run, caller, reason, "evaluation_failed")
+        sealed = run.preview.get("payload_sha256")
+        if isinstance(sealed, str) and sealed != payload_sha256(plan):
+            # a run submitted before the freeze has no fingerprint and is not compared
+            return _fail(view, run, caller, PAYLOAD_CHANGED_MESSAGE, "payload_changed")
         with view.store._immediate() as conn:
             current = runs.get(run.id, conn=conn)
             if current is None or current.status != "pending_approval":

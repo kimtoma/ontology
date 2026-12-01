@@ -24,7 +24,7 @@ export function useRunDecisions(onDone?: (run: ActionRun) => void) {
       qc.setQueryData(keys.actionRun(run.id), (old: { run: ActionRun } | undefined) => old && { ...old, run })
       const label = run.preview?.label || run.action
       if (a.kind === "approve") {
-        if (run.status === "failed") toast.error(t("logic.run.approvedButFailed"), { description: run.error ?? undefined })
+        if (run.status === "failed") toast.error(t("logic.run.approvedButFailed"), { description: run.result?.failure === "payload_changed" ? t("logic.run.payloadChanged") : run.error ?? undefined })
         else toast.success(t("logic.run.approvedToast", { action: label, key: run.object_key }))
       } else if (a.kind === "reject") toast.success(t("logic.run.rejectedToast", { action: label, key: run.object_key }))
       else toast.success(t("logic.run.revertedToast", { action: label, key: run.object_key }))

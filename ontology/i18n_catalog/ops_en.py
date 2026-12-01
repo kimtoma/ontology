@@ -358,6 +358,8 @@ MESSAGES: dict[str, str] = {
     "ops.action_json_needs_yes": "--json runs without asking: add --yes",
     "ops.action_not_submittable": "this action cannot run on {key} now",
     "ops.action_run": "run {id}: {status}",
+    "ops.action_sealed": "  sealed preview: {sha}",
+    "help.action.expect": "The payload_sha256 of a preview you saw: refuse (payload_changed) if the plan differs now.",
     "help.workflow": "Workflows: run active workflows now, list and cancel their runs (list, run, runs, show, cancel).",
     "help.workflow.list": "List the active workflows: trigger, object type, next scheduled slot, latest run.",
     "help.workflow.name": "The workflow's name.",

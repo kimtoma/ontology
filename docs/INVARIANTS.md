@@ -251,7 +251,7 @@ Commits are on branch `quality`; fixes reference the property that found them.
   macron; removing the space let a second NFKC compose it). `norm_alias` now normalizes
   to a fixed point.
 
-## 12. Approval never applies a changed action
+## 12. Approval never applies a changed action or payload
 
 - **Statement**: a run waiting for approval is applied only when the action version and
   the function pins it was submitted with are still current; otherwise approval fails the
@@ -272,15 +272,25 @@ Commits are on branch `quality`; fixes reference the property that found them.
   Hypothesis over sequences of 2-4 changes; failed runs have no `object_edits` rows and
   the audit is `[action.submit, action.fail]`; a second approve is 409 `not_pending`.
 - **Result**: holds.
-- **No payload SHA-256 freeze exists**: `actions.py` has no hash of the submitted payload,
-  and the stored `run.preview` is not compared at approval. Approval re-plans from the
-  current data, the current active spec and the frozen `run.params`. The nearest mechanisms
-  are the version compare (`:955`), the pin compare (`:963`-`:968`, `registry.py:189`),
-  re-evaluated preconditions (`:973`-`:978`), the optimistic-concurrency `_marker`
-  (`:267`, `:992`) and the idempotency key (`:809`, `:833`). Consequence (pinned by
-  `test_approval_recomputes_notifications_from_current_data`): a value computed from object
-  data, such as a notification body, can differ from what the approver saw. Not built
-  here.
+- **Payload freeze**: `payload_sha256(plan)` in `actions.py` is SHA-256 over canonical
+  JSON (sorted keys, no whitespace, UTF-8) of {action name, version, function pins, object
+  type, object key, params, effects (including the old values shown), rendered
+  notifications (subject, body, sorted recipients)}. It does not include the caller.
+  `preview` returns it, `submit` stores it in `preview_json.payload_sha256` (no schema
+  change). `approve` still re-plans from the current data, but after the version, pin,
+  precondition and evaluation checks it compares the fresh fingerprint with the stored one;
+  a difference fails the run with `payload_changed` (no edits, no mail; audited
+  `action.fail`). `submit(expected_sha256=...)` (API, `onto action run --expect`, agent
+  tool) refuses with 409 `payload_changed` before a run exists. Four-eyes and role checks
+  run before any of this, so an approver who may not decide cannot fail a run by trying.
+  Limits: runs created before the freeze have no stored fingerprint and keep the old
+  re-plan behaviour; the fingerprint covers what the plan computes, so a change that does
+  not alter effects or notifications (another object's data, a function the action does not
+  use) still approves; an unrelated edit to the same object that changes a shown old value
+  does fail the run. Checked by `test_approval_refuses_when_notification_changed`,
+  `test_applied_equals_shown_iff_fingerprints_match` (applied iff fingerprints match) and
+  `tests/test_actions.py` (`test_submit_expected_sha256`,
+  `test_legacy_run_without_fingerprint_still_approves`).
 
 ## Decisions: kept as they are
 

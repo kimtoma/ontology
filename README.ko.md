@@ -511,7 +511,7 @@ uv run onto action runs --status pending_approval     # 4단계는 owner 승인 
 그 사람이 기록되므로(`requested_for`) 다른 reviewer나 owner가 승인해야 합니다(계정이 꺼져 있으면
 로컬 사용자가 승인). 워크플로의 요청은 그 워크플로를 활성화한 owner가 승인할 수 있습니다. owner가
 활성화한 자동화이고 editor가 바꿀 수 없기 때문입니다. 요청자(또는 토큰을 만든 사람)는 자기 요청을
-철회(거절)할 수 있습니다. 제출 뒤 액션이 쓰는 펑션이 바뀌었으면 승인은 실패합니다(`function_changed`). 되돌리기는 editor(또는 그보다 높으면 액션의 `min_role`)가
+철회(거절)할 수 있습니다. 제출 뒤 액션이 쓰는 펑션이 바뀌었으면 승인은 실패합니다(`function_changed`). 승인을 기다리는 실행은 **봉인**됩니다. 미리보기에 `payload_sha256`(액션 버전·펑션 고정·개체·입력값·효과·알림 본문을 정규화한 JSON의 SHA-256)이 들어 있고, 승인은 계획을 다시 세워 지문이 다르면 실행을 `payload_changed`로 `failed` 처리합니다(쓰기·발송 없음). 봉인 이전에 제출된 실행은 지문이 없어 이전처럼 승인됩니다. `onto action run --expect <sha>`(API·에이전트 도구는 `expected_sha256`)는 본 미리보기와 지금 계획이 다르면 409 `payload_changed`로 거부합니다. 되돌리기는 editor(또는 그보다 높으면 액션의 `min_role`)가
 필요하고, 나중 수정이 같은 속성을 바꿨다면 owner만 강제로 되돌릴 수 있습니다.
 
 #### 워크플로
@@ -839,8 +839,8 @@ JSON(`mcpServers`)으로 설정하는 클라이언트에서는 같은 서버를 
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; 리비전 폴더 하나를 zip으로 |
 | `GET /agent/v1/objects/types`, `GET /agent/v1/objects/{type}?q=&filter=col=value&limit=&offset=`, `GET /agent/v1/objects/{type}/{key}` | `list_object_types`, `search_objects`, `get_object` |
 | `GET /agent/v1/functions[?type=]`, `POST /agent/v1/functions/{name}/call` | `list_functions`, `call_function`: `{key, type?, params?}` |
-| `GET /agent/v1/actions[?type=]`, `POST /agent/v1/actions/{name}/preview` | `list_actions`, `preview_action`: `{key, params?}` |
-| `POST /agent/v1/actions/{name}/submit`, `GET /agent/v1/actions/runs/{id}` | `submit_action`(쓰기 범위): `{key, params?, idempotency_key?}`; `get_action_run` |
+| `GET /agent/v1/actions[?type=]`, `POST /agent/v1/actions/{name}/preview` | `list_actions`, `preview_action`: `{key, params?}`(`payload_sha256` 반환) |
+| `POST /agent/v1/actions/{name}/submit`, `GET /agent/v1/actions/runs/{id}` | `submit_action`(쓰기 범위): `{key, params?, idempotency_key?, expected_sha256?}`; `get_action_run` |
 | `GET /agent/v1/openapi.json` | 이 경로들의 OpenAPI 설명 |
 
 토큰이 없거나 틀렸거나 폐기·만료되었으면 401 `{"error": "unauthorized"}`로 답합니다.

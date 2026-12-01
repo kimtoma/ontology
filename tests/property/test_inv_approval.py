@@ -222,24 +222,73 @@ def test_approval_applies_only_what_was_submitted(changes, stage):
     check(changes, stage)
 
 
-def test_approval_recomputes_notifications_from_current_data(isolated_env, monkeypatch):
-    """There is no frozen payload: approving re-plans the run (same action version, same
-    pins, same params) on the data as it is *now*. Parameter-only effects come out the
-    same, but anything computed from object data -- here the notification body's
-    미수금() -- is what the data says at approval, not what the approver was shown at
-    submit (``run.preview``). Documents current behaviour (see docs/INVARIANTS.md)."""
+def _pay(backend, delta: int) -> None:
+    for row in backend.tables["public.invoices"]["rows"]:
+        if row["청구ID"] == KEY:
+            row["수납금액"] = (row.get("수납금액") or 0) + delta
+
+
+def test_approval_refuses_when_notification_changed(isolated_env, monkeypatch):
+    """The preview is sealed: approving plans again, and when the notification body (here
+    미수금(), computed from object data) differs from what the approver was shown, the run
+    fails with ``payload_changed``: nothing written, nothing sent."""
     monkeypatch.setattr(functions, "today", lambda: TODAY)
     backend = fx.install_backend(monkeypatch)
     settings = Settings.from_env()
     view = fx.seed(Store.for_home(settings.home))
     _activate_all(view)
     run, _ = actions.submit(settings, view, ACTION, KEY, {"단계": 4}, EDITOR)
-    shown = run.preview["notify"][0]["body"]
-    for row in backend.tables["public.invoices"]["rows"]:
-        if row["청구ID"] == KEY:
-            row["수납금액"] = (row.get("수납금액") or 0) + 1000
+    assert run.preview["payload_sha256"]
+    before = _ops(settings, view)
+    _pay(backend, 1000)
     done = actions.approve(settings, view, run.id, OWNER)
-    assert done.status == "applied"
-    now = actions.preview(settings, view, ACTION, KEY, {"단계": 4}, OWNER)["notify"][0]["body"]
-    assert now != shown  # the data changed, the version and pins did not: still approved
+    assert done.status == "failed" and done.result == {"failure": "payload_changed"}
+    assert "data changed" in done.error
+    assert view.object_edits().by_run(run.id) == []
+    assert _ops(settings, view) == before
+    assert _audit(view, run.id) == ["action.submit", "action.fail"]
     actions.wait_notifications()
+
+
+class _Mailer:
+    enabled = True
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+
+    def send(self, to: str, subject: str, body: str) -> bool:
+        self.sent.append((to, subject, body))
+        return True
+
+
+@given(delta=st.sampled_from([0, 0, 1, 1000, -500]))
+@hsettings(max_examples=max(10, hsettings.default.max_examples // 4), deadline=None)
+def test_applied_equals_shown_iff_fingerprints_match(delta):
+    """Whatever happens to the invoice between submit and approve: the run applies exactly
+    the effects and notifications it showed iff the fresh fingerprint equals the sealed
+    one; otherwise it fails with ``payload_changed`` and changes nothing."""
+    with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(functions, "today", lambda: TODAY)
+        backend = fx.install_backend(mp)
+        settings = Settings.from_env()
+        view = _fresh_store(Path(tmp) / "ontology.db").project()
+        run, _ = actions.submit(settings, view, ACTION, KEY, {"단계": 4}, EDITOR)
+        shown = run.preview
+        _pay(backend, delta)
+        fresh = actions.preview(settings, view, ACTION, KEY, {"단계": 4}, OWNER)
+        mailer = _Mailer()
+        done = actions.approve(settings, view, run.id, OWNER, mailer=mailer)
+        actions.wait_notifications()
+        if fresh["payload_sha256"] == shown["payload_sha256"]:
+            assert done.status == "applied", done.error
+            applied = {e.property: e.new_value for e in view.object_edits().by_run(run.id)}
+            assert applied == {
+                e["property"]: e["new_value"] for e in shown["effects"] if not e.get("error")
+            }
+            assert [m[2] for m in mailer.sent] == [n["body"] for n in shown["notify"]][
+                : len(mailer.sent)
+            ]
+        else:
+            assert done.status == "failed" and done.result["failure"] == "payload_changed"
+            assert view.object_edits().by_run(run.id) == [] and mailer.sent == []
+        assert (fresh["payload_sha256"] == shown["payload_sha256"]) == (delta == 0)

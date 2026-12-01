@@ -1287,6 +1287,8 @@ export interface ActionPreview {
   permission: { min_role: string; allowed: boolean }
   ok: boolean
   can_submit: boolean
+  /** SHA-256 of what the action would do; sealed into the run at submit */
+  payload_sha256?: string
 }
 
 export type ActionRunStatus = "previewed" | "pending_approval" | "approved" | "rejected" | "applied" | "failed" | "reverted"
