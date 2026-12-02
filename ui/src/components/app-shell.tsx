@@ -26,6 +26,9 @@ import { cn } from "@/lib/utils"
 import { LANG_NAMES, useLang, useT } from "@/i18n"
 import { waitingTotal } from "@/lib/api"
 
+/** Rough rendered width of a label: CJK glyphs are about 1.7 Latin ones wide. */
+const visualWidth = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) >= 0x2e80 ? 1.7 : 1), 0)
+
 function StatusBadge() {
   const t = useT()
   const { data, isError, isPending } = useStatus()
@@ -33,6 +36,13 @@ function StatusBadge() {
   const label = isPending ? t("shell.status.checking") : isError ? t("shell.status.unreachable")
     : ["ok", "warn", "error"].includes(data.status) ? t(`shell.status.${data.status as "ok" | "warn" | "error"}`)
       : data.status
+  // The badge is sized for its widest state in the current language (checking / healthy /
+  // warning / problem, plus the provider on sm+), not for the one it shows: a hidden sizer
+  // string in a ::before stacks under the real text in one grid cell. "Service unreachable"
+  // is the exceptional state and may grow the badge.
+  const labels = (["checking", "ok", "warn", "error"] as const).map((k) => t(`shell.status.${k}`))
+  const widest = labels.reduce((a, b) => (visualWidth(b) > visualWidth(a) ? b : a))
+  const provider = data?.providers?.chat_provider ?? "claude"
   const dot: Record<string, string> = {
     ok: "bg-success", warn: "bg-warning", error: "bg-destructive", pending: "bg-muted-foreground",
   }
@@ -40,11 +50,17 @@ function StatusBadge() {
     <Link to="/status" id="status-badge" data-status={tone}
           title={t("shell.status.title")}
           aria-label={t("shell.status.aria", { label })}
-          className="inline-flex h-8 min-w-22 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
-                     whitespace-nowrap outline-none sm:min-w-32 hover:bg-gray-100 focus-visible:focus-ring">
+          className="inline-flex h-8 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
+                     whitespace-nowrap outline-none hover:bg-gray-100 focus-visible:focus-ring">
       <span className={cn("size-2 rounded-full", dot[tone])} aria-hidden />
-      <span>{label}</span>
-      {data?.providers && <span className="hidden text-muted-foreground sm:inline">· {data.providers.chat_provider}</span>}
+      <span data-sizer={widest} data-sizer-wide={`${widest} · ${provider}`} id="status-badge-text"
+            className="grid before:invisible before:col-start-1 before:row-start-1 before:h-0 before:overflow-hidden
+                       before:content-[attr(data-sizer)] sm:before:content-[attr(data-sizer-wide)]">
+        <span className="col-start-1 row-start-1">
+          {label}
+          {data?.providers && <span className="hidden text-muted-foreground sm:inline"> · {data.providers.chat_provider}</span>}
+        </span>
+      </span>
     </Link>
   )
 }

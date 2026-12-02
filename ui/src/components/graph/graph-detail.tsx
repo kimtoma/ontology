@@ -27,7 +27,7 @@ export interface NeighbourGroup { key: string; title: string; nodes: GNode[] }
 export function GraphDetail({ node, neighbours, neighboursPending = false, onSelect, onExpand, onExplore, isCenter, onClose }: {
   node: GNode
   neighbours: NeighbourGroup[]
-  /** the node's connections are still loading: a same-size placeholder holds their place */
+  /** the node's connections are still loading: the detail body waits for them */
   neighboursPending?: boolean
   onSelect: (id: string) => void
   /** 3D view: "Neighbours only" */
@@ -46,6 +46,7 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
     enabled: !!conceptId,
     retry: retryServerErrors,
   })
+  const settled = (!conceptId || !!q.data || !!q.error) && !neighboursPending
   return (
     <div className="grid min-w-0 gap-5" id="graph-detail" data-node={node.id} data-origin={node.origin}>
       <div className="flex items-start gap-2">
@@ -89,46 +90,50 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
           </Button>
         )}
       </div>
-      {node.type === "document" ? (
-        <Section title={t("graph.document")}>
-          <p className="text-sm break-all">{node.path || node.label}</p>
-          <p className="text-xs text-muted-foreground">{tn("graph.evidenceFor", node.degree)}</p>
-        </Section>
+      {/* Everything under the header renders once, when both answers are in: the concept detail
+          (definition, columns, relations, evidence) and the node's connections. Rendering them
+          as they came put the late concept sections above the early connections group and pushed
+          it out of view. One placeholder holds the place until then. */}
+      {!settled ? (
+        <div className="grid gap-5" data-detail-loading aria-busy aria-hidden>
+          <div className="grid gap-2"><Skeleton className="h-5 w-24" /><Skeleton className="h-16" /></div>
+          <div className="grid gap-2"><Skeleton className="h-5 w-32" /><Skeleton className="h-24" /></div>
+          <div className="grid gap-2"><Skeleton className="h-5 w-40" /><Skeleton className="h-20" /></div>
+        </div>
       ) : (
         <>
-          <Section title={t("concept.definition")} id="definition"><p className="text-sm leading-relaxed">{node.definition || "-"}</p></Section>
-          {!!node.synonyms?.length && <Section title={t("concept.synonyms")} id="synonyms"><Chips items={node.synonyms} /></Section>}
-          {!!node.tables?.length && <Section title={t("graph.tables")} id="tables"><Chips items={node.tables} /></Section>}
-          {!!node.attributes?.length && !conceptId && <Section title={t("concept.attributes")}><Chips items={node.attributes} /></Section>}
+      {node.type === "document" ? (
+          <Section title={t("graph.document")}>
+            <p className="text-sm break-all">{node.path || node.label}</p>
+            <p className="text-xs text-muted-foreground">{tn("graph.evidenceFor", node.degree)}</p>
+          </Section>
+        ) : (
+          <>
+            <Section title={t("concept.definition")} id="definition"><p className="text-sm leading-relaxed">{node.definition || "-"}</p></Section>
+            {!!node.synonyms?.length && <Section title={t("concept.synonyms")} id="synonyms"><Chips items={node.synonyms} /></Section>}
+            {!!node.tables?.length && <Section title={t("graph.tables")} id="tables"><Chips items={node.tables} /></Section>}
+            {!!node.attributes?.length && !conceptId && <Section title={t("concept.attributes")}><Chips items={node.attributes} /></Section>}
+          </>
+        )}
+        {conceptId && q.error && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
+        {conceptId && q.data && <ConceptBody c={q.data} omitBasics onOpen={onSelect} />}
+        {neighbours.filter((g) => g.nodes.length).map((g) => (
+          <Section key={g.key} title={g.title} id={`neighbours-${g.key}`}>
+            <div className="flex flex-wrap gap-1.5">
+              {g.nodes.slice(0, 40).map((n) => (
+                <button key={n.id} type="button" onClick={() => onSelect(n.id)}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5
+                                   text-xs hover:bg-accent focus-visible:focus-ring outline-none">
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} aria-hidden />
+                  <span className="truncate">{n.label}</span>
+                </button>
+              ))}
+              {g.nodes.length > 40 && <span className="px-1 text-xs text-muted-foreground">+{g.nodes.length - 40}</span>}
+            </div>
+          </Section>
+        ))}
         </>
       )}
-      {conceptId && (
-        q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} />
-          : !q.data ? <div className="grid gap-3"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-20" /></div>
-            : <ConceptBody c={q.data} omitBasics onOpen={onSelect} />
-      )}
-      {neighboursPending && (
-        // heading line + about three rows of chips, like a loaded group
-        <div className="grid gap-2" data-neighbours-loading aria-hidden>
-          <Skeleton className="h-5 w-40" />
-          <div className="grid gap-1.5"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>
-        </div>
-      )}
-      {neighbours.filter((g) => g.nodes.length).map((g) => (
-        <Section key={g.key} title={g.title} id={`neighbours-${g.key}`}>
-          <div className="flex flex-wrap gap-1.5">
-            {g.nodes.slice(0, 40).map((n) => (
-              <button key={n.id} type="button" onClick={() => onSelect(n.id)}
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5
-                                 text-xs hover:bg-accent focus-visible:focus-ring outline-none">
-                <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} aria-hidden />
-                <span className="truncate">{n.label}</span>
-              </button>
-            ))}
-            {g.nodes.length > 40 && <span className="px-1 text-xs text-muted-foreground">+{g.nodes.length - 40}</span>}
-          </div>
-        </Section>
-      ))}
     </div>
   )
 }

@@ -148,6 +148,43 @@ describe("Explore detail card on a truncated graph", () => {
   })
 })
 
+describe("Explore detail card waits for both answers", () => {
+  it("renders the concept detail and the connections together, never one above the other late", async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    // concept ids start with term-/concept-: only those have a concept detail to wait for
+    const WHOLE = {
+      ...GRAPH, truncated: true,
+      nodes: [{ ...GRAPH.nodes[0], id: "term-a" }, { ...GRAPH.nodes[1], id: "term-b" }],
+      edges: [{ ...GRAPH.edges[0], source: "term-a", target: "term-b" }],
+    }
+    const { fn } = await renderGraph("/graph", WHOLE, {
+      "GET /ontology/graph/neighborhood": hoodRoute({ ...WHOLE, truncated: false } as GraphJson),
+      "GET /ontology/concepts/term-a": { id: "term-a", name: "Contract", kind: "term", origin: "aligned", status: "accepted",
+        definition: "d", definitions: ["The agreement."], description: "", synonyms: [], tables: [], attributes: [],
+        merged_concepts: [], folded_into: null, alignments: [], relations: [], evidence: [], evidence_count: 0,
+        source: "hanbit", decisions: [], rejected_aliases: [] },
+    })
+    const inner = fn.getMockImplementation()!
+    fn.mockImplementation(async (input, init) => {
+      if (String(input).includes("/ontology/concepts/term-a")) await held
+      return inner(input, init)
+    })
+    const card = (await screen.findByText("Contract", { selector: "h2" })).closest("#graph-detail")!
+    // the connections have long since answered, but nothing below the header is shown yet
+    await new Promise((r) => setTimeout(r, 100))
+    expect(card.querySelector("[data-detail-loading]")).not.toBeNull()
+    expect(card.querySelector("[data-section^=neighbours-]")).toBeNull()
+    expect(card.querySelector("[data-section=definition]")).toBeNull()
+    expect(card.querySelector("[data-section=source]")).toBeNull()
+    release()
+    await waitFor(() => expect(card.querySelector("[data-detail-loading]")).toBeNull())
+    expect(card.querySelector("[data-section=definition]")).not.toBeNull()
+    expect(card.querySelector("[data-section=source]")).not.toBeNull()
+    expect(card.querySelector("[data-section^=neighbours-]")).not.toBeNull()
+  })
+})
+
 describe("Explore (default view)", () => {
   it("centers on the most connected Term and opens its card", async () => {
     await renderGraph("/graph", RICH)

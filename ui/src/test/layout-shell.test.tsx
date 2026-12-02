@@ -40,13 +40,14 @@ describe("layout stability: shell", () => {
     expect(frame.querySelector(".h-14")).not.toBeNull()
   })
 
-  it("the status badge reserves the width of its longest label", () => {
+  it("the status badge is sized for its widest state, not the one it shows", () => {
     // read from the source: the badge needs the whole shell and its queries to render
     const src = read("src/components/app-shell.tsx")
     const badge = /id="status-badge"[\s\S]*?className="([^"]*)"/.exec(src)?.[1] ?? ""
-    expect(badge).toContain("min-w-22")
-    expect(badge).toContain("sm:min-w-32")
     expect(badge).toContain("whitespace-nowrap")
+    // a hidden ::before sizer carries the widest label (+ provider on sm+) in one grid cell
+    expect(src).toContain('before:content-[attr(data-sizer)] sm:before:content-[attr(data-sizer-wide)]')
+    expect(src).toMatch(/\["checking", "ok", "warn", "error"\]/)
   })
 
   it("the language button has one width for both languages", () => {
