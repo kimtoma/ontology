@@ -81,6 +81,39 @@ describe("sample build stages", () => {
     expect(stageStates(run("failed", [step("structured:quick:load", "failed")]))[0].state).toBe("failed")
     expect(currentStage(undefined)).toBe("tables")
   })
+
+  it("advances with the real step list: pre-registered pending steps do not count as started", () => {
+    const NAMES = [
+      "structured:quick:load", "structured:quick:register", "structured:quick:ingest", "structured:quick:compile",
+      "documents:quick-docs:read", "documents:quick-docs:extract", "documents:quick-docs:consolidate",
+      "align:quick-docs", "merge", "snapshot",
+    ]
+    const at = (done: number, running?: number): Step[] => NAMES.map((n, i) => {
+      const status: Step["status"] = i < done ? "succeeded" : i === running ? "running" : "pending"
+      return { name: n, status, started_at: status === "pending" ? null : "2026-01-01T00:00:00Z",
+               finished_at: status === "succeeded" ? "2026-01-01T00:00:10Z" : null, detail: {} }
+    })
+    const states = (steps: Step[], status: Run["status"] = "running") => stageStates(run(status, steps)).map((s) => s.state)
+    // everything registered, nothing started: all pending (the old logic marked six stages done)
+    expect(states(at(0))).toEqual(["pending", "pending", "pending", "pending", "pending", "pending", "pending"])
+    expect(currentStage(run("running", at(0)))).toBe("tables")
+    // loading tables: load done, register running -> tables active
+    expect(states(at(1, 1))).toEqual(["active", "pending", "pending", "pending", "pending", "pending", "pending"])
+    // between two steps of the same stage (ingest not started yet) the stage stays active
+    expect(states(at(2))).toEqual(["active", "pending", "pending", "pending", "pending", "pending", "pending"])
+    expect(states(at(3, 3))).toEqual(["done", "active", "pending", "pending", "pending", "pending", "pending"])
+    expect(states(at(5, 5))).toEqual(["done", "done", "done", "active", "pending", "pending", "pending"])
+    expect(states(at(7, 7))).toEqual(["done", "done", "done", "done", "done", "active", "pending"])
+    expect(states(at(8, 8))).toEqual(["done", "done", "done", "done", "done", "done", "active"])
+    expect(states(at(10), "succeeded")).toEqual(Array(7).fill("done"))
+    expect(currentStage(run("running", at(5, 5)))).toBe("concepts")
+    // a failure marks its own stage failed and leaves later ones pending
+    const failed = at(5, 5).map((s, i) => (i === 5 ? { ...s, status: "failed" as const } : s))
+    expect(states(failed, "failed")).toEqual(["done", "done", "done", "failed", "pending", "pending", "pending"])
+    // a stage with no steps (no documents source) is done once a later stage has started
+    const noDocs = at(4, 7).filter((s) => !s.name.startsWith("documents:"))
+    expect(states(noDocs)).toEqual(["done", "done", "done", "done", "done", "active", "pending"])
+  })
 })
 
 describe("Try with sample data", () => {

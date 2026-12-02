@@ -33,9 +33,12 @@ export function stageOfStep(name: string): StageId | null {
 
 const FINISHED = new Set(["succeeded", "skipped"])
 
-/** Where each stage stands: a stage before the furthest one that has started is done; the
-    furthest is active until all its steps finished; a succeeded run is done everywhere; a
-    failed one marks its stage failed. */
+/** Where each stage stands, from its own steps' statuses (the engine registers every step
+    up front as `pending`, so a pending step has not started anything): done when all its steps
+    succeeded or were skipped, active when one is running or only some have finished,
+    pending when none has started. A stage with no steps of its own is done once a later stage
+    has started. A succeeded run is done everywhere; on a failed or cancelled run the stage that
+    was in flight (or has a failed step) is failed. */
 export function stageStates(run: Pick<Run, "status" | "steps"> | undefined): { id: StageId; state: StageState }[] {
   const steps: Step[] = run?.steps ?? []
   const byStage = new Map<StageId, Step[]>()
@@ -43,17 +46,18 @@ export function stageStates(run: Pick<Run, "status" | "steps"> | undefined): { i
     const stage = stageOfStep(s.name)
     if (stage) byStage.set(stage, [...(byStage.get(stage) ?? []), s])
   }
+  const started = (id: StageId) => (byStage.get(id) ?? []).some((s) => s.status !== "pending")
   let furthest = -1
-  STAGES.forEach((id, i) => { if (byStage.has(id)) furthest = i })
+  STAGES.forEach((id, i) => { if (started(id)) furthest = i })
+  const ended = run?.status === "failed" || run?.status === "cancelled"
   return STAGES.map((id, i) => {
     if (run?.status === "succeeded") return { id, state: "done" as const }
-    if (i < furthest) return { id, state: "done" as const }
-    if (i > furthest) return { id, state: "pending" as const }
     const own = byStage.get(id) ?? []
-    if (own.some((s) => s.status === "failed") || (run && (run.status === "failed" || run.status === "cancelled"))) {
-      return { id, state: "failed" as const }
-    }
-    return { id, state: own.length && own.every((s) => FINISHED.has(s.status)) ? "done" as const : "active" as const }
+    if (own.some((s) => s.status === "failed")) return { id, state: "failed" as const }
+    if (!own.length) return { id, state: i < furthest ? "done" as const : "pending" as const }
+    if (own.every((s) => FINISHED.has(s.status))) return { id, state: "done" as const }
+    if (!started(id)) return { id, state: "pending" as const }
+    return { id, state: ended ? "failed" as const : "active" as const }
   })
 }
 
