@@ -1013,6 +1013,96 @@ export interface ConceptQuery {
   revision?: number | null
 }
 
+/* --- evaluation (ontology/web/eval_api.py) ------------------------------------------------- */
+
+export type EvalExpected = "supported" | "contradicted" | "not_found"
+export const EVAL_EXPECTED: readonly EvalExpected[] = ["supported", "contradicted", "not_found"]
+/** What the claim check said; `error` = the check itself could not run for that claim. */
+export type EvalVerdict = EvalExpected | "stale" | "error"
+export type EvalRunStatus = "running" | "succeeded" | "failed" | "cancelled"
+
+export interface EvalItem {
+  id: string
+  claim: string
+  expected: EvalExpected
+  note: string
+  created_by: string
+  created_at: string
+}
+
+export interface EvalMetrics {
+  total: number
+  correct: number
+  accuracy: number
+  supported_said: number
+  supported_precision: number
+  supported_recall: number
+  fabricated_citations: number
+  errors: number
+  model_calls: number
+  by_expected: Record<string, number>
+  by_verdict: Record<string, number>
+  passed?: boolean
+}
+
+export interface EvalRun {
+  id: string
+  revision: number
+  status: EvalRunStatus
+  started_by: string
+  started_at: string
+  finished_at: string | null
+  error: string | null
+  /** `{}` while the run is still going */
+  metrics: Partial<EvalMetrics>
+  done: number
+  total: number
+}
+
+export interface EvalCitation {
+  id?: string
+  quote?: string
+  document?: string
+  sha256?: string
+  [key: string]: unknown
+}
+
+export interface EvalResult {
+  item_id: string
+  claim: string
+  expected: EvalExpected
+  verdict: EvalVerdict
+  reason: string
+  citations: EvalCitation[]
+  fabricated: number
+  ms: number
+  correct: boolean
+  previous_verdict: EvalVerdict | null
+  changed: boolean
+}
+
+export interface EvalRunDetail {
+  run: EvalRun
+  results: EvalResult[]
+  previous_run_id: string | null
+  previous_metrics: Partial<EvalMetrics> | null
+  /** results whose verdict differs from the previous succeeded run */
+  changed: number
+}
+
+export interface EvalImportResult {
+  added: number
+  skipped: number
+  invalid: { index: number; detail: string }[]
+  count: number
+}
+
+export interface EvalItemIn {
+  claim: string
+  expected: EvalExpected
+  note?: string
+}
+
 export const api = {
   status: () => request<ServiceStatus>("/status"),
   testProvider: () => request<ProviderTest>("/providers/test", { method: "POST" }),
@@ -1108,6 +1198,19 @@ export const api = {
     update: (slug: string, body: ProjectChange) => request<Project>(`/projects/${enc(slug)}`, json("PATCH", body)),
     archive: (slug: string) => request<Project>(`/projects/${enc(slug)}/archive`, { method: "POST" }),
     unarchive: (slug: string) => request<Project>(`/projects/${enc(slug)}/unarchive`, { method: "POST" }),
+  },
+  eval: {
+    items: () => request<{ items: EvalItem[]; count: number }>("/eval/items"),
+    addItem: (body: EvalItemIn) => request<EvalItem>("/eval/items", json("POST", body)),
+    importItems: (items: EvalItemIn[]) =>
+      request<EvalImportResult>("/eval/items/import", json("POST", { items })),
+    deleteItem: (id: string) => request<{ deleted: string }>(`/eval/items/${enc(id)}`, { method: "DELETE" }),
+    /** The 40 labelled claims of the hanbit sample. */
+    sample: () => request<EvalImportResult>("/eval/sample", { method: "POST" }),
+    startRun: () => request<{ run: EvalRun }>("/eval/runs", { method: "POST" }),
+    runs: () => request<{ runs: EvalRun[] }>("/eval/runs").then((r) => r.runs),
+    run: (id: string) => request<EvalRunDetail>(`/eval/runs/${enc(id)}`),
+    cancel: (id: string) => request<{ run: EvalRun }>(`/eval/runs/${enc(id)}/cancel`, { method: "POST" }),
   },
   playground: {
     chat: (body: { question: string; history?: ChatTurn[]; top_k?: number; conversation_id?: string | null },

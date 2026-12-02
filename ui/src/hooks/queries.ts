@@ -1,6 +1,6 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query"
 
-import { api, ApiError, getCurrentProject } from "@/lib/api"
+import { api, ApiError, getCurrentProject, type EvalRun } from "@/lib/api"
 
 /** The query-key prefix of the current project: caches of two projects never mix, and
     switching projects refetches. */
@@ -44,6 +44,9 @@ export const keys = {
   get agentTools() { return [...scope(), "agent-tools"] as const },
   get playgroundConversations() { return [...scope(), "playground-conversations"] as const },
   playgroundConversation: (id: string) => [...scope(), "playground-conversation", id] as const,
+  get evalItems() { return [...scope(), "eval-items"] as const },
+  get evalRuns() { return [...scope(), "eval-runs"] as const },
+  evalRun: (id: string) => [...scope(), "eval-run", id] as const,
   playgroundSuggestions: (lang: string) => [...scope(), "playground-suggestions", lang] as const,
 }
 
@@ -91,3 +94,22 @@ export { retryServerErrors }
 /** `GET /api/projects` (all of them, archived too) and the default project's slug. */
 export const useProjects = () =>
   useQuery({ queryKey: keys.projects, queryFn: api.projects.list, staleTime: 10_000 })
+
+/** The evaluation page polls a running run this often. */
+export const EVAL_POLL_MS = 2_000
+
+export const useEvalItems = () => useQuery({ queryKey: keys.evalItems, queryFn: api.eval.items })
+
+/** The project's recent evaluation runs (polled while one is running). */
+export const useEvalRuns = () =>
+  useQuery({
+    queryKey: keys.evalRuns, queryFn: api.eval.runs,
+    refetchInterval: (q) => (q.state.data?.some((r: EvalRun) => r.status === "running") ? EVAL_POLL_MS : false),
+  })
+
+/** One run with its results (polled while it runs); no id = disabled. */
+export const useEvalRun = (id: string | null) =>
+  useQuery({
+    queryKey: keys.evalRun(id ?? ""), queryFn: () => api.eval.run(id as string), enabled: !!id,
+    refetchInterval: (q) => (q.state.data?.run.status === "running" ? EVAL_POLL_MS : false),
+  })

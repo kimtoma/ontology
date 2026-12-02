@@ -20,11 +20,11 @@ checklist, the 10-minute path, how to prepare your own files, and a troubleshoot
 
 ![Overview page](docs/screenshots/overview.png)
 
-The web UI's sidebar is flat: the **project switcher** at the top, then eight pages:
+The web UI's sidebar is flat: the **project switcher** at the top, then nine pages:
 **Overview** (what needs doing, what waits for a person, how far the concepts can be trusted,
 the freshness of each source), **Sources** (register data and documents, start a build),
 **Ontology** (the unified concept list), **Graph** (explore the ontology as a network), **Review** (confirm what the models proposed),
-**Playground** (questions answered from the ontology, with sources), **Connect** (outside agents over
+**Playground** (questions answered from the ontology, with sources), **Evaluation** (run a set of labelled claims in one batch and see how well the ontology backs them), **Connect** (outside agents over
 MCP and REST, tokens, a download of the latest export) and **Settings**. With [accounts](#accounts) on, Settings and
 **Users** are shown to admins only. Before the first build, the Overview is the
 five-step **Get started** checklist; afterwards the checklist stays under
@@ -737,6 +737,7 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto samples list` / `load <set> [--replace]` | Lists the sample sets; registers one set's sources without building (a source of the same name with other data is replaced only with `--replace`). |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | Lists the export folders; lists one revision's files or prints a text file (e.g. `ossie/validation.json`, `okf/validation.json`); saves a file; saves the whole revision folder as one zip (`--out` a directory: `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | The Playground through the running service: the RAG answer streamed with its citations, the NL-to-SQL agent, a SPARQL query over the latest snapshot, the chat index. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample` / `run [--wait]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), the 40 hanbit claims, a batch run through the running service (`--wait` prints progress, then the metrics and what changed since the previous run) and its results. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | The Settings page: the selection and where each value comes from (never the key), a candidate test (chat pong and embedding dimension), saving to `.env` (`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; the key only from stdin), and the service's self-restart. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose\|execute] [--action NAME]` / `rotate <id>` / `revoke <id>` | Bearer tokens for outside agents (see [Connect outside agents](#connect-outside-agents)): `create` and `rotate` print the token once (only its SHA-256 is stored; rotating stops the old token at once), `revoke` keeps the token's call history. `--revision` pins the token to one snapshot. `--scope propose` lets the agent submit actions that always wait for approval, `--scope execute` (owners) under each action's own approval rules; `--action` limits those scopes to the named actions. |
 | `onto agent usage [--days N]` | Agent calls by tool, by token (MCP and REST) and by day. |
@@ -930,7 +931,7 @@ that come only from tables have no quotes to cite. A call counts as 5 requests i
 token's rate limit. The Web UI's console uses `POST /api/projects/<slug>/verify` (`/api/verify`
 for the default project; `{statement, concept_ids?}`, needs `project.read`, 10 checks a
 minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`). `scripts/eval_verify.py` scores the check on
-40 labelled claims about the hanbit sample (`tests/fixtures/verify_eval_hanbit.json`): it
+40 labelled claims about the hanbit sample (`ontology/samples_data/verify_eval_hanbit.json`): it
 fails below 0.9 precision of `supported` or on any fabricated citation.
 
 | Method and path | Tool |
@@ -1058,6 +1059,43 @@ are available from the CLI and the HTTP API.
   curl -s http://127.0.0.1:7800/api/playground/sparql -H 'content-type: application/json' \
     -d '{"query": "SELECT ?class ?label WHERE { ?class a owl:Class ; rdfs:label ?label } LIMIT 5"}'
   ```
+
+### Evaluation
+
+The **Evaluation** page runs a project's evaluation set, a list of labelled claims, through
+the claim check in one batch against the latest revision. A claim is a sentence a person has
+checked, with the answer the ontology should give: `supported`, `contradicted` or
+`not_found`. A run is a person's action in the service's background (one at a time per
+project, items one after the other, progress as `done/total`; each claim makes at most one
+model call and the LLM response cache applies). It scores the same way as
+`scripts/eval_verify.py` (`ontology/ontology/evaluation.py`) and compares each claim with the
+project's previous succeeded run. A run left `running` when the service restarts is marked
+failed (`interrupted`) the next time the runs are read or started.
+
+Tables (schema v18): `eval_items` (unique per project and claim), `eval_runs` (revision,
+status, `done`/`total`, `metrics_json`) and `eval_results` (the claim text is copied, so
+deleting an item keeps old runs readable). All routes need `playground.ask` to read and
+`playground.manage` (editor) to change or run; an archived project refuses the changes.
+
+| Method and path (under `/api/projects/{project}`; `/api/...` for the default project) | Purpose |
+|---|---|
+| `GET /eval/items` | `{items: [{id, claim, expected, note, created_by, created_at}], count}`. |
+| `POST /eval/items` | `{claim, expected, note?}` (claim 1-500 characters): 201 with the item; 400 `invalid_item`, 409 `duplicate_claim`. |
+| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}` (at most 500; 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; duplicates are skipped. |
+| `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
+| `POST /eval/sample` | Loads the 40 labelled hanbit claims (`ontology/samples_data/verify_eval_hanbit.json`); same answer as the import. |
+| `POST /eval/runs` | 202 `{run}`; 400 `not_built` (no revision) or `no_items`, 409 `run_in_progress` (`run_id`). |
+| `GET /eval/runs` | `{runs}`, newest first: `id`, `revision`, `status` (`running`, `succeeded`, `failed`, `cancelled`), `done`, `total`, `error`, `metrics`. |
+| `GET /eval/runs/{id}` | `{run, results, previous_run_id, previous_metrics, changed}`; each result has `claim`, `expected`, `verdict`, `reason`, `citations`, `fabricated`, `ms`, `correct`, `previous_verdict`, `changed`. |
+| `POST /eval/runs/{id}/cancel` | The run stops after the claim in progress; 409 `not_running`. |
+
+The metrics are `total`, `correct`, `accuracy`, the precision and recall of `supported`
+(`supported_precision` is how many `supported` verdicts were right, `supported_recall` how
+many expected-`supported` claims were found), `fabricated_citations` (a quote or document
+hash that is not in the revision: always 0), `errors`, `model_calls` and the counts per
+expected answer and per verdict. A run stops as failed after five claims in a row whose
+check could not run (for example a provider that is down). The CLI is
+`onto eval items|add|import|remove|sample|run|runs|show`.
 
 ### Configuration
 

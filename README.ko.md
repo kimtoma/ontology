@@ -20,10 +20,10 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 
 ![개요 페이지](docs/screenshots/overview.ko.png)
 
-웹 UI의 사이드바는 그룹 없이 평평합니다. 맨 위 **프로젝트 전환**, 그 아래 여덟 페이지:
+웹 UI의 사이드바는 그룹 없이 평평합니다. 맨 위 **프로젝트 전환**, 그 아래 아홉 페이지:
 **개요**(무엇을 해야 하는지, 사람을 기다리는 것, 개념을 얼마나 믿을 수 있는지, 소스별 최신 상태),
 **소스**(데이터·문서 등록, 빌드 시작), **온톨로지**(통합 개념 목록), **그래프**(온톨로지를 연결망으로 탐색), **검토**(모델이 제안한 것을 확인),
-**플레이그라운드**(온톨로지로 답하고 출처를 보여 주는 질문), **연결**(MCP·REST로 외부 에이전트 연결, 토큰,
+**플레이그라운드**(온톨로지로 답하고 출처를 보여 주는 질문), **평가**(정답을 붙인 주장 묶음을 한 번에 돌려 온톨로지가 얼마나 뒷받침하는지 확인), **연결**(MCP·REST로 외부 에이전트 연결, 토큰,
 최신 내보내기 내려받기), **설정**.
 [계정](#계정)을 켜면 설정과 **사용자**는 관리자에게만 보입니다. 첫 빌드 전에는 개요 자리에
 다섯 단계 **시작하기** 체크리스트가 나오고, 그 뒤에는 **설정 → 설치 안내**(`/ui/setup`)에서 다시 볼 수 있습니다.
@@ -676,6 +676,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto samples list` / `load <set> [--replace]` | 샘플 세트 목록; 빌드 없이 세트의 소스를 등록(같은 이름에 다른 데이터를 가진 소스는 `--replace`일 때만 교체). |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | 내보내기 폴더 목록; 리비전의 파일 목록 또는 텍스트 파일 출력(예: `ossie/validation.json`, `okf/validation.json`); 파일 저장; 리비전 폴더 전체를 zip 하나로 저장(`--out`이 디렉터리면 `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | 실행 중인 서비스로 플레이그라운드 사용: 인용과 함께 스트리밍되는 RAG 답변, 자연어 SQL 에이전트, 최신 스냅샷에 대한 SPARQL, 채팅 인덱스. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample` / `run [--wait]` / `runs` / `show <run-id>` | 평가 페이지: 정답을 붙인 주장의 평가 세트(`{claim, expected, note}` JSON 목록 또는 `claim,expected,note` 머리글의 CSV), 한빛 40건, 실행 중인 서비스를 통한 일괄 실행(`--wait`는 진행 상황과 지표, 이전 실행 대비 변화를 출력)과 그 결과. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | 설정 페이지: 현재 선택과 각 값의 출처(키는 표시 안 함), 후보 테스트(채팅 pong과 임베딩 차원), `.env` 저장(`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; 키는 표준 입력으로만), 서비스 자체 재시작. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose\|execute] [--action NAME]` / `rotate <id>` / `revoke <id>` | 외부 에이전트용 베어러 토큰([외부 에이전트 연결](#외부-에이전트-연결) 참고): `create`와 `rotate`는 토큰을 한 번만 출력합니다(저장되는 것은 SHA-256뿐이고, 교체하면 이전 토큰은 즉시 멈춤). `revoke`는 토큰의 호출 기록을 남깁니다. `--revision`은 토큰을 스냅샷 하나에 고정합니다. `--scope propose`는 에이전트가 항상 승인을 기다리는 액션을 제출하게 하고, `--scope execute`(owner)는 각 액션의 승인 규칙대로 실행하게 합니다. `--action`은 이 범위를 지정한 액션으로 제한합니다. |
 | `onto agent usage [--days N]` | 도구별·토큰별(MCP와 REST)·날짜별 에이전트 호출. |
@@ -854,7 +855,7 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 거짓이라는 뜻이 아닙니다. 테이블에서만 온 개념에는 인용할 문장이 없습니다. 호출 한 번은 토큰 요청 수
 제한에서 5회로 셉니다. 웹 UI 콘솔은 `POST /api/projects/<slug>/verify`(기본 프로젝트는 `/api/verify`;
 `{statement, concept_ids?}`, `project.read` 필요, 사용자당 분당 10회, `ONTOLOGY_VERIFY_RATE_PER_MIN`)를
-씁니다. `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`tests/fixtures/verify_eval_hanbit.json`)으로
+씁니다. `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)으로
 점수를 매기며, `supported` 정밀도가 0.9 미만이거나 조작된 인용이 하나라도 있으면 실패합니다.
 
 | 메서드와 경로 | 도구 |
@@ -963,6 +964,39 @@ SQL, SPARQL, 인덱스는 CLI와 HTTP API에서 씁니다.
   curl -s http://127.0.0.1:7800/api/playground/sparql -H 'content-type: application/json' \
     -d '{"query": "SELECT ?class ?label WHERE { ?class a owl:Class ; rdfs:label ?label } LIMIT 5"}'
   ```
+
+### 평가
+
+**평가** 페이지는 프로젝트의 평가 세트(정답을 붙인 주장 목록)를 최신 리비전에 대해 주장 검증으로 한
+번에 돌립니다. 주장은 사람이 확인한 문장과 온톨로지가 내야 할 답(`supported`, `contradicted`,
+`not_found`)입니다. 실행은 사람이 시작하는 서비스 백그라운드 작업으로, 프로젝트마다 한 번에 하나만
+돌고 주장을 차례로 처리하며 진행률은 `done/total`로 갱신됩니다(주장마다 모델 호출은 최대 한 번이고
+LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같은 방식(`ontology/ontology/evaluation.py`)으로
+매기고, 각 주장을 프로젝트의 이전 성공 실행과 비교합니다. 서비스가 재시작될 때 `running`으로
+남은 실행은 다음에 실행 목록을 읽거나 시작할 때 실패(`interrupted`)로 바뀝니다.
+
+테이블(스키마 v18): `eval_items`(프로젝트·주장별 유일), `eval_runs`(리비전, 상태, `done`/`total`,
+`metrics_json`), `eval_results`(주장 문장을 복사해 두므로 항목을 지워도 지난 실행을 읽을 수 있습니다).
+모든 경로는 읽기에 `playground.ask`, 바꾸기와 실행에 `playground.manage`(편집자)가 필요하고,
+보관된 프로젝트는 변경을 거부합니다.
+
+| 메서드와 경로(`/api/projects/{project}` 아래, 기본 프로젝트는 `/api/...`) | 용도 |
+|---|---|
+| `GET /eval/items` | `{items: [{id, claim, expected, note, created_by, created_at}], count}`. |
+| `POST /eval/items` | `{claim, expected, note?}`(주장 1~500자): 201과 항목; 400 `invalid_item`, 409 `duplicate_claim`. |
+| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}`(최대 500개, 초과 시 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; 중복은 건너뜁니다. |
+| `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
+| `POST /eval/sample` | 한빛 샘플의 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)을 불러옵니다. 응답은 가져오기와 같습니다. |
+| `POST /eval/runs` | 202 `{run}`; 400 `not_built`(리비전 없음)·`no_items`, 409 `run_in_progress`(`run_id`). |
+| `GET /eval/runs` | `{runs}`, 최신순: `id`, `revision`, `status`(`running`, `succeeded`, `failed`, `cancelled`), `done`, `total`, `error`, `metrics`. |
+| `GET /eval/runs/{id}` | `{run, results, previous_run_id, previous_metrics, changed}`; 결과마다 `claim`, `expected`, `verdict`, `reason`, `citations`, `fabricated`, `ms`, `correct`, `previous_verdict`, `changed`. |
+| `POST /eval/runs/{id}/cancel` | 처리 중인 주장까지 끝낸 뒤 멈춥니다; 409 `not_running`. |
+
+지표는 `total`, `correct`, `accuracy`, `supported`의 정밀도와 재현율(`supported_precision`은 `supported`
+판정 중 맞은 비율, `supported_recall`은 `supported`여야 하는 주장 중 찾아낸 비율),
+`fabricated_citations`(리비전에 없는 문구나 문서 해시를 인용한 수, 항상 0이어야 함), `errors`,
+`model_calls`, 기대 답별·판정별 개수입니다. 검증을 실행하지 못한 주장이 연속 5건이면 실행은 실패로
+끝납니다(예: 제공자가 꺼진 경우). CLI는 `onto eval items|add|import|remove|sample|run|runs|show`입니다.
 
 ### 설정
 

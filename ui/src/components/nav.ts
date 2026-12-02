@@ -1,6 +1,6 @@
 import { t, type MessageKey } from "@/i18n/core"
 import {
-  Activity, BookOpen, Database, FlaskConical, Inbox, LayoutDashboard, Network, Plug, Rocket, ScrollText, Settings, UserCog, Users,
+  Activity, BookOpen, ClipboardCheck, Database, FlaskConical, Inbox, LayoutDashboard, Network, Plug, Rocket, ScrollText, Settings, UserCog, Users,
   type LucideIcon,
 } from "lucide-react"
 
@@ -33,6 +33,7 @@ export const NAV: NavItem[] = [
   item("/graph", Network, "graph"),
   item("/review", Inbox, "review"),
   item("/playground", FlaskConical, "playground"),
+  item("/eval", ClipboardCheck, "eval"),
   item("/connect", Plug, "connect"),
   item("/settings", Settings, "settings", "settings.manage"),
 ]

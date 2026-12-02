@@ -447,9 +447,9 @@ Then build: `uv run onto build`, or **Build the ontology** on the Sources page. 
 The sidebar starts with the **project switcher**: the project you are looking at. Click it
 to switch to another project, start a **New project** or open **All projects** (with
 accounts on, only admins create projects, and owners also find the project's **Members**
-and **Audit log** here). Below it are eight pages, flat, each for
+and **Audit log** here). Below it are nine pages, flat, each for
 the current project: **Overview**, **Sources**, **Ontology**, **Graph**, **Review** (with the number of
-items waiting), **Playground**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
+items waiting), **Playground**, **Evaluation**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
 **Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
 and Korean.
 
@@ -543,6 +543,48 @@ Questions about the rows of your tables (SQL) and queries over the ontology grap
 are not on this page. From a terminal, `uv run onto playground sql "질문" --source S` and
 `uv run onto playground sparql --file q.rq` run them (chapter 8, "The same from a
 terminal").
+
+### Evaluation
+
+The **Evaluation** page answers one question: how well does the ontology back the claims you
+care about? You keep a list of *labelled claims* and run all of them in one go against the
+latest revision.
+
+**A claim** is one sentence a person has checked, with the answer the ontology *should* give:
+
+- **Supported**: the evidence says so ("계약기간은 3년을 초과할 수 없다").
+- **Contradicted**: the evidence says the opposite.
+- **Not found**: the evidence does not settle it (the ontology says nothing about it).
+
+**Build the list** at the foot of the page: type a claim (at most 500 characters), pick the
+expected answer, add a note if you like, then **Add**. **Import JSON or CSV** takes a JSON
+list of `{"claim": "...", "expected": "supported", "note": "..."}` or a CSV file whose first
+row is `claim,expected,note`; duplicates are skipped and invalid rows are named. For the hanbit
+sample project, **Load the hanbit sample (40 claims)** fills the list in one click.
+
+**Run it** with **Run evaluation** (needs a built ontology and at least one claim; one run at
+a time). The card at the top shows progress, then the scores; the table below lists every
+claim with the expected answer, what the check said and whether that was right. **Wrong**
+and **Changed** filters narrow the table, and a click on a row shows the citations (the
+quote and a short hash of its document) and the reason when nothing could be cited. Earlier
+runs are listed under **Runs**; click one to look at it. Each score shows how it moved
+since the previous run, and **Changed** marks claims whose answer differs from that run:
+the quickest way to see what a new build or a model change did.
+
+**What the numbers mean**
+
+| Number | Meaning |
+|---|---|
+| Accuracy | Share of claims where the check gave the expected answer. |
+| Precision of "supported" | Of the claims the check called supported, how many really are. Low means the ontology backs things it should not. |
+| Recall of "supported" | Of the claims that should be supported, how many the check found. Low means evidence exists but is missed. |
+| Made-up citations | Citations whose quote or document is not in the revision. It must be 0. |
+| Model calls | Claims that reached the model; claims with no matching evidence do not, and a repeated run is served from the cache. |
+
+Reading and running are open to everyone who may use the Playground for reading; adding,
+importing, deleting and running need the **Editor** role. From a terminal:
+`uv run onto eval add "..." --expect supported`, `eval import set.csv`, `eval sample`,
+`eval run --wait`, `eval runs`, `eval show <run-id>`.
 
 ### Exports
 
@@ -710,6 +752,7 @@ work with it down.
 | Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
 | Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
 | Playground, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
+| Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
 | Exports (Connect has a download button) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
 | Status (header badge, Settings → Service status) | `uv run onto status`, `doctor`, `provider status` |
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
@@ -773,9 +816,9 @@ all: not in the project switcher, not on the Projects page.
 
 | Role | Can |
 |---|---|
-| **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph, Objects and logic through the CLI), download exports and the agent skill, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, see computed values |
+| **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph, Objects and logic through the CLI), download exports and the agent skill, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, read the evaluation results, see computed values |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them, approve action runs that need a reviewer |
-| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
+| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, edit the evaluation set and run evaluations on **Evaluation**, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
 | **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, accept object types, activate actions and workflows, approve runs that need an owner, create *execute* agent tokens |
 | **Admin** | Owner of every project, plus create projects, change **Settings** and restart, invite and manage users, read the whole audit log |
 

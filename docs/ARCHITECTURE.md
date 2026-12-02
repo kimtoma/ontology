@@ -182,7 +182,7 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   (`unverifiable_citation`), a verdict without citations (`no_citation`); `stale` when every
   cited source is in `basis.stale_sources`. The agent tool weighs 5 requests in the token's rate
   window (`TOOL_WEIGHTS`); the console route allows `ONTOLOGY_VERIFY_RATE_PER_MIN` (10) per
-  user. `scripts/eval_verify.py` + `tests/fixtures/verify_eval_hanbit.json` is the ship gate
+  user. `scripts/eval_verify.py` + `ontology/samples_data/verify_eval_hanbit.json` is the ship gate
   (precision of `supported` >= 0.9, zero fabricated citations).
 - Outside agents keep their bearer tokens; with accounts on a token stops working when
   its `created_by` user is disabled or no longer a member of the token's project (tokens
@@ -505,6 +505,33 @@ parsed graph, and the first query after a kill pays one process start and one Tu
 parse. A keyword pre-filter and an algebra-level guard refuse `SERVICE`, `FROM` and
 `LOAD`.
 
+### Evaluation (`ontology/evaluation.py`, `store/evaluation.py`, `web/eval_api.py`)
+
+A project keeps an evaluation set of labelled claims and runs all of it through the claim
+check (`verify_claim`, see Agent scopes) in one batch. `ontology/ontology/evaluation.py` is the
+one implementation of the scoring (`score`, `fabricated`, `passed`, `clean_item`); the ship
+gate `scripts/eval_verify.py` and the service both call it, and the 40 hanbit claims ship as
+package data (`ontology/samples_data/verify_eval_hanbit.json`, loaded by `POST /eval/sample`).
+
+`POST /api/eval/runs` (also under `/api/projects/<slug>`) checks that a revision exists
+(400 `not_built`) and that the set is not empty, inserts a `running` row (the store enforces
+one per project in an immediate transaction: 409 `run_in_progress`) and starts a daemon
+thread. The thread pins the revision, builds one judge from the chat router and calls
+`verify_claim` for each item in order, so every claim makes at most one model call and the
+LLM response cache applies; after each item it stores the result and advances `done`. It
+ends `succeeded` with the metrics, `cancelled` (the cancel route sets an event checked
+between items) or `failed` (five claims in a row whose check could not run, or an unexpected
+error). A run is a person's action: it is not an agent call and counts against no token.
+The jobs live in memory, so a `running` row no job of this process works on (the service
+restarted) is closed as failed with `error: "interrupted"` whenever the project's runs are
+read, started or cancelled (`EvalStore.sweep`). `GET /eval/runs/{id}` joins each result with
+the previous *succeeded* run of the project (`previous_verdict`, `changed`,
+`previous_run_id`, `previous_metrics`). Permissions: `playground.ask` reads, `playground.manage`
+changes and runs; the audit actions are `eval.item.add`, `eval.item.import`,
+`eval.item.delete`, `eval.run.start` and `eval.run.cancel`. The CLI (`onto eval ...`,
+`cli_ops.py`) calls the service first and falls back to the in-process routes for reads and
+item changes; a run needs the service.
+
 ## Store tables (SQLite, `store/db.py`)
 
 | Table | Holds |
@@ -524,6 +551,7 @@ parse. A keyword pre-filter and an algebra-level guard refuse `SERVICE`, `FROM` 
 | `review_decisions` | A person's decision per review subject (alignment, alias, concept), who made it, and the revision that first reflected it (`applied_revision`). |
 | `playground_index`, `playground_index_meta` | The element vectors and the snapshot they were built from. |
 | `playground_conversations`, `playground_messages` | Stored chats, keyed by project. |
+| `eval_items`, `eval_runs`, `eval_results` (v18) | The evaluation set of a project (labelled claims: `claim` <= 500 characters, `expected`, `note`, unique per project and claim), its batch runs (`revision`, `status` `running`/`succeeded`/`failed`/`cancelled`, `done`/`total`, `error`, `metrics_json`; at most one `running` per project) and per-claim results (`claim` copied, `verdict`, `reason`, `citations_json`, `fabricated`, `ms`). |
 | `agent_tokens`, `agent_calls` | Outside-agent tokens (SHA-256 only) of a project, and their calls. `agent_tokens.created_by` (v9) is the user who created or last rotated the token (NULL for older tokens and the CLI's). `agent_tokens.scopes` (v10) is a JSON list: `read` always, `propose` / `execute`, `action:<name>` entries (`["read"]` for every older token). |
 | `object_types` (v10) | A snapshot class bound to one source table: `class_local` (unique per project), label, source, schema and table, key and title columns, links, the table's columns as last read, `status` (`proposed`, `active`, `broken`, `retired`) with `broken_reason`, `key_origin` (`pk`, `inferred`, `manual`), `key_checked`, `validated_revision`. |
 | `logic_defs`, `logic_def_history` (v10) | Function / action / workflow definitions (unique per project, kind and name): `spec_json`, `version`, `status` (`draft`, `active`, `retired`, `broken`) with `broken_reason`, `origin` (`manual`, `extracted`), `evidence_json`; the history keeps every version and status change. v12: `function_pins_json`, the function versions an action or workflow was activated with (NULL: never pinned). |
@@ -985,8 +1013,8 @@ and served under `/ui/`; every non-asset `/ui/*` path gets `index.html`. `ui/src
 is the only client of `/api`.
 
 - **Navigation** (`components/nav.ts`): the project switcher
-  (`components/project-switcher.tsx`), then eight flat entries: Overview (`/`), Sources,
-  Ontology (`/ontology`), Graph (`/graph`), Review, Playground (`/playground`), Connect, Settings; every project page
+  (`components/project-switcher.tsx`), then nine flat entries: Overview (`/`), Sources,
+  Ontology (`/ontology`), Graph (`/graph`), Review, Playground (`/playground`), Evaluation (`/eval`), Connect, Settings; every project page
   lives under `/ui/p/<slug>/...`. The earlier pages redirect (`lib/routes.ts::legacyTarget`):
   `/build` to Sources, `/exports` to Connect, `/verify` to Playground; `/status` is a page
   of its own, outside the sidebar (the header status badge and Settings → Service status link it);

@@ -7,6 +7,17 @@ behaviour).
 
 ## Unreleased
 
+### Added
+
+- The **Evaluation** page (`/eval`, **평가**, after Playground; nine pages now): a project keeps a set of
+  labelled claims and runs all of them through the claim check in one background batch against
+  the latest revision, with accuracy, precision and recall of `supported`, made-up citations,
+  per-claim results with citations and the change since the previous run. Schema v18,
+  `/api/eval/...` routes (`playground.ask` to read, `playground.manage` to change and run) and
+  `onto eval items|add|import|remove|sample|run|runs|show`. The scoring of
+  `scripts/eval_verify.py` moved into `ontology/ontology/evaluation.py`, and its 40 hanbit
+  claims to `ontology/samples_data/verify_eval_hanbit.json`.
+
 ### Changed
 
 The web UI is down to eight pages in a flat sidebar: Overview, Sources, Ontology, Graph,

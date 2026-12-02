@@ -40,6 +40,7 @@ ROUTES = (
     "graph",
     "review",
     "playground",
+    "eval",
     "connect",
     "settings",
 )

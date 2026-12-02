@@ -6,6 +6,7 @@ import { DefaultProjectRedirect, ProjectRoute, ProjectsRoute } from "@/component
 import { EmptyState } from "@/components/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import ConnectPage from "@/pages/connect"
+import EvaluationPage from "@/pages/evaluation"
 import ProjectsPage from "@/pages/projects"
 import { InstallationAuditPage, ProjectAuditPage } from "@/pages/audit"
 import InvitePage from "@/pages/invite"
@@ -74,6 +75,7 @@ export default function App() {
             <Route path="ontology" element={<OntologyPage />} />
             <Route path="graph" element={lazyPage(GraphPage)} />
             <Route path="playground" element={lazyPage(PlaygroundPage)} />
+            <Route path="eval" element={<EvaluationPage />} />
             <Route path="connect" element={<ConnectPage />} />
             <Route path="status" element={<StatusPage />} />
             <Route path="members" element={<MembersPage />} />
