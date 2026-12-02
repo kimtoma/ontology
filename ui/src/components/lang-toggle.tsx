@@ -31,7 +31,7 @@ export function LangToggle({ menuSide, menuAlign = "end", tooltip, className }: 
     <DropdownMenuTrigger asChild>
       <Button ref={trigger} variant="ghost" size="sm" id="lang-toggle" data-lang={lang}
               aria-label={t("shell.lang.label", { lang: LANG_NAMES[lang] })}
-              className={cn("gap-1.5 px-2 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:px-0",
+              className={cn("w-15 justify-center gap-1.5 px-2 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:px-0",
                             className)}>
         <Globe className="size-4" aria-hidden />
         <span className="text-xs font-medium uppercase group-data-[collapsible=icon]:hidden">{lang}</span>

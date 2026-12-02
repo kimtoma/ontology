@@ -9,7 +9,7 @@ import { useEffect, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation } from "react-router"
 import { toast } from "sonner"
 
-import { Skeleton } from "@/components/ui/skeleton"
+import { ShellLoading } from "@/components/shell-loading"
 import { keys } from "@/hooks/queries"
 import { signedOut, useMeQuery } from "@/hooks/use-auth"
 import { t } from "@/i18n"
@@ -41,7 +41,7 @@ function AuthErrors() {
 export function AuthGate({ children }: { children: ReactNode }) {
   const me = useMeQuery()
   if (me.isPending) {
-    return <Skeleton className="m-6 h-[60svh]" id="auth-loading" aria-label={t("auth.loading")} />
+    return <ShellLoading id="auth-loading" label={t("auth.loading")} />
   }
   // unreachable or an unexpected answer: the pages explain an unreachable service as before
   const value = me.data ?? OFF_ME

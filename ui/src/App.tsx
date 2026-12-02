@@ -48,7 +48,11 @@ function LegacyHashRedirect() {
 }
 
 const lazyPage = (Page: React.ComponentType) => (
-  <Suspense fallback={<Skeleton className="m-6 h-[60svh]" />}><Page /></Suspense>
+  /* graph and playground fill the area under the 3.5 rem header edge to edge (fullBleed in the
+     shell), so the fallback fills it too: no inset box that jumps to the final canvas */
+  <Suspense fallback={<Skeleton id="page-loading" className="h-[calc(100svh-3.5rem)] rounded-none" />}>
+    <Page />
+  </Suspense>
 )
 
 export default function App() {

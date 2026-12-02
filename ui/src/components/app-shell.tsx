@@ -40,8 +40,8 @@ function StatusBadge() {
     <Link to="/status" id="status-badge" data-status={tone}
           title={t("shell.status.title")}
           aria-label={t("shell.status.aria", { label })}
-          className="inline-flex h-8 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
-                     outline-none hover:bg-gray-100 focus-visible:focus-ring">
+          className="inline-flex h-8 min-w-22 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
+                     whitespace-nowrap outline-none sm:min-w-32 hover:bg-gray-100 focus-visible:focus-ring">
       <span className={cn("size-2 rounded-full", dot[tone])} aria-hidden />
       <span>{label}</span>
       {data?.providers && <span className="hidden text-muted-foreground sm:inline">· {data.providers.chat_provider}</span>}
@@ -54,7 +54,7 @@ function ServiceFooter() {
   const { data } = useStatus()
   const host = data?.service_url ? data.service_url.replace(/^https?:\/\//, "") : "127.0.0.1"
   return (
-    <p className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+    <p className="truncate px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
       {host} · {t("shell.localOnly")}{data?.version ? ` · v${data.version}` : ""}
     </p>
   )

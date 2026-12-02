@@ -11,14 +11,14 @@ import { toast } from "sonner"
 
 import { AppShell } from "@/components/app-shell"
 import { ErrorState } from "@/components/empty-state"
-import { Skeleton } from "@/components/ui/skeleton"
+import { ShellLoading } from "@/components/shell-loading"
 import { useProjects } from "@/hooks/queries"
 import { useT } from "@/i18n"
 import { setCurrentProject, type Project } from "@/lib/api"
 import { homeSlug, lastProject, pagePathname, projectPath, ProjectContext, rememberProject } from "@/lib/project"
 import { legacyTarget } from "@/lib/routes"
 
-const Loading = () => <Skeleton className="m-6 h-[60svh]" id="project-loading" />
+const Loading = () => <ShellLoading id="project-loading" />
 
 /** The shell and pages of project *slug*. */
 function Scoped({ slug, project, remember }: { slug: string; project: Project | null; remember: boolean }) {

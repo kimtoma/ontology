@@ -3,6 +3,21 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Metric-matched fallback for Geist: while the web font loads (font-display: swap) text is set
+   in a local Arial scaled to Geist's average advance width and vertical metrics, so the swap
+   does not reflow lines or change box sizes. Measured on geist-latin-wght-normal.woff2 vs
+   Arial: weighted lowercase advance 0.4732 / 0.4472 em -> size-adjust 105.8%; Geist hhea
+   ascent 1.005 em / descent 0.295 em, each divided by the size-adjust, line gap 0. Liberation
+   Sans is Arial-metric compatible (Linux). Korean falls back to the next family in the stack. */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 105.8%;
+  ascent-override: 94.99%;
+  descent-override: 27.88%;
+  line-gap-override: 0%;
+}
+
 /* Design tokens: Geist (docs/DESIGN.md). The --ds-* values are Vercel's public Geist design
    system values (sRGB; Display-P3 oklch where the screen supports it); no Vercel brand assets
    are used. Light theme in :root, dark theme in .dark (next-themes). Every token a utility
@@ -173,7 +188,7 @@
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", "Geist", "Pretendard Variable", Pretendard, -apple-system,
+  --font-sans: "Geist Variable", "Geist Fallback", "Geist", "Pretendard Variable", Pretendard, -apple-system,
     system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas,
     monospace;
