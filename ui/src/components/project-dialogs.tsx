@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { keys, useProjects } from "@/hooks/queries"
 import { useT } from "@/i18n"
 import { api, EXISTING_SLUG_RE, RESERVED_SLUG_RE, SLUG_RE, type Project, type ProjectChange } from "@/lib/api"
+import { setTryPending } from "@/lib/sample-try"
 import { freeSlug, projectErrorMessage, projectName, rememberProject, suggestSlug } from "@/lib/project"
 
 type SlugProblem = "format" | "taken" | null
@@ -28,13 +29,17 @@ function slugProblem(slug: string, taken: Set<string>, own?: string): SlugProble
   return null
 }
 
-function ProjectForm({ id, initial, own, busy, submitLabel, onSubmit, onCancel }: {
+type ProjectValues = { name: string; slug: string; description: string; sample?: boolean }
+
+function ProjectForm({ id, initial, own, busy, submitLabel, offerSample, onSubmit, onCancel }: {
   id: string
   initial: { name: string; slug: string; description: string }
   own?: string
   busy: boolean
   submitLabel: string
-  onSubmit: (v: { name: string; slug: string; description: string }) => void
+  /** the new-project form offers "Start with sample data" (off unless ticked) */
+  offerSample?: boolean
+  onSubmit: (v: ProjectValues) => void
   onCancel: () => void
 }) {
   const t = useT()
@@ -45,13 +50,14 @@ function ProjectForm({ id, initial, own, busy, submitLabel, onSubmit, onCancel }
   const [slugEdited, setSlugEdited] = useState(!!own)
   const [description, setDescription] = useState(initial.description)
   const [touched, setTouched] = useState(false)
+  const [sample, setSample] = useState(false)
   const shownSlug = slugEdited ? slug : (suggestSlug(name) || freeSlug(taken))
   const problem = slugProblem(shownSlug, taken, own)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     setTouched(true)
     if (problem || !name.trim()) return
-    onSubmit({ name: name.trim(), slug: shownSlug, description: description.trim() })
+    onSubmit({ name: name.trim(), slug: shownSlug, description: description.trim(), ...(offerSample ? { sample } : {}) })
   }
   const showProblem: SlugProblem = touched || slugEdited ? problem : null
   return (
@@ -83,6 +89,16 @@ function ProjectForm({ id, initial, own, busy, submitLabel, onSubmit, onCancel }
                   placeholder={t("projects.form.description.placeholder")}
                   onChange={(e) => setDescription(e.target.value)} />
       </div>
+      {offerSample && (
+        <div className="flex items-start gap-2">
+          <input type="checkbox" id={`${id}-sample`} checked={sample} onChange={(e) => setSample(e.target.checked)}
+                 className="mt-1 size-4 accent-primary" />
+          <div className="grid gap-0.5">
+            <Label htmlFor={`${id}-sample`}>{t("projects.new.sample")}</Label>
+            <p className="text-xs text-muted-foreground">{t("projects.new.sample.hint")}</p>
+          </div>
+        </div>
+      )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>{t("common.cancel")}</Button>
         <Button type="submit" disabled={busy} id={`${id}-submit`}>
@@ -99,8 +115,10 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   const qc = useQueryClient()
   const navigate = useNavigate()
   const create = useMutation({
-    mutationFn: (v: { name: string; slug: string; description: string }) => api.projects.create(v),
-    onSuccess: (p) => {
+    mutationFn: ({ sample: _sample, ...v }: ProjectValues) => api.projects.create(v),
+    onSuccess: (p, v) => {
+      // the new project's home starts the sample build once (see SampleOnboarding)
+      if (v.sample) setTryPending(p.slug, true)
       qc.invalidateQueries({ queryKey: keys.projects })
       onOpenChange(false)
       rememberProject(p.slug)
@@ -118,7 +136,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
         </DialogHeader>
         {open && (
           <ProjectForm id="new-project" initial={{ name: "", slug: "", description: "" }}
-                       busy={create.isPending} submitLabel={t("projects.new.submit")}
+                       busy={create.isPending} submitLabel={t("projects.new.submit")} offerSample
                        onSubmit={(v) => create.mutate(v)} onCancel={() => onOpenChange(false)} />
         )}
       </DialogContent>

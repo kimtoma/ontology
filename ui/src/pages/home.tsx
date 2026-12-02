@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/page-header"
 import { RoleNotice } from "@/components/role-notice"
 import { ProviderCard } from "@/components/provider-card"
 import { RunSheet } from "@/components/run-sheet"
+import { SampleOnboarding } from "@/components/sample-onboarding"
 import { SamplesDialog } from "@/components/samples-dialog"
 import { StatusChip } from "@/components/status-chip"
 import { Badge } from "@/components/ui/badge"
@@ -198,6 +199,9 @@ export default function HomePage() {
     <>
       <PageHeader title={t("home.title")} description={t("home.description")} />
       <RoleNotice permission="sources.write" message="auth.notice.setup" />
+      <div className="mb-4 grid gap-4 empty:hidden">
+        <SampleOnboarding empty={sources.data?.length === 0 && ontologyValue === null && !active} />
+      </div>
       <p className="mb-4 text-sm font-medium" id="checklist-progress" data-done={doneCount}>
         {t("home.progress", { done: doneCount })}
       </p>

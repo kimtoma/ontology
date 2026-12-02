@@ -11,6 +11,7 @@ import { ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import { ReviewCard } from "@/components/review-card"
 import { RunSheet } from "@/components/run-sheet"
+import { SampleOnboarding } from "@/components/sample-onboarding"
 import { TrustBadge } from "@/components/trust-badge"
 import { TRUST_TONE } from "@/lib/trust-tone"
 import { Button } from "@/components/ui/button"
@@ -263,6 +264,7 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   return (
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
+      <div className="mb-4 grid gap-4 empty:hidden"><SampleOnboarding empty={false} /></div>
       {/* DOM order = phone order: what to do, trust, what needs a person, sources. */}
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
         <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />

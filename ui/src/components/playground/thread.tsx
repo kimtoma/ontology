@@ -6,6 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUp, Eye, Square } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useSearchParams } from "react-router"
 
 import { ChatAnswer, type ChatState } from "@/components/playground/answers"
 import { Button } from "@/components/ui/button"
@@ -68,7 +69,9 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
   const [lang] = useLang()
   const qc = useQueryClient()
   const [turns, setTurns] = useState<Turn[]>(initial)
-  const [input, setInput] = useState("")
+  // `?q=` prefills a new conversation's question (the sample onboarding links to it)
+  const [params] = useSearchParams()
+  const [input, setInput] = useState(() => (openedId ? "" : params.get("q")?.slice(0, 500) ?? ""))
   const [busy, setBusy] = useState(false)
   /** the conversation the turns on screen belong to (set before the URL follows) */
   const live = useRef<string | null>(openedId)

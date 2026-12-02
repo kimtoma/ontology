@@ -756,6 +756,14 @@ export interface SampleLoad {
   messages: string[]
 }
 
+/** `POST /api/samples/try`: the sample, its evaluation set and a replayed build in one call. */
+export interface SampleTry {
+  run_id: string
+  set: string
+  sources: SampleLoad["sources"]
+  eval: { added: number; skipped: number }
+}
+
 /* --- playground --------------------------------------------------------------------------- */
 
 export interface ElementChip {
@@ -1115,6 +1123,9 @@ export const api = {
   /** *replace*: consent to replacing same-named sources that point elsewhere (409 sample_conflict). */
   loadSamples: (set: string, replace = false) =>
     request<SampleLoad>("/samples/load", json("POST", replace ? { set, replace: true } : { set })),
+  /** One click from an empty project to a built sample ontology (409 project_not_empty,
+      provider_not_ready, run_active). */
+  trySamples: (set: string) => request<SampleTry>("/samples/try", json("POST", { set })),
   sources: () => request<{ sources: Source[] }>("/sources").then((r) => r.sources),
   addSourceUpload: (name: string, kind: "files" | "documents", files: File[]) => {
     const fd = new FormData()
