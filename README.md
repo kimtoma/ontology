@@ -1277,6 +1277,8 @@ yet), so do not paste anything into it that other members must not see.
   last active admin stays: 409 `last_admin`), `POST /api/users/<id>/link {purpose}` (a fresh
   magic, reset or invite link).
 - Audit log: `GET /api/audit?project=&user=&action=&before_id=&limit=` (admins: all;
+  `GET /api/audit/actions?project=` lists the filter's actions: the registry in
+  `ontology/audit_actions.py` plus any other action in the log;
   owners: their projects, `project` required). It records sign-ins, users, members, agent
   tokens, build/export/apply starts, review decisions, settings changes and restarts and
   project changes, with the user, project and client address. CLI: `onto audit [--project P]

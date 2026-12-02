@@ -619,6 +619,7 @@ const entry = (id: number, action = "member.add"): AuditEntry => ({
 describe("audit log", () => {
   it("pages a project's log with before_id and filters by action", async () => {
     const { calls } = mockFetch(routes("owner", {
+      "GET /audit/actions": { actions: ["eval.run.start", "samples.try", "token.create", "legacy.thing"] },
       "GET /audit": (url: string) => {
         const sp = new URL(url, "http://x").searchParams
         if (sp.get("action")) return { entries: [entry(3, sp.get("action")!)], next_before_id: null }
@@ -641,6 +642,28 @@ describe("audit log", () => {
 
     await user.selectOptions(screen.getByLabelText("Action"), "token.create")
     expect(await screen.findByText("token.create", { selector: "[data-audit] *" })).toBeInTheDocument()
+  })
+
+  it("offers eval and samples actions (labelled) and filters by them", async () => {
+    const { calls } = mockFetch(routes("owner", {
+      "GET /audit/actions": { actions: ["eval.run.start", "samples.try", "legacy.thing"] },
+      "GET /audit": (url: string) => {
+        const a = new URL(url, "http://x").searchParams.get("action")
+        return { entries: [entry(1, a ?? "member.add")], next_before_id: null }
+      },
+    }))
+    renderApp("/p/main/audit")
+    const select = await screen.findByLabelText("Action")
+    expect(await within(select).findByRole("option", { name: "Eval run started (eval.run.start)" })).toBeInTheDocument()
+    expect(within(select).getByRole("option", { name: "Sample data tried (samples.try)" })).toBeInTheDocument()
+    expect(within(select).getByRole("option", { name: "legacy.thing" })).toBeInTheDocument()
+    expect(new URL(calls.find((c) => c.path === "/audit/actions")!.url, "http://x").searchParams.get("project")).toBe("main")
+    const user = userEvent.setup()
+    await user.selectOptions(select, "eval.run.start")
+    expect(await screen.findByText("eval.run.start", { selector: "[data-audit] *" })).toBeInTheDocument()
+    await user.selectOptions(select, "samples.try")
+    expect(await screen.findByText("samples.try", { selector: "[data-audit] *" })).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === "/audit").some((c) => new URL(c.url, "http://x").searchParams.get("action") === "samples.try")).toBe(true)
   })
 
   it("shows admins the whole log with a project column", async () => {

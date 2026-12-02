@@ -333,6 +333,7 @@ INSTALLATION_ROUTES = {
     "/api/users/{user_id}",
     "/api/users/{user_id}/link",
     "/api/audit",
+    "/api/audit/actions",
     "/api/playground/sparql/examples",
     "/api/projects/{project}/playground/sparql/examples",
 }
@@ -694,3 +695,21 @@ def test_samples_try_permissions_share_one_role():
 
     roles = {PROJECT_PERMISSIONS[p] for p in ("sources.write", "runs.start", "playground.manage")}
     assert roles == {"editor"}
+
+
+def test_audit_actions_api_lists_registry_and_log(env):
+    from ontology.audit_actions import AUDIT_ACTIONS
+
+    env.accounts.record("legacy.thing", project_id=env.store.get_project("beta").id)
+    owner = env.client("own@example.com", role="owner")
+    own = owner.get(f"{API}/audit/actions?project=beta").json()["actions"]
+    assert {"eval.run.start", "eval.run.cancel", "eval.item.add", "samples.try"} <= set(own)
+    assert set(AUDIT_ACTIONS) <= set(own) and "legacy.thing" in own
+    assert owner.get(f"{API}/audit/actions").status_code == 400
+    assert owner.get(f"{API}/audit/actions?project=gamma").status_code == 404
+    everything = env.admin.get(f"{API}/audit/actions").json()["actions"]
+    assert set(AUDIT_ACTIONS) <= set(everything)
+    # the filter really selects an eval entry
+    env.accounts.record("eval.run.start", project_id=env.store.get_project("beta").id, target="r1")
+    hit = env.admin.get(f"{API}/audit?project=beta&action=eval.run.start").json()["entries"]
+    assert [e["target"] for e in hit] == ["r1"]

@@ -31,6 +31,10 @@ audit log.
     sees the projects they own and must name one (``project``; 400 ``project_required``).
     ``user`` is an email or a user id.
 
+``/api/audit/actions?project=``
+    ``{actions: [...]}``: the filter options, every action of ``ontology/audit_actions.py``
+    plus any other action already in the log (same access as ``/api/audit``).
+
 Every change is in the audit log (``user.invite``, ``user.update``, ``user.link``,
 ``member.add``, ``member.role``, ``member.remove``).
 """
@@ -41,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
+from ontology.audit_actions import known_actions
 from ontology.store.accounts import ROLES, AccountError, Accounts, User
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -377,6 +382,27 @@ def audit_router(api: Api, prefix: str) -> APIRouter:
 
     router = APIRouter(prefix=prefix)
 
+    def audit_scope(request: Request, project: str | None) -> str | None:
+        """The project id the caller may read the log of (None: the whole installation)."""
+        actor = _actor(api, request)
+        if project:
+            ctx = resolve(api, project, request)  # 404 for a non-member
+            if not actor.is_admin:
+                ctx.require("audit.read")
+            return ctx.id
+        if not actor.is_admin:
+            raise ApiError(400, "project_required", "name a project you own (?project=)")
+        return None
+
+    @router.get("/audit/actions")
+    def audit_action_names(
+        request: Request, project: str | None = Query(None, max_length=80)
+    ) -> dict[str, Any]:
+        """The filter options: every registered action plus any other present in the log."""
+        project_id = audit_scope(request, project)
+        seen = Accounts(api.store).audit_actions(project_id=project_id)
+        return {"actions": sorted(set(known_actions()) | set(seen))}
+
     @router.get("/audit")
     def list_audit(
         request: Request,
@@ -386,15 +412,7 @@ def audit_router(api: Api, prefix: str) -> APIRouter:
         before_id: int | None = Query(None, ge=1),
         limit: int = Query(100, ge=1, le=500),
     ) -> dict[str, Any]:
-        actor = _actor(api, request)
-        project_id = None
-        if project:
-            ctx = resolve(api, project, request)  # 404 for a non-member
-            if not actor.is_admin:
-                ctx.require("audit.read")
-            project_id = ctx.id
-        elif not actor.is_admin:
-            raise ApiError(400, "project_required", "name a project you own (?project=)")
+        project_id = audit_scope(request, project)
         accounts = Accounts(api.store)
         user_id = None
         if user:

@@ -15,6 +15,7 @@ export const keys = {
   users: ["users"] as const,
   members: (slug: string) => ["members", slug] as const,
   audit: (q: object) => ["audit", q] as const,
+  auditActions: (project: string | null) => ["audit-actions", project] as const,
   // the current project's (getters: read at use, after the project route set the project)
   get scope() { return scope() },
   get sources() { return [...scope(), "sources"] as const },

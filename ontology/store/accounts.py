@@ -615,6 +615,15 @@ class Accounts:
                 ),
             )
 
+    def audit_actions(self, *, project_id: str | None = None) -> list[str]:
+        """The distinct actions present in the log (of *project_id*, else everywhere)."""
+        clause, params = ("WHERE project_id = ?", (project_id,)) if project_id else ("", ())
+        with self.store._conn() as conn:
+            rows = conn.execute(
+                f"SELECT DISTINCT action FROM audit_log {clause} ORDER BY action", params
+            ).fetchall()
+        return [r["action"] for r in rows]
+
     def list_audit(
         self,
         *,

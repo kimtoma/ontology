@@ -1191,7 +1191,8 @@ tokens revoke <id>`).
   mail_sent}`), `PATCH /api/users/<id>`(`{name?, is_admin?, disabled?}`, 마지막 활성 관리자는
   유지: 409 `last_admin`), `POST /api/users/<id>/link {purpose}`(새 magic/reset/invite 링크).
 - 감사 로그: `GET /api/audit?project=&user=&action=&before_id=&limit=`(관리자: 전체, owner: 자기
-  프로젝트이며 `project` 필수). 로그인, 사용자, 멤버, 연결 토큰, 빌드·내보내기·적용 시작, 검토
+  프로젝트이며 `project` 필수). `GET /api/audit/actions?project=`는 필터의 작업 목록(레지스트리
+  `ontology/audit_actions.py` + 로그에 있는 그 밖의 작업)을 돌려줍니다. 로그인, 사용자, 멤버, 연결 토큰, 빌드·내보내기·적용 시작, 검토
   결정, 설정 변경·재시작, 프로젝트 변경을 사용자·프로젝트·클라이언트 주소와 함께 기록합니다.
   CLI: `onto audit [--project P] [--user E] [--action A] [--json]`. CLI는 신뢰된 관리자로
   동작하며 `onto --as <email> ...`이면 그 사용자 이름으로 기록합니다.

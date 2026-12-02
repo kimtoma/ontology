@@ -203,6 +203,8 @@ export const authApi = {
     sp.set("limit", String(q.limit ?? 50))
     return request<AuditPage>(`/audit?${sp}`)
   },
+  auditActions: (project: string | null) =>
+    request<{ actions: string[] }>(`/audit/actions${project ? `?project=${encodeURIComponent(project)}` : ""}`),
 }
 
 /* --- messages ----------------------------------------------------------------------------- */
@@ -253,14 +255,13 @@ export function readInviteHash(hash: string): { token: string; purpose: "invite"
 
 /* --- audit log ---------------------------------------------------------------------------- */
 
-/** The actions the service records (web/auth.py, web/accounts_api.py, web/api.py ...). */
-export const AUDIT_ACTIONS = [
-  "login_ok", "login_failed", "logout", "magic_link_sent", "password_set", "password_change", "password_change_failed",
-  "user.invite", "user.update", "user.link", "member.add", "member.role", "member.remove",
-  "token.create", "token.rotate", "token.revoke", "run.start", "run.cancel", "review.decide", "review.undo",
-  "source.add", "source.delete", "samples.load", "settings.update", "settings.restart",
-  "project.create", "project.rename", "project.archive", "project.unarchive",
-]
+/** The label of an audit action ("Eval run started (eval.run.start)"): the actions come from the
+    server (`GET /audit/actions`, the registry in ontology/audit_actions.py), labels from the
+    `audit.action.<name>` i18n keys; an unknown (legacy) action shows as its bare name. */
+export function auditActionLabel(action: string): string {
+  const label = t(`audit.action.${action}` as MessageKey)
+  return label === `audit.action.${action}` ? action : `${label} (${action})`
+}
 
 export const AUDIT_PAGE_SIZE = 50
 

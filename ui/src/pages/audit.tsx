@@ -2,7 +2,7 @@
    whole installation). Newest first, filters by action and user, "Load more" pages with
    `before_id`. */
 
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Loader2, ScrollText } from "lucide-react"
 import { useState, type FormEvent } from "react"
 
@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { fmtDate, useT } from "@/i18n"
-import { AUDIT_ACTIONS, AUDIT_PAGE_SIZE, authApi, detailSummary, useCan, type AuditEntry } from "@/lib/auth"
+import { AUDIT_PAGE_SIZE, auditActionLabel, authApi, detailSummary, useCan, type AuditEntry } from "@/lib/auth"
 import { projectName, useProject } from "@/lib/project"
 import { UsersTabs } from "@/pages/users"
 
@@ -55,6 +55,8 @@ export function AuditLog({ project }: { project: string | null }) {
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.next_before_id,
   })
+  const actions = useQuery({ queryKey: keys.auditActions(project), queryFn: () => authApi.auditActions(project) })
+  const options = actions.data?.actions ?? []
   const entries = pages.data?.pages.flatMap((p) => p.entries) ?? []
   const showProject = project === null
   const apply = (e: FormEvent) => { e.preventDefault(); setUser(userText.trim()) }
@@ -66,7 +68,8 @@ export function AuditLog({ project }: { project: string | null }) {
           <Label htmlFor="audit-action">{t("audit.filter.action")}</Label>
           <NativeSelect id="audit-action" value={action} onChange={(e) => setAction(e.target.value)}>
             <option value="">{t("audit.filter.action.all")}</option>
-            {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+            {action && !options.includes(action) && <option value={action}>{auditActionLabel(action)}</option>}
+            {options.map((a) => <option key={a} value={a}>{auditActionLabel(a)}</option>)}
           </NativeSelect>
         </div>
         <div className="grid gap-2 sm:w-72">
