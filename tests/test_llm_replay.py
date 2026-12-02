@@ -277,3 +277,36 @@ def test_recorded_file_replays_for_another_project(cache_on, monkeypatch, tmp_pa
         res = _post(client, again)
     assert res.headers[llm_cache.HEADER] == "replay"
     assert res.json()["choices"][0]["message"]["content"] == '{"answer": "ontology_src_zz__t"}'
+
+
+def test_a_recorded_answer_wins_over_a_normal_cache_entry(cache_on, monkeypatch, tmp_path):
+    """The cache of an install that built before holds other answers to the same requests;
+    the recorded chain only matches requests built from the recorded answers, so inside the
+    scope the recording comes first (found on the demo install: 0/39 replayed behind a warm
+    cache)."""
+    body = _body(model="openai/claude:sonnet", response_format=FMT)
+    _install("demo", [_row(body, '{"answer": "rec"}')], tmp_path, monkeypatch)
+    client, provider, settings = _cli_client(['{"answer": "live"}'], monkeypatch)
+    assert _post(client, body).json()["choices"][0]["message"]["content"] == '{"answer": "live"}'
+    with replay.replay_scope(settings.home, "demo") as stats:
+        res = _post(client, body)  # the cache has an answer now
+    assert res.headers[llm_cache.HEADER] == "replay" and provider.calls == 1
+    assert json.loads(res.json()["choices"][0]["message"]["content"]) == {"answer": "rec"}
+    assert stats.replayed == 1
+    # outside the scope the cache answers again
+    assert _post(client, body).headers[llm_cache.HEADER] == "hit"
+
+
+def test_passthrough_recorded_answer_wins_over_a_normal_cache_entry(
+    cache_on, monkeypatch, tmp_path
+):
+    body = _body(response_format=FMT)
+    _install("demo", [_row(body, '{"answer": "rec"}')], tmp_path, monkeypatch)
+    upstream = Upstream()
+    client = _ollama(upstream)
+    _post(client, body)  # fills the cache with {"answer": "pong"}
+    with replay.replay_scope(Settings.from_env().home, "demo"):
+        res = _post(client, body)
+    assert res.headers[llm_cache.HEADER] == "replay"
+    assert res.json()["choices"][0]["message"]["content"] == '{"answer": "rec"}'
+    assert len(upstream.requests) == 1

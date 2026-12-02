@@ -67,7 +67,9 @@ def main() -> int:
             count = replay.write_store(raw, dest)
     finally:
         if not args.keep_project:
-            for name in sources:
+            # the documents source first: its alignments wrote synonyms onto the tables'
+            # Terms, which removing the structured source first would refuse to clean up
+            for name in reversed(sources):
                 onto("-p", slug, "source", "rm", name, "--drop-db", check=False)
             onto("project", "archive", slug, check=False)
     print(f"wrote {count} recorded answers to {dest} in {time.monotonic() - started:.0f}s")

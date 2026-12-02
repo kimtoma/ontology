@@ -336,6 +336,17 @@ def build_router(
         try:
             # schema admission (meta-validation, cycle walk): off the event loop
             chat = await asyncio.to_thread(parse_request, body, model)
+            # a recorded answer first: the normal cache may hold other answers to the same
+            # request (earlier builds), and the rest of the recorded chain only matches
+            # requests built from the recorded answers
+            if replayable:
+                recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
+                if recorded is not None and not recorded.tool_calls:
+                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                    answer = ChatResponse(
+                        content=recorded.content, model=model, schema_checked=True
+                    )
+                    return _cli_answer(chat, answer, name, cached=True, state="replay")
             if use_cache:
                 assert cache is not None
                 # looked up before the provider's slot: a hit never waits for one
@@ -352,14 +363,6 @@ def build_router(
                     )
                     await _record(body, hit.content)
                     return _cli_answer(chat, hit, name, cached=True)
-            if replayable:
-                recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
-                if recorded is not None and not recorded.tool_calls:
-                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
-                    answer = ChatResponse(
-                        content=recorded.content, model=model, schema_checked=True
-                    )
-                    return _cli_answer(chat, answer, name, cached=True, state="replay")
             resp = await until_disconnected(request, provider.complete(chat))
         except ClientGone:
             logger.info("%s call (%s) cancelled: the client disconnected", provider.name, model)
@@ -419,6 +422,23 @@ def build_router(
         start = time.monotonic()
         key = None
         payload: dict[str, Any] = {}
+        # recorded answers before the cache (see chat_completions)
+        if (
+            not body.get("stream")
+            and request.headers.get(llm_cache.HEADER, "").strip().lower() != "off"
+            and not llm_cache.bypass_active(settings.home)
+        ):
+            recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
+            if recorded is not None:
+                content = _passthrough_body(model, recorded)
+                check = provider.payload(body)
+                if await asyncio.to_thread(llm_cache.passthrough_storable, check, content):
+                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                    return Response(
+                        content=content,
+                        media_type="application/json",
+                        headers={llm_cache.HEADER: "replay"},
+                    )
         if use_cache and not body.get("stream"):
             assert cache is not None
             payload = provider.payload(body)  # what is really sent (no_think, prefix strip)
@@ -430,22 +450,6 @@ def build_router(
                 return Response(
                     content=raw, media_type="application/json", headers={llm_cache.HEADER: "hit"}
                 )
-        if (
-            not body.get("stream")
-            and request.headers.get(llm_cache.HEADER, "").strip().lower() != "off"
-            and not llm_cache.bypass_active(settings.home)
-        ):
-            recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
-            if recorded is not None:
-                content = _passthrough_body(model, recorded)
-                check = payload or provider.payload(body)
-                if await asyncio.to_thread(llm_cache.passthrough_storable, check, content):
-                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
-                    return Response(
-                        content=content,
-                        media_type="application/json",
-                        headers={llm_cache.HEADER: "replay"},
-                    )
         resp = await provider.forward(body, request)
         state = "miss" if key else ("stream" if body.get("stream") else "off")
         logger.info(
