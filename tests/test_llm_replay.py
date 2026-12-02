@@ -310,3 +310,46 @@ def test_passthrough_recorded_answer_wins_over_a_normal_cache_entry(
     assert res.headers[llm_cache.HEADER] == "replay"
     assert res.json()["choices"][0]["message"]["content"] == '{"answer": "rec"}'
     assert len(upstream.requests) == 1
+
+
+def test_real_request_shapes_normalise_to_one_key_across_projects():
+    """Shapes seen on the demo install (sample content only): a compile prompt naming the
+    database of a Term, and an align prompt with positional candidate ids."""
+
+    def compile_body(prefix: str, column_id: str) -> dict:
+        text = (
+            f"column_id={column_id} | ColumnAttribute: Invoice ID of Term Invoice "
+            f"({prefix}quick.public.invoices). Unique identifier of the invoice."
+        )
+        return {"model": "m", "messages": [{"role": "user", "content": text}]}
+
+    a = replay.normalise(compile_body("ontology_src_", U1))
+    b = replay.normalise(compile_body("ontology_src_rec_12021348__", V1))
+    c = replay.normalise(compile_body("ontology_src_sample_try__", V2))
+    assert a.key == b.key == c.key
+
+    def align_body(slug_db: str) -> dict:
+        concept = '{"name": "계약", "kind": "entity"}'
+        cand = '{"id": "t1", "name": "Contract", "columns": ["계약id"]}'
+        return {
+            "model": "m",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": f"Concept:\n{concept}\n\nCandidate Terms:\n{cand}\n{slug_db}",
+                }
+            ],
+        }
+
+    assert (
+        replay.normalise(align_body("ontology_src_a__q")).key
+        == replay.normalise(align_body("ontology_src_zz__q")).key
+    )
+
+
+def test_the_shipped_quickstart_replay_is_a_clean_recording():
+    store = replay.ReplayStore.load(replay.replay_path("quickstart"))
+    assert len(store) >= 100
+    raw = gzip.open(replay.replay_path("quickstart"), "rt", encoding="utf-8").read()
+    for private in ("/Users/", "macmini", "Bearer", "rec-12"):
+        assert private not in raw
