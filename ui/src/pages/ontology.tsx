@@ -240,7 +240,11 @@ export default function OntologyPage() {
                   <EmptyState icon={BookOpen} title={t("ontology.noMatch.title")}
                               hint={t("ontology.noMatch.hint")} />
                 ) : (
-                  <ul id="concept-list" className="grid grid-cols-[minmax(0,1fr)] gap-2">
+                  // a new answer is a new list, not the old items moved around: React keeps a
+                  // concept's <li> by id, so a reused node would jump from its old position to its
+                  // new one (a layout shift) when a search reorders the results
+                  <ul id="concept-list" key={concepts.dataUpdatedAt}
+                      className="grid grid-cols-[minmax(0,1fr)] gap-2">
                     {concepts.data.items.map((c) => (
                       <li key={c.id} className="min-w-0">
                         <button type="button" data-concept={c.id} data-origin={c.origin}

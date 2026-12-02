@@ -252,14 +252,17 @@ describe("Ontology page", () => {
     expect(box).toHaveAttribute("inert")
     expect(box.className).toContain("opacity-60")
     expect(document.querySelector("[data-slot=skeleton]")).toBeNull()
+    const oldB = box.querySelector("[data-concept=old-b]")!.closest("li")
 
     await act(async () => {
-      answer.resolve!(new Response(JSON.stringify(page([ITEM("new-a", "document")])),
+      answer.resolve!(new Response(JSON.stringify(page([ITEM("new-a", "document"), ITEM("old-b", "document")])),
                                    { headers: { "content-type": "application/json" } }))
     })
     await waitFor(() => expect(box).toHaveAttribute("aria-busy", "false"))
     expect(box.querySelector("[data-concept=new-a]")).not.toBeNull()
     expect(box.querySelector("[data-concept=old-a]")).toBeNull()
+    // a concept in both answers is a fresh node, not the old one moved to its new place
+    expect(box.querySelector("[data-concept=old-b]")!.closest("li")).not.toBe(oldB)
     expect(box).not.toHaveAttribute("inert")
     expect(box.className).not.toContain("opacity-60")
   })
