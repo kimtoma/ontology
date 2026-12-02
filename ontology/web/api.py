@@ -1330,9 +1330,18 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             raise ApiError(400, "invalid_body", "the body must be a JSON object") from exc
         if not isinstance(body, dict):
             raise ApiError(400, "invalid_body", "the body must be a JSON object")
-        out = await anyio.to_thread.run_sync(_try_samples, api, body, ctx)
+        target = str(body.get("set") or "")[:100]
+        try:
+            out = await anyio.to_thread.run_sync(_try_samples, api, body, ctx)
+        except ApiError as exc:  # sources may be registered already: leave a trace
+            await anyio.to_thread.run_sync(
+                lambda: ctx.audit(
+                    "samples.try", target=target, detail={"outcome": "failed", "error": exc.error}
+                )
+            )
+            raise
         await anyio.to_thread.run_sync(
-            lambda: ctx.audit("samples.try", target=str(body.get("set") or "")[:100])
+            lambda: ctx.audit("samples.try", target=target, detail={"outcome": "started"})
         )
         return out
 
@@ -1648,6 +1657,30 @@ def _load_samples(api: Api, body: dict[str, Any], view: ProjectStore) -> dict[st
     }
 
 
+def _fresh_for_sample(api: Api, view: ProjectStore, name: str) -> bool:
+    """Empty, or left by an earlier ``samples/try`` that registered the set but failed to
+    start the build (the global build gate was taken between the two steps): every source is
+    one of the set's own, as registered, nothing was built, and nothing runs. A retry then
+    works instead of dead-ending on ``project_not_empty``."""
+    from ontology import onboarding
+
+    sources = view.list_sources()
+    if not sources:
+        return True
+    samples = {s.name: s for s in onboarding.sample_sources(api.settings, name)}
+    if any(
+        src.name not in samples or not onboarding.is_registered(view, samples[src.name])
+        for src in sources
+    ):
+        return False
+    return (
+        view.latest_revision() is None
+        and api.runs.busy(project=view.id) is None
+        and not api.store.active_runs()
+        and not any(r.status == "succeeded" for r in view.list_runs(limit=200))
+    )
+
+
 def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[str, Any]:
     """The body of ``POST /samples/try`` (blocking). Checks first, so a refusal changes
     nothing: a known set with an evaluation set, a chat provider that can answer (a replay
@@ -1680,7 +1713,7 @@ def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[st
             mask(status.detail or f"the chat provider {status.name} is not ready"),
             remedy=mask(status.remedy) if status.remedy else "uv run onto doctor",
         )
-    if view.list_sources():
+    if not _fresh_for_sample(api, view, name):
         raise ApiError(
             409,
             "project_not_empty",

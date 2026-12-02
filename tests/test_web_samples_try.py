@@ -167,3 +167,40 @@ def test_shipped_eval_sets_are_valid_and_balanced():
     assert all(c["note"] for c in claims)
     with pytest.raises(ValueError):
         core.sample_path("nope")
+
+
+# --- a build start that fails after the sources were registered ----------------------------
+
+
+def test_try_can_be_retried_after_the_build_could_not_start(client, monkeypatch):
+    from ontology.web.runs import RunStartError
+
+    c, settings, manager, jobs = client
+    real = manager.start
+    calls = []
+
+    def gate_taken(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:  # another project took the global build gate in between
+            raise RunStartError("the engine already has an active build", status=409)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(manager, "start", gate_taken)
+    first = c.post(f"{API}/samples/try", json={"set": "quickstart"})
+    assert first.status_code == 409 and first.json()["error"] == "run_active"
+    assert len(Store.for_home(settings.home).list_sources()) == 2  # registered, not built
+    retry = c.post(f"{API}/samples/try", json={"set": "quickstart"})
+    assert retry.status_code == 202, retry.text
+    assert retry.json()["eval"] == {"added": 0, "skipped": 20}  # imported the first time
+    _wait(manager, retry.json()["run_id"])
+    audits = [e for e in c.get(f"{API}/audit").json()["entries"] if e["action"] == "samples.try"]
+    outcomes = sorted(e["detail"]["outcome"] for e in audits)
+    assert outcomes == ["failed", "started"]
+
+
+def test_try_retry_is_refused_once_something_else_is_there(client):
+    c, settings, manager, _ = client
+    first = c.post(f"{API}/samples/try", json={"set": "quickstart"})
+    _wait(manager, first.json()["run_id"])  # built: a revision exists
+    again = c.post(f"{API}/samples/try", json={"set": "quickstart"})
+    assert again.status_code == 409 and again.json()["error"] == "project_not_empty"
