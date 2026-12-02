@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Download, Hammer, Info, Loader2, ShieldCheck, XCircle,
+  AlertTriangle, ArrowRight, CheckCircle2, Download, Hammer, Info, Loader2, XCircle,
 } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
@@ -11,10 +11,8 @@ import { ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import { ReviewCard } from "@/components/review-card"
 import { RunSheet } from "@/components/run-sheet"
-import { StatusChip } from "@/components/status-chip"
 import { TrustBadge } from "@/components/trust-badge"
 import { TRUST_TONE } from "@/lib/trust-tone"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -22,11 +20,11 @@ import { keys, REVIEW_POLL_MS, retryServerErrors, useOntology, usePendingCount }
 import { useRunEnd } from "@/hooks/use-run-events"
 import { useBuildChanged, useReviewActions } from "@/hooks/use-review"
 import { useNow } from "@/hooks/use-now"
-import { fmtDate, fmtNumber, tn, useT, type MessageKey } from "@/i18n"
+import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
 import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
-import { fmtSeconds, RUN_LABEL, runSeconds } from "@/lib/labels"
-import { ago, deltaSummary, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
+import { RUN_LABEL } from "@/lib/labels"
+import { ago, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
 import { cn } from "@/lib/utils"
 import HomePage from "@/pages/home"
 import { useCan } from "@/lib/auth"
@@ -48,145 +46,15 @@ function OpsCard({ id, title, action, children, className }: {
   )
 }
 
-function num(v: unknown): number { return typeof v === "number" ? v : 0 }
-
-/** ① Revision, when it was built, the counts and the change since the previous revision. */
-function OntologyCard({ o, now, className }: { o: OntologySummary; now: number; className?: string }) {
-  const t = useT()
-  const diff = useQuery({ queryKey: keys.diff(null, null), queryFn: () => api.diff(), retry: retryServerErrors,
-                          refetchInterval: POLL })
-  const revisions = useQuery({ queryKey: keys.revisions, queryFn: () => api.revisions(10), refetchInterval: POLL })
-  const kind = revisions.data?.find((r) => r.revision === o.revision)?.run_kind
-  const stats: [MessageKey, number][] = [
-    ["overview.count.classes", num(o.counts.classes)],
-    ["overview.count.relations", num(o.counts.object_properties)],
-    ["overview.count.evidence", num(o.counts.evidence)],
-    ["overview.count.documents", num(o.counts.documents)],
-  ]
-  const d = diff.data ? deltaSummary(diff.data) : null
-  return (
-    <OpsCard id="ops-ontology" title={t("overview.ontology")} className={className}
-             action={<Button size="sm" variant="ghost" asChild><Link to="/ontology"><BookOpen aria-hidden /> {t("nav.ontology")}</Link></Button>}>
-      <div className="flex flex-wrap items-center gap-2 text-sm" id="ops-revision" data-revision={o.revision}>
-        <Badge variant="secondary" className="font-normal tabular-nums">{t("overview.ontology.revision", { n: o.revision })}</Badge>
-        <span title={fmtDate(o.created_at)}>{t("overview.ontology.built", { ago: ago(o.created_at, now), date: fmtDate(o.created_at) })}</span>
-        {kind && <span className="text-xs text-muted-foreground">{kind === "apply" ? t("overview.ontology.byApply") : t("overview.ontology.byBuild")}</span>}
-      </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {stats.map(([k, v]) => (
-          <div key={k} className="rounded-lg border px-3 py-2">
-            <dt className="text-xs text-muted-foreground">{t(k)}</dt>
-            <dd className="text-heading-20 tabular-nums">{fmtNumber(v)}</dd>
-          </div>
-        ))}
-      </dl>
-      <div id="ops-delta" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
-           data-from={diff.data?.from ?? ""} data-to={diff.data?.to ?? ""}>
-        {diff.error ? <span className="text-destructive">{errorMessage(diff.error)}</span>
-          : !diff.data || !d ? <Skeleton className="h-5 w-48" />
-          : diff.data.from == null ? <span className="text-muted-foreground">{t("overview.delta.first")}</span>
-          : (
-            <>
-              {d.added + d.removed + d.changed === 0 ? <span>{t("overview.delta.none", { from: diff.data.from })}</span> : (
-                <>
-                  <span>{t("overview.delta", { from: diff.data.from })}</span>
-                  {d.added > 0 && <span className="font-medium text-green-900 tabular-nums" data-delta="added">{tn("overview.delta.added", d.added)}</span>}
-                  {d.removed > 0 && <span className="font-medium text-destructive tabular-nums" data-delta="removed">{tn("overview.delta.removed", d.removed)}</span>}
-                  {d.changed > 0 && <span className="font-medium tabular-nums" data-delta="changed">{tn("overview.delta.changed", d.changed)}</span>}
-                </>
-              )}
-              {d.axioms > 0 && <span className="text-xs text-muted-foreground">{tn("overview.delta.axioms", d.axioms)}</span>}
-              {d.merges > 0 && <span className="text-xs text-muted-foreground">{tn("overview.delta.merges", d.merges)}</span>}
-              <Button size="sm" variant="link" className="h-auto px-0" asChild>
-                <Link to={`/ontology?changed=${o.revision}`} id="btn-view-changes">{t("overview.viewChanges")} <ArrowRight aria-hidden /></Link>
-              </Button>
-            </>
-          )}
-      </div>
-    </OpsCard>
-  )
-}
-
-/** How complete the ontology is: one bar per check, and under each the first concepts that
-    do not pass, linked to their page. */
-function QualityCard({ revision, className }: { revision: number; className?: string }) {
-  const t = useT()
-  // keyed by revision: a new snapshot is a new answer
-  const q = useQuery({ queryKey: [...keys.quality, revision], queryFn: () => api.quality(), retry: retryServerErrors })
-  return (
-    <OpsCard id="ops-quality" title={t("overview.quality")} className={className}>
-      <p className="text-xs text-muted-foreground">{t("overview.quality.hint")}</p>
-      {q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} />
-        : !q.data ? <Skeleton className="h-28" />
-        : (
-          <ul className="grid gap-3" id="ops-quality-list">
-            {q.data.checks.map((c) => {
-              const pct = c.share == null ? null : Math.floor(c.share * 100)
-              return (
-                <li key={c.id} data-check={c.id} data-passed={c.passed} data-total={c.total} className="grid min-w-0 gap-1">
-                  <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="font-medium">{t(`overview.quality.${c.id}` as MessageKey)}</span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
-                      {pct == null ? "—" : <><b className="text-foreground">{pct}%</b> · {fmtNumber(c.passed)}/{fmtNumber(c.total)}</>}
-                    </span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-                       aria-valuenow={pct ?? 0} aria-label={t(`overview.quality.${c.id}` as MessageKey)}>
-                    <div className="h-full rounded-full bg-foreground/70" style={{ width: `${pct ?? 0}%` }} />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {t(`overview.quality.${c.id}.hint` as MessageKey)}
-                    {c.id === "defined" && c.missing > 0 && (
-                      <> <Link to="/review?category=definitions" id="btn-write-definitions"
-                               className="font-medium text-foreground underline-offset-4 hover:underline">{t("overview.quality.write")}</Link></>
-                    )}
-                  </p>
-                  {c.missing > 0 && (
-                    <details className="text-xs">
-                      <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground">
-                        {tn("overview.quality.missing", c.missing)}
-                      </summary>
-                      <ul className="mt-1.5 flex flex-wrap gap-1">
-                        {c.items.slice(0, 12).map((i) => (
-                          <li key={i.id}>
-                            <Link to={`/ontology?concept=${encodeURIComponent(i.id)}`}
-                                  className="inline-flex max-w-56 truncate rounded-full border px-2 py-0.5 hover:bg-accent">{i.label}</Link>
-                          </li>
-                        ))}
-                        {c.missing > 12 && <li className="px-1 py-0.5 text-muted-foreground">{t("overview.quality.more", { n: c.missing - 12 })}</li>}
-                      </ul>
-                    </details>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-    </OpsCard>
-  )
-}
-
-/** How far the concepts of this revision can be trusted: one stacked bar by status, what
-    agents and approvals are waiting on a person, and the way into the claim check. */
+/** How far the concepts of this revision can be trusted: one stacked bar by status. */
 function TrustCard({ revision, className }: { revision: number; className?: string }) {
   const t = useT()
-  const canUsage = useCan("agent.tokens")
   // keyed by revision: a new snapshot is a new answer
   const trust = useQuery({ queryKey: [...keys.trust, revision], queryFn: () => api.trust(), retry: retryServerErrors })
-  const pending = usePendingCount()
-  const usage = useQuery({ queryKey: [...keys.agentUsage, 7], queryFn: () => api.agent.usage(7), enabled: canUsage,
-                           retry: retryServerErrors })
   const by = trust.data?.by_status
   const total = trust.data?.total ?? 0
-  const stats: { id: string; label: MessageKey; value: number | undefined; to?: string }[] = [
-    { id: "proposals", label: "overview.trust.proposals", value: pending.data?.counts.agent, to: "/review?category=agent" },
-    { id: "approvals", label: "overview.trust.approvals", value: pending.data ? pending.data.approvals ?? 0 : undefined,
-      to: "/review?category=approvals" },
-    ...(canUsage && usage.data ? [{ id: "calls", label: "overview.trust.calls" as MessageKey, value: usage.data.total }] : []),
-  ]
   return (
-    <OpsCard id="ops-trust" title={t("overview.trust")} className={className}
-             action={<Button size="sm" asChild><Link to="/verify" id="btn-check-claim"><ShieldCheck aria-hidden /> {t("overview.trust.check")}</Link></Button>}>
+    <OpsCard id="ops-trust" title={t("overview.trust")} className={className}>
       {trust.error ? <ErrorState error={trust.error} onRetry={() => trust.refetch()} />
         : !by ? <Skeleton className="h-24" />
         : total === 0 ? <p className="text-sm text-muted-foreground">{t("overview.trust.none")}</p>
@@ -210,19 +78,6 @@ function TrustCard({ revision, className }: { revision: number; className?: stri
             </ul>
           </>
         )}
-      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3" id="ops-trust-stats">
-        {stats.map((s) => {
-          const body = (
-            <>
-              <dt className="text-xs text-muted-foreground">{t(s.label)}</dt>
-              <dd className="text-heading-20 tabular-nums" data-stat={s.id}>{s.value == null ? "-" : fmtNumber(s.value)}</dd>
-            </>
-          )
-          return s.to ? (
-            <Link key={s.id} to={s.to} className="rounded-lg border px-3 py-2 hover:bg-accent focus-visible:focus-ring">{body}</Link>
-          ) : <div key={s.id} className="rounded-lg border px-3 py-2">{body}</div>
-        })}
-      </dl>
     </OpsCard>
   )
 }
@@ -317,39 +172,6 @@ function SourcesCard({ onBuild, building, now, className }: {
   )
 }
 
-/** ④ The last five runs (builds, exports, applies) in plain words. */
-function ActivityCard({ onOpen, now, className }: { onOpen: (id: string) => void; now: number; className?: string }) {
-  const t = useT()
-  const runs = useQuery({ queryKey: keys.runs, queryFn: () => api.runs(40), refetchInterval: POLL })
-  const last = (runs.data ?? []).slice(0, 5)
-  return (
-    <OpsCard id="ops-activity" title={t("overview.activity")} className={className}
-             action={<Button size="sm" variant="ghost" asChild><Link to="/build">{t("overview.activity.all")}</Link></Button>}>
-      {runs.error ? <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
-        : !runs.data ? <Skeleton className="h-24" />
-        : !last.length ? <p className="text-sm text-muted-foreground">{t("overview.activity.none")}</p>
-        : (
-          <ul className="grid gap-1" id="ops-activity-list">
-            {last.map((r) => (
-              <li key={r.id} data-run-kind={r.kind}>
-                <button type="button" onClick={() => onOpen(r.id)}
-                        className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
-                  <span className="font-medium">{RUN_LABEL[r.kind] ?? r.kind}</span>
-                  <StatusChip status={r.status} />
-                  <span className="text-xs text-muted-foreground" title={fmtDate(r.started_at)}>{ago(r.started_at, now)}</span>
-                  {runSeconds(r, r.steps) != null && <span className="text-xs text-muted-foreground">· {fmtSeconds(runSeconds(r, r.steps))}</span>}
-                  {r.kind === "apply" && typeof r.params.applied_revision === "number" && (
-                    <span className="text-xs text-muted-foreground">· r{r.params.applied_revision}</span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-    </OpsCard>
-  )
-}
-
 const NOTICE_ICON = { info: Info, warn: AlertTriangle, error: XCircle }
 
 /** ⑤ What needs doing: a failed run, unapplied decisions, changed sources, an old build, an
@@ -392,11 +214,7 @@ function NoticesCard({ notices, onAction, busy, className }: {
                   className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
                 <Icon className={cn("size-4 shrink-0", n.tone === "error" ? "text-destructive" : n.tone === "warn" ? "text-amber-900" : "text-muted-foreground")} aria-hidden />
                 <span className="min-w-0 flex-1">{n.text}</span>
-                {n.action === "open-build" ? (
-                  <Button size="sm" variant="outline" asChild data-notice-action={n.action}>
-                    <Link to="/build"><Hammer aria-hidden /> {t("overview.openBuild")}</Link>
-                  </Button>
-                ) : n.action && n.action !== "apply" && (
+                {n.action && n.action !== "apply" && (
                   <Button size="sm" variant="outline" disabled={(busy || archived) && n.action !== "open-run"} data-notice-action={n.action}
                           onClick={() => onAction(n)}>
                     {n.action === "export" ? <Download aria-hidden /> : n.action === "build" ? <Hammer aria-hidden /> : null}
@@ -443,19 +261,12 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   return (
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
-      {/* DOM order = phone order: what to do, trust, the ontology, what needs a person, sources,
-          activity. On wide screens the left column stacks Ontology, Quality, Sources and Activity and
-          the confirmation card spans those rows on the right (no stretched cards). */}
-      <div id="overview"
-           className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:grid-rows-[auto_auto_auto_auto_auto_1fr] lg:items-start">
-        <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2 lg:row-start-1" />
-        <TrustCard revision={ontology.revision} className="lg:col-span-2 lg:row-start-2" />
-        <OntologyCard o={ontology} now={now} className="lg:col-start-1 lg:row-start-3" />
-        <ConfirmCard onBuild={(s) => build.mutate(s)} className="lg:col-start-2 lg:row-span-4 lg:row-start-3" />
-        <QualityCard revision={ontology.revision} className="lg:col-start-1 lg:row-start-4" />
-        <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now}
-                     className="lg:col-start-1 lg:row-start-5" />
-        <ActivityCard onOpen={setRunId} now={now} className="lg:col-start-1 lg:row-start-6" />
+      {/* DOM order = phone order: what to do, trust, what needs a person, sources. */}
+      <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+        <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />
+        <TrustCard revision={ontology.revision} className="lg:col-span-2" />
+        <ConfirmCard onBuild={(s) => build.mutate(s)} />
+        <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now} />
       </div>
       <RunSheet runId={runId} onClose={() => setRunId(null)} />
     </>

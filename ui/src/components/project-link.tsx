@@ -2,7 +2,7 @@ import { Link, NavLink, type LinkProps, type NavLinkProps } from "react-router"
 
 import { useProjectPath } from "@/lib/project"
 
-/** `Link` whose app path ("/build") goes under the current project ("/p/<slug>/build"). */
+/** `Link` whose app path ("/sources") goes under the current project ("/p/<slug>/sources"). */
 export function ProjectLink({ to, ...props }: LinkProps) {
   const path = useProjectPath()
   return <Link to={typeof to === "string" ? path(to) : to} {...props} />

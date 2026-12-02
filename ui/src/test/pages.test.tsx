@@ -2,11 +2,8 @@ import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "sonner"
 
-import BuildPage from "@/pages/build"
-import ExportsPage from "@/pages/exports"
 import OntologyPage from "@/pages/ontology"
 import SourcesPage from "@/pages/sources"
-import StatusPage from "@/pages/status"
 import FORMATS from "@/test/fixtures/formats.json"
 import { mockFetch, renderPage, renderRouted } from "@/test/utils"
 
@@ -158,7 +155,7 @@ describe("Sources page", () => {
   })
 })
 
-describe("Build page", () => {
+describe("Build from the Sources page", () => {
   class FakeEventSource {
     static CLOSED = 2
     readyState = 0
@@ -168,13 +165,11 @@ describe("Build page", () => {
     close() {}
   }
 
-  it("starts a build and an export with the unified bodies", async () => {
+  it("starts a build with the unified body and opens the run sheet", async () => {
     vi.stubGlobal("EventSource", FakeEventSource)
     const user = userEvent.setup()
     const { calls } = mockFetch({
       "GET /sources": SOURCES,
-      "GET /ontology": ONTOLOGY,
-      "GET /runs": { runs: [] },
       "POST /runs": { run_id: "20261028T000000Z-abcdef" },
       "GET /runs/20261028T000000Z-abcdef": {
         id: "20261028T000000Z-abcdef", kind: "build", source: null, status: "running", started_at: null,
@@ -184,9 +179,8 @@ describe("Build page", () => {
                 { name: "merge", status: "pending", started_at: null, finished_at: null, detail: {} }],
       },
     })
-    renderPage(<BuildPage />, "/build")
-    expect(await screen.findByText("No runs yet")).toBeInTheDocument()
-    await user.click(await screen.findByRole("button", { name: /Build ontology/ }))
+    renderPage(<SourcesPage />, "/sources")
+    await user.click(await screen.findByRole("button", { name: /build the ontology/i }))
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1))
     // the run sheet opens with the steps grouped
     const steps = await screen.findByRole("list", { name: "Steps" })
@@ -194,11 +188,8 @@ describe("Build page", () => {
     expect(within(steps).getByText("Structured · hanbit")).toBeInTheDocument()
     expect(steps.querySelector("[data-group=align]")).not.toBeNull()
     expect(steps.querySelector("[data-group=merge]")).not.toBeNull()
-    await user.keyboard("{Escape}")
-    await user.click(await screen.findByRole("button", { name: /^Export$/ }))
-    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2))
     expect(calls.filter((c) => c.method === "POST").map((c) => JSON.parse(String(c.init?.body))))
-      .toEqual([{ kind: "build" }, { kind: "export" }])
+      .toEqual([{ kind: "build" }])
   })
 })
 
@@ -249,14 +240,14 @@ describe("Ontology page", () => {
     await waitFor(() => expect(document.querySelector("[data-concept=term-c]")).not.toBeNull())
   })
 
-  it("links to Build when there is no snapshot yet", async () => {
+  it("links to Sources when there is no snapshot yet", async () => {
     mockFetch({ "GET /ontology": no_snapshot, "GET /ontology/concepts": no_snapshot })
     renderPage(<OntologyPage />, "/ontology")
     expect(await screen.findByText("No ontology yet")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: /Go to Build/ })).toHaveAttribute("href", "/build")
+    expect(screen.getByRole("link", { name: /Go to Sources/ })).toHaveAttribute("href", "/sources")
   })
 
-  it("opens the concept sheet with evidence and a graph link", async () => {
+  it("opens the concept sheet with evidence and relations", async () => {
     mockFetch({
       "GET /ontology": ONTOLOGY,
       "GET /ontology/concepts": { revision: 2, total: 0, page: 1, size: 30, pages: 1, items: [] },
@@ -276,117 +267,6 @@ describe("Ontology page", () => {
     expect(await within(sheet).findByText("“계약은 담당자가 작성한다”")).toBeInTheDocument()
     expect(within(sheet).getByText("public.contracts")).toBeInTheDocument()
     expect(within(sheet).getByText("Same as")).toBeInTheDocument()
-    expect(within(sheet).getByRole("link", { name: /Show in graph/ })).toHaveAttribute("href", "/graph?focus=term-c")
-  })
-})
-
-describe("Exports page", () => {
-  it("lists the revision folder with ossie/ and okf/ groups and validation badges", async () => {
-    const user = userEvent.setup()
-    mockFetch({
-      "GET /exports": { exports: [{
-        revision: 2, dir: "r0002", created_at: "2026-10-28T12:06:24+00:00",
-        files: [{ name: "ontology.ttl", bytes: 100 }, { name: "export.json", bytes: 10 },
-                { name: "ossie/ontology.yaml", bytes: 50 }, { name: "ossie/validation.json", bytes: 5 },
-                { name: "okf/index.md", bytes: 5 }, { name: "okf/concepts/계약상태.md", bytes: 7 },
-                { name: "okf/validation.json", bytes: 5 }],
-        dirs: [{ name: "okf", files: ["concepts/계약상태.md", "index.md", "validation.json"], bytes: 17 },
-               { name: "ossie", files: ["ontology.yaml", "validation.json"], bytes: 55 }],
-      }] },
-      "GET /exports/r0002/ossie/validation.json": () => new Response(JSON.stringify(
-        { semantic_model: "ok", roundtrip: "ok", ontology: "ok", mapping: "ok", warnings: ["w"] }),
-        { headers: { "content-type": "text/plain" } }),
-      "GET /exports/r0002/okf/validation.json": () => new Response(JSON.stringify(
-        { okf_version: "0.2", ok: true, files: 95, errors: [], warnings: [] }),
-        { headers: { "content-type": "text/plain" } }),
-      [`GET /exports/r0002/okf/concepts/${encodeURIComponent("계약상태.md")}`]: () =>
-        new Response("---\ntype: Business Concept\n---\n# 계약상태", { headers: { "content-type": "text/plain" } }),
-    })
-    renderPage(<ExportsPage />)
-    const card = await screen.findByText("exports/r0002/")
-    const root = card.closest("[data-export]") as HTMLElement
-    expect(root.querySelector("[data-dir=ossie]")).not.toBeNull()
-    expect(root.querySelector("[data-dir=okf]")).not.toBeNull()
-    await waitFor(() => expect(root.querySelectorAll("[data-validation=ossie][data-ok=true]").length).toBeGreaterThan(0))
-    await waitFor(() => expect(root.querySelectorAll("[data-validation=okf][data-ok=true]").length).toBeGreaterThan(0))
-    expect(within(root).getAllByText("Ossie ok · 1 warning").length).toBeGreaterThan(0)
-    await user.click(within(root).getByRole("button", { name: "Preview okf/concepts/계약상태.md" }))
-    expect(await screen.findByText(/type: Business Concept/)).toBeInTheDocument()
-  })
-
-  it("offers every revision folder as one zip", async () => {
-    const entry = (n: number) => ({ revision: n, dir: `r${String(n).padStart(4, "0")}`,
-                                    created_at: "2026-10-28T12:06:24+00:00",
-                                    files: [{ name: "report.md", bytes: 2048 }], dirs: [] })
-    mockFetch({ "GET /exports": { exports: [entry(3), entry(2)] } })
-    renderPage(<ExportsPage />)
-    await screen.findByText("exports/r0003/")
-    for (const dir of ["r0003", "r0002"]) {
-      const root = document.querySelector(`[data-export=${dir}]`) as HTMLElement
-      const link = within(root).getByRole("link", { name: "Download all (zip)" })
-      expect(link).toHaveAttribute("href", `/api/exports/${dir}.zip`)
-      expect(link).toHaveAttribute("download")
-      expect(link).toHaveAttribute("data-export-zip", dir)
-      expect(link.getAttribute("title")).toContain("1 files")
-    }
-  })
-
-  it("previews markup as text and shows failed validations", async () => {
-    const user = userEvent.setup()
-    mockFetch({
-      "GET /exports": { exports: [{
-        revision: 3, dir: "r0003", created_at: "2026-10-28T12:06:24+00:00",
-        files: [{ name: "report.md", bytes: 40 }, { name: "ossie/validation.json", bytes: 5 },
-                { name: "okf/validation.json", bytes: 5 }],
-        dirs: [{ name: "ossie", files: ["validation.json"], bytes: 5 }, { name: "okf", files: ["validation.json"], bytes: 5 }],
-      }] },
-      "GET /exports/r0003/ossie/validation.json": () => new Response(JSON.stringify(
-        { semantic_model: "error: bad", roundtrip: "ok", ontology: "ok", mapping: "ok", warnings: [] }),
-        { headers: { "content-type": "text/plain" } }),
-      "GET /exports/r0003/okf/validation.json": () => new Response(JSON.stringify(
-        { okf_version: "0.2", ok: false, files: 3, errors: ["a", "b"], warnings: [] }),
-        { headers: { "content-type": "text/plain" } }),
-      "GET /exports/r0003/report.md": () => new Response('# Report\n<script>window.pwned = 1</script><img src=x onerror="x()">',
-                                                        { headers: { "content-type": "text/plain" } }),
-    })
-    renderPage(<ExportsPage />)
-    const root = (await screen.findByText("exports/r0003/")).closest("[data-export]") as HTMLElement
-    await waitFor(() => expect(root.querySelectorAll("[data-validation=ossie][data-ok=false]").length).toBeGreaterThan(0))
-    await waitFor(() => expect(root.querySelectorAll("[data-validation=okf][data-ok=false]").length).toBeGreaterThan(0))
-    expect(within(root).getAllByText("OKF · 2 errors").length).toBeGreaterThan(0)
-    await user.click(within(root).getByRole("button", { name: "Preview report.md" }))
-    const pre = await screen.findByText(/<script>window.pwned = 1<\/script>/)
-    expect(pre.id).toBe("file-preview")
-    expect(pre.querySelector("script, img")).toBeNull()
-  })
-
-  it("shows 20 export folders, then more on request", async () => {
-    const user = userEvent.setup()
-    const entry = (n: number) => ({ revision: n, dir: `r${String(n).padStart(4, "0")}`,
-                                    created_at: "2026-10-28T12:06:24+00:00", files: [], dirs: [] })
-    mockFetch({ "GET /exports": { exports: Array.from({ length: 23 }, (_, i) => entry(23 - i)) } })
-    renderPage(<ExportsPage />)
-    await screen.findByText("exports/r0023/")
-    expect(document.querySelectorAll("[data-export]")).toHaveLength(20)
-    await user.click(screen.getByRole("button", { name: "Show more (3 older)" }))
-    expect(document.querySelectorAll("[data-export]")).toHaveLength(23)
-    expect(screen.getByText("exports/r0001/")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull()
-  })
-})
-
-describe("Status page", () => {
-  it("is read-only: checks, providers and the kordoc hint", async () => {
-    mockFetch({ "GET /status": STATUS })
-    renderPage(<StatusPage />)
-    const table = await screen.findByRole("table")
-    expect(table.querySelector("[data-check=postgres][data-status=error]")).not.toBeNull()
-    expect(within(table).getByText("docker compose up -d")).toBeInTheDocument()
-    expect(table.querySelector("[data-check=kordoc][data-status=warn]")).not.toBeNull()
-    expect(within(document.getElementById("status-meta")!).getByText("ollama · openai/qwen3:8b")).toBeInTheDocument()
-    expect(table.querySelector("[data-check=ocr][data-status=warn]")).not.toBeNull()
-    expect(screen.getByText("off (OCR text only)")).toBeInTheDocument()
-    expect(document.getElementById("provider-card")).not.toBeNull()
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(within(sheet).queryByRole("link", { name: /graph/i })).toBeNull()
   })
 })

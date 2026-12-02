@@ -364,8 +364,8 @@ describe("role-aware pages", () => {
 
   it("keeps a reviewer from builds and an editor from members", async () => {
     mockFetch(routes("reviewer", { "GET /sources": { sources: [SOURCE] } }))
-    const first = renderApp("/p/main/build")
-    await screen.findByRole("heading", { name: "Build" })
+    const first = renderApp("/p/main/sources")
+    await screen.findByRole("heading", { name: "Sources" })
     await waitFor(() => expect(document.getElementById("btn-build")).toBeDisabled())
     expect(screen.getByRole("note")).toHaveTextContent("Reviewer")
     first.unmount()
@@ -417,7 +417,7 @@ describe("role-aware pages", () => {
     expect(await screen.findByText("Only administrators can change the settings.")).toBeInTheDocument()
     expect(calls.some((c) => c.path.startsWith("/settings"))).toBe(false)
     first.unmount()
-    renderApp("/p/main/status")
+    renderApp("/p/main/setup")
     await waitFor(() => expect(document.getElementById("provider-card")).not.toBeNull())
     expect(document.getElementById("btn-provider-test")).toBeNull()
   })

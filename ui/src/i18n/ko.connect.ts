@@ -4,6 +4,17 @@ import type { enConnect } from "@/i18n/en.connect"
 export const koConnect: Record<keyof typeof enConnect, string> = {
   "nav.connect": "연결",
   "nav.connect.hint": "외부 에이전트가 MCP·REST로 온톨로지를 조회",
+  "connect.field.scope": "에이전트가 할 수 있는 일",
+  "connect.scope.read": "읽기",
+  "connect.scope.read.hint": "온톨로지를 검색·조회합니다. 아무것도 바꾸지 않습니다.",
+  "connect.scope.propose": "제안",
+  "connect.scope.propose.hint": "동의어와 정의도 제안합니다. 제안은 검토에서 사람을 기다립니다.",
+  "connect.scope.execute": "실행",
+  "connect.download": "파일 내려받기",
+  "connect.download.hint": "최신 판의 내보낸 파일(Turtle, JSON-LD, Ossie, OKF)을 zip 하나로 받습니다.",
+  "connect.download.button": "최신 판 내려받기",
+  "connect.download.preparing": "준비 중…",
+  "connect.download.failed": "내려받기를 준비하지 못했습니다",
 
   "connect.title": "연결",
   "connect.description":
@@ -17,7 +28,6 @@ export const koConnect: Record<keyof typeof enConnect, string> = {
   "connect.endpoint.mcp": "MCP (Streamable HTTP)",
   "connect.endpoint.rest": "REST 기본 주소",
   "connect.endpoint.openapi": "OpenAPI",
-  "connect.endpoint.openapiNote": "이것도 토큰이 필요",
   "connect.rate": "토큰마다 분당 최대 {n}회 요청할 수 있습니다.",
   "connect.copy": "복사",
   "connect.copied": "복사됨",
@@ -88,30 +98,7 @@ export const koConnect: Record<keyof typeof enConnect, string> = {
   "connect.snippet.curl.hint": "개념을 검색한 다음 SPARQL 질의를 실행합니다.",
   "connect.snippet.sampleQuery": "계약",
 
-  "connect.tools": "도구",
-  "connect.tools.hint": "에이전트가 호출할 수 있는 도구(읽기 전용). 프로토콜 {protocol}.",
-  "connect.tools.params": "매개변수",
-  "connect.tools.noParams": "매개변수 없음",
-  "connect.tools.required": "필수",
-  "connect.tool.list_revisions": "온톨로지 리비전 목록(최신순): 시각, 만든 실행, 개수, 포함된 소스.",
-  "connect.tool.get_ontology_summary":
-    "리비전 하나의 요약: 워크스페이스, 기본 IRI, 소스, 클래스·개체·속성 개수, 매칭 개수.",
-  "connect.tool.search_concepts":
-    "개념(표의 용어와 문서 개념)을 이름·동의어·정의로 검색합니다. 검색어가 비면 순서대로 나열합니다.",
-  "connect.tool.get_concept":
-    "id 또는 정확한 이름으로 개념 하나: 정의, 동의어, 관계, 근거 인용과 문서, 매칭, 검토 결정.",
-  "connect.tool.sparql_query":
-    "리비전의 RDF/OWL 그래프에 읽기 전용 SPARQL 질의를 실행합니다. SERVICE·FROM·LOAD는 거부되고 행 수는 제한됩니다.",
-  "connect.tool.list_exports":
-    "리비전별 내보내기 폴더(RDF/OWL, GraphML, Ossie, OKF) 목록. REST로는 zip 하나로 내려받을 수 있습니다.",
 
-  "connect.skill": "에이전트 스킬",
-  "connect.skill.hint":
-    "활성 펑션·액션·워크플로를 Agent Skill로 내려받습니다. 스킬을 읽은 에이전트는 개체 유형, 업무 규칙, 안전한 도구 호출 순서(제출 전 미리보기, 승인을 가정하지 않기)를 압니다.",
-  "connect.skill.export": "스킬 내보내기",
-  "connect.skill.md": "개체 유형·펑션·액션·워크플로와 작업 절차를 영어로 설명합니다.",
-  "connect.skill.mcp": "이 서버 연결 설정: {{ONTOLOGY_URL}}과 <token>을 바꿔 넣으세요 (토큰은 들어 있지 않습니다).",
-  "connect.skill.defs": "활성 정의 YAML (onto logic apply -f로 다시 적용할 수 있음).",
 
   "connect.usage": "사용량",
   "connect.usage.hint": "최근 {days}일 동안의 도구 호출.",

@@ -3,8 +3,6 @@
 
 import { enAccounts } from "@/i18n/en.accounts"
 import { enConnect } from "@/i18n/en.connect"
-import { enLogic } from "@/i18n/en.logic"
-import { enVerify } from "@/i18n/en.verify"
 import { enExplore } from "@/i18n/en.explore"
 import { enOps } from "@/i18n/en.ops"
 import { enProjects } from "@/i18n/en.projects"
@@ -44,18 +42,10 @@ const enCore = {
   "nav.home.hint": "Five steps from data to ontology",
   "nav.sources": "Sources",
   "nav.sources.hint": "Structured data and documents",
-  "nav.build": "Build",
-  "nav.build.hint": "One pipeline over every source",
-  "nav.ontology": "Ontology",
-  "nav.ontology.hint": "The unified concept list",
-  "nav.graph": "Graph",
-  "nav.graph.hint": "Explore the ontology as a network",
-  "nav.playground": "Playground",
-  "nav.playground.hint": "Chat, SQL and SPARQL",
-  "nav.exports": "Exports",
-  "nav.exports.hint": "Turtle, JSON-LD, Ossie, OKF",
-  "nav.status": "Status",
-  "nav.status.hint": "Service health",
+  "nav.ontology": "Concepts",
+  "nav.ontology.hint": "The concepts of the ontology",
+  "nav.playground": "Ask",
+  "nav.playground.hint": "Ask questions, answered with sources",
   "cmd.title": "Go to",
   "cmd.description": "Jump to a page or search concepts",
   "cmd.placeholder": "Pages, concepts…",
@@ -170,9 +160,9 @@ const enCore = {
   "home.build.help1": "Building finds the business concepts in your tables and documents, then matches the ones that mean the same thing.",
   "home.build.help2": "It takes minutes to hours depending on the model and the amount of data; you can close this page while it runs.",
   "home.explore.title": "Explore",
-  "home.explore.description": "Browse the concepts, see them as a graph and ask questions about your data.",
-  "home.explore.help1": "The ontology lists every business concept with its definition and the places it was found.",
-  "home.explore.help2": "The graph shows how concepts connect, and the playground answers questions in plain language, SQL or SPARQL.",
+  "home.explore.description": "Browse the concepts and ask questions about your data.",
+  "home.explore.help1": "The Concepts page lists every business concept with its definition and the places it was found.",
+  "home.explore.help2": "Ask answers questions in plain language, with the sources it used.",
   "home.export.title": "Export",
   "home.export.description": "Save the ontology as files other tools can open.",
   "home.export.help1": "An export writes the latest revision as standard ontology files (Turtle, JSON-LD) and two bundles for data catalogs.",
@@ -195,7 +185,6 @@ const enCore = {
   "home.build.again": "Build again",
   "home.build.start": "Start build",
   "home.build.openLive": "Open the live run",
-  "home.build.page": "Build page",
   "home.counts.structured": "{n} business concepts found in your tables",
   "home.counts.document": "{n} concepts found in your documents",
   "home.counts.merged": "{n} concepts matched between both",
@@ -204,7 +193,7 @@ const enCore = {
   "home.export.none": "Nothing exported yet.",
   "home.export.stale": " Revision {revision} is not exported yet.",
   "home.export.button": "Export",
-  "home.export.open": "Open exports",
+  "home.export.open": "Download the files",
   "home.guide": "New to this? Read the {link}.",
   "home.guide.link": "step-by-step guide",
   "home.runFailed": "{kind} did not start",
@@ -388,42 +377,6 @@ const enCore = {
   "fmt.alt.message": "save the message as .txt or .pdf",
   "fmt.or": "or",
 
-  // Build page
-  "build.title": "Build",
-  "build.description": "One pipeline turns every registered source into the unified ontology; export writes it out.",
-  "build.start": "Start",
-  "build.empty": "Nothing to build yet",
-  "build.empty.hint": "Add a {link} first.",
-  "build.empty.link": "source",
-  "build.sources": "Sources",
-  "build.card.title": "Build ontology",
-  "build.card.counts.one": "{structured} structured and {n} document source.",
-  "build.card.counts.other": "{structured} structured and {n} document sources.",
-  "build.card.body": "Tables: load, ingest rows, compile business concepts. Documents: read, extract concepts, merge duplicates. Then match document concepts to table concepts, build the unified ontology and save a revision.",
-  "build.card.button": "Build ontology",
-  "build.options": "Options",
-  "build.export.title": "Export",
-  "build.export.revision": "Writes revision {revision} as Turtle, JSON-LD, GraphML, an Apache Ossie bundle and an OKF bundle.",
-  "build.export.none": "Nothing to export yet: build the ontology first.",
-  "build.export.latest": "Writes the latest revision as Turtle, JSON-LD, GraphML, Ossie and OKF.",
-  "build.export.button": "Export",
-  "build.export.open": "Open exports",
-  "build.opts.title": "Build options",
-  "build.opts.description": "The same options as {cmd}.",
-  "build.opts.only": "Rebuild only these sources (--source)",
-  "build.opts.only.hint": "None picked: every source. The other sources keep their last results; align, merge and snapshot always cover all of them.",
-  "build.opts.resume": "Resume (--resume)",
-  "build.opts.resume.hint": "Continue the latest build: steps that succeeded and whose inputs did not change are kept",
-  "build.opts.build": "Build",
-  "build.runs": "Runs",
-  "build.runs.empty": "No runs yet",
-  "build.runs.empty.hint": "Start a build above.",
-  "build.col.run": "Run",
-  "build.col.status": "Status",
-  "build.col.started": "Started",
-  "build.col.steps": "Steps",
-  "build.openRun": "Open run {id}",
-
   // run sheet
   "runSheet.noLog": "This run has no log file (started from the CLI). Full log: data/logs/jobs.log",
   "runSheet.streamError": "Could not open the live log stream (server error). Try again or read data/logs/jobs.log.",
@@ -540,4 +493,4 @@ const enCore = {
   "nav.settings.hint": "Models and API keys",
 } as const
 
-export const en = { ...enCore, ...enExplore, ...enOps, ...enConnect, ...enProjects, ...enAccounts, ...enLogic, ...enVerify }
+export const en = { ...enCore, ...enExplore, ...enOps, ...enConnect, ...enProjects, ...enAccounts }

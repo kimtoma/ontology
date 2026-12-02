@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
-import { ArrowLeft, ArrowRight, Network } from "lucide-react"
+import { ArrowLeft, ArrowRight } from "lucide-react"
 import type { ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
 
 import { ErrorState } from "@/components/empty-state"
 import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -29,7 +28,7 @@ const REL_TONE: Record<string, string> = {
   related: "border-purple-400 bg-purple-100 text-purple-900",
 }
 
-/** Same hues as the graph's origin colours (graph-data ORIGIN_COLORS). */
+/** Hues of the concept origins. */
 const ORIGIN_TONE: Record<string, string> = {
   structured: "border-blue-400 bg-blue-100 text-blue-900",
   document: "border-purple-400 bg-purple-100 text-purple-900",
@@ -71,7 +70,7 @@ export function Chips({ items }: { items: string[] }) {
 
 const isConcept = (id: string) => /^(term|concept)-/.test(id)
 
-/** The concept detail sections (Ontology sheet, graph detail panel). *omitBasics* drops the
+/** The concept detail sections (Ontology sheet, playground panel). *omitBasics* drops the
     definition / synonyms when the caller already shows them. *onOpen* makes linked concepts
     (relations, alignments, the Term a concept folds into) clickable. */
 export function ConceptBody({ c, omitBasics = false, onOpen, hideDecisions = false }: {
@@ -304,15 +303,6 @@ export function ConceptSheet({ conceptId, onClose, onOpen, revision }: {
               )}
             </div>
           </SheetDescription>
-          {conceptId && (
-            <div className="pt-1">
-              <Button size="sm" variant="outline" asChild>
-                <Link to={`/graph?focus=${encodeURIComponent(conceptId)}`} id="concept-graph-link">
-                  <Network aria-hidden /> {t("concept.showInGraph")}
-                </Link>
-              </Button>
-            </div>
-          )}
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
           <div className="p-4">

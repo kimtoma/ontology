@@ -332,7 +332,7 @@ stays under **Settings → Setup guide**. If the demo stops halfway (a closed la
 **Switch the model later.** Open **Settings** in the sidebar, choose another provider (for
 example Claude instead of Ollama), press **Test** to see it answer, then **Save and
 restart**. The page restarts Ontology (about 5 seconds) and reconnects by itself; the
-Status page then shows the new provider. From a terminal, `uv run onto provider use
+status badge in the header then shows the new provider. From a terminal, `uv run onto provider use
 claude` followed by `uv run onto restart` does the same.
 
 ## 6. Bring your own data
@@ -426,8 +426,8 @@ Give each source a short name: lower-case letters, digits and `_` (documents may
   erp`, or **Sources → Add source → DB URL**. The database is read where it is; nothing is
   copied into Ontology.
 
-Then build: `uv run onto build`, or **Build → Start**. Export with
-`uv run onto export` or the **Export** button.
+Then build: `uv run onto build`, or **Build the ontology** on the Sources page. Export with
+`uv run onto export` (the **Connect** page downloads the latest export).
 
 ### When to split sources
 
@@ -447,14 +447,13 @@ Then build: `uv run onto build`, or **Build → Start**. Export with
 The sidebar starts with the **project switcher**: the project you are looking at. Click it
 to switch to another project, start a **New project** or open **All projects** (with
 accounts on, only admins create projects, and owners also find the project's **Members**
-and **Audit log** here). Below it are the pages, each for
-the current project: **Overview**, **Review** (with the number of items waiting),
-**Sources**, **Build**, **Ontology**, **Graph**, **Playground**, **Exports**, **Connect**
-(outside agents), **Status** and **Settings**. With accounts on (chapter 9), Settings and
+and **Audit log** here). Below it are seven pages, flat, each for
+the current project: **Overview**, **Sources**, **Concepts**, **Review** (with the number of
+items waiting), **Ask**, **Connect** (outside agents) and **Settings**. With accounts on (chapter 9), Settings and
 **Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
 and Korean.
 
-### Ontology page
+### Concepts page
 
 One searchable list of every concept. Each row has an **origin** badge:
 
@@ -474,105 +473,36 @@ origin and kind.
 
 ![Ontology page](screenshots/ontology.png)
 
-### Graph
+### Ask
 
-Three views, switched at the top left. **Explore** (the default) puts one concept in the middle
-and shows only its neighbours: the most connected Term, or the concept a "Show in graph" link
-points to. **Depth** 1-3 reaches neighbours of neighbours; a concept with more than 25
-neighbours shows the 25 best connected and a **+N more** node that opens the rest. The
-**Relations** chips choose which links to follow (document relations, related, broader /
-narrower, foreign keys, *same* matches, evidence to the source documents); with only
-broader / narrower on, the hierarchy is drawn top-down. Click a node for its card
-(definition, synonyms, tables, the linked concepts per relation and the evidence documents);
-double-click it, or press **Explore from here**, to move the center. **Back**, **Forward**
-and **Start over** walk the visited concepts. Clicking a legend entry dims that kind (it
-stays in place, faint) and lists it as a filter you can remove. **Find node** searches names
-and synonyms. The address bar keeps the view, so a link opens the same picture
-(`?focus=`, `?depth=`, `?rel=`, `?f=`). On a very large ontology, where the server sends only
-the 1,500 best-connected nodes, Explore asks for each neighbourhood separately, so nothing
-near the center is missing.
-
-![Graph page, Explore view](screenshots/graph.png)
-
-**Mind map** lays the whole ontology out as a tree from left to right. **Group by** picks
-the tree: *source → kind → concept* (the default), *Term → linked concepts → documents*
-(each Term with the concepts linked to it, alignment links first, and the documents that
-ground each one), or *broader → narrower* (the is-a hierarchy, then the concepts in none).
-Every branch shows how many concepts it holds; click it to open or close it, or use
-**Expand all** and **Collapse all**. Two levels are open at first, and a branch with more
-than 25 children shows 25 and a **+N more** item. The indented tree at the left is the same
-tree: opening a branch there opens it on the map, and its filter box finds a concept and
-opens its branch. Clicking a concept opens its card; **Explore from here** switches to
-Explore around it. **Find node** opens the branch of the concept you pick. The legend dims
-kinds here too. On a phone the tree opens from the tree button at the top (`?view=mindmap`,
-`?group=source|term|isa`).
-
-**3D map** shows the whole ontology at once as a 3D network (a 2D view is used when the
-browser has no 3D support). Under **View**, the **Layer** switch shows everything, only the
-tables' Terms (Structured), only the document concepts (Documents) or only what was matched
-(Aligned); **Evidence** adds the source documents as nodes. Clicking a node opens its card
-with **Neighbours only** and **Explore from here**. Moving dots on a link mean an accepted
-*same* match.
-
-### Playground
-
-One conversation with one input box at the foot of the page. Type a question or paste a
-query and press Enter: in the **Auto** mode the service sends it the way that fits, says
-which way and why above the answer, and you can switch the mode yourself (Auto, Chat, SQL,
-SPARQL) or ask the same question the other way with one click. Before the first question
-the page lists example questions and queries written from this project's own ontology (its
-most connected classes, its metrics, its tables), and the input hint names one of them.
+One conversation with one input box at the foot of the page. Type a question and press
+Enter: the answer is written from the ontology (concepts, relations, rules, evidence) and
+cites what it used. Before the first question the page lists example questions written from
+this project's own ontology (its most connected classes, its metrics, its tables), and the
+input hint names one of them. Chat answers about the latest revision only. Use it for
+meanings, rules and how things connect ("연체는 언제 되나요?").
 
 The page has three parts, like a developer console. The two buttons at the ends of the bar
 above them hide and show the conversation list and the side panel; on a wide screen drag
 the edge of either one to resize it (double-click the edge for the default width; the width
 is remembered in this browser):
 
-- **Conversations** (left). Everything you ask is kept: chat answers, data questions and
-  queries. With accounts on a conversation is yours alone until you share it: **Share →
-  Project members** lets every member of the project open it by its link and read it, while
-  only you continue, rename or unshare it. Conversations other members shared are listed
-  under yours. The **⋯** button of a conversation renames it, shares it with the project
-  or stops sharing, copies its link and deletes it (deleting asks first: it cannot be
-  undone).
+- **Conversations** (left). Everything you ask is kept. With accounts on a conversation is
+  yours alone until you share it: **Share → Project members** lets every member of the
+  project open it by its link and read it, while only you continue, rename or unshare it.
+  Conversations other members shared are listed under yours. The **⋯** button of a
+  conversation renames it, shares it with the project or stops sharing, copies its link and
+  deletes it (deleting asks first: it cannot be undone).
 - **The conversation** (middle). Your question is a tinted block on the right, the answer
-  below it fills the column and is what you read first; its sources, everything the search retrieved and the SQL agent's steps are
-  folded under it.
+  below it fills the column and is what you read first; its sources, and everything the
+  search retrieved, are folded under it.
 - **The side panel** (right). Click a citation number or a source and the concept opens
-  here, beside the answer: **Details** (definition, synonyms, evidence, relations) and
-  **Graph** (the concept and what it is linked to; click a node for its details,
-  double-click to move there). Before you pick anything the graph starts on the project's
-  most connected class. The third tab, **Checks**, holds the answers you marked as right:
-  under a query result or a chat answer you trust choose **Keep as a check** (editors),
-  and after a build press **Run all** to see whether the ontology still gives it. A query
-  must return the same rows; for a chat answer the search must still find the concepts it
-  cited (the model is not asked again, so a run takes seconds). Data questions cannot be
-  checks: their rows change without the ontology changing.
+  here, beside the answer: its definition, synonyms, evidence and relations.
 
-The three ways of asking, and what each is for:
-
-- **Chat** answers in sentences from the ontology (concepts, relations, rules, evidence)
-  and cites what it used; click a citation to open it. Use it for meanings, rules and how
-  things connect ("연체는 언제 되나요?"). It answers about the latest revision only.
-- **SQL** answers from the rows of your tables: an agent writes SQL over a structured source,
-  runs it and shows the result and the SQL. Use it for counts, sums and lists ("지역별 고객
-  수"). A question about rules or definitions may be answered from the catalog without SQL;
-  the answer then says so. When no query fits, it explains why. The agent works in one long
-  step, so the page shows how long it has been running. The engine answers in English: a
-  Korean question gets the answer in Korean, translated by your chat model, with the English
-  original one click away (`ONTOLOGY_SQL_TRANSLATE=0` turns this off). A project with no
-  built table source has this mode off.
-- **SPARQL** is a query you write yourself over the ontology graph (classes, properties,
-  labels), not over the table rows, and no model is involved: it shows exactly what the
-  ontology holds. In the SPARQL mode Enter breaks the line and ⌘/Ctrl+Enter runs the query;
-  the examples menu fills the box with a ready query (some about this project's own classes,
-  then the general ones: Classes, Relations and their evidence, Business rules and so on).
-
-In short: SQL asks the **data** ("how many contracts ended last month?"), SPARQL asks the
-**model of the data** ("which properties does Contract have?"), and Chat explains either in
-words with sources. A result is shown in the form its shape calls for: one value as a
-figure, a short label-and-number list as bars (the table is one click away), anything else
-as a table with a CSV download.
+Questions about the rows of your tables (SQL) and queries over the ontology graph (SPARQL)
+are not on this page. From a terminal, `uv run onto playground sql "질문" --source S` and
+`uv run onto playground sparql --file q.rq` run them (chapter 8, "The same from a
+terminal").
 
 ### Exports
 
@@ -587,30 +517,16 @@ Each export is a folder `exports/r<revision>/`. Who uses which file:
 | `report.md` | A one-page summary with counts and file hashes | You, and whoever reviews the result |
 | `upstream/` | The engine's own exports per table source | NVIDIA Auto Ontology users |
 
-`validation.json` says `"ok": true` when the bundle passed its checks. The **Exports**
-page previews every file and downloads it; **Download all (zip)** on a revision saves its
-whole folder as one `ontology-r<revision>.zip`.
+`validation.json` says `"ok": true` when the bundle passed its checks. On the **Connect**
+page, **Download latest revision** saves the files of the latest export as one zip (it
+exports first when the latest revision has no export yet). From a terminal,
+`uv run onto exports list`, `exports show <rev> [file]` and `exports zip <rev> --out F` do
+the same for any revision.
 
-![Exports page](screenshots/exports.png)
-
-### Check a claim
-
-**Check a claim** in the sidebar (right after Overview) tests one sentence against what your
-documents say. Type a sentence about your business and press Ctrl+Enter (⌘+Enter on a Mac).
-The answer is one of four verdicts: *Supported by evidence*, *Contradicted by evidence*, *No
-evidence found* (the documents do not settle it, which is not the same as false) or
-*Evidence may be out of date* (the cited sources changed since the build). Under the verdict
-you see the exact passages with the matching words marked, the document, the page and a short
-fingerprint of the document file (the first 10 characters of its SHA-256), and how far to trust
-each concept: *Confirmed by a person*, *From a table*, *Model, quotes verified* or *Model,
-unverified*. The line at the bottom says which revision answered, how many documents stood
-behind it and whether any source is stale. **What the agent receives** shows the exact JSON an
-agent gets from the `verify_claim` tool, so you can see what it would act on. The last 8
-checks are kept in your browser. With the hanbit sample loaded, example sentences are offered.
-A check may call the chat model once; each person can run about 10 a minute.
-
-The Overview has a **Trust** card with the same four levels as one bar, the agent proposals
-and sealed approvals waiting for a person, and the agent calls of the last 7 days.
+The **Overview** has a **Trust** card: how far the concepts of the latest revision can be
+trusted, as one bar with four levels: *Confirmed by a person*, *From a table*, *Model, quotes
+verified* and *Model, unverified*. Agents can check one sentence against the evidence
+themselves (`verify_claim`, below).
 
 ### Connect other agents
 
@@ -635,8 +551,8 @@ The web UI's **Connect** page does all of this without a terminal. It shows the 
 REST addresses with copy buttons, lists every token with its revision, expiry, last use and
 call count, and creates, rotates or revokes one after a confirmation. Right after you create
 or rotate a token it shows the token once, with ready-to-copy settings for Claude Code,
-Claude Desktop / Cursor and curl already filled in. Below that are the tools an agent can
-call and the last 30 days of usage. With accounts on (chapter 9), managing tokens needs the
+Claude Desktop / Cursor and curl already filled in. Below that are the last 30 days of
+usage and the **Download latest revision** button. With accounts on (chapter 9), managing tokens needs the
 editor role or higher, and a token stops working when the person who created it is disabled
 or leaves the project. Every answer an agent gets says which revision it came from and
 whether any source changed since (`basis`), and each concept says how far to trust it:
@@ -646,7 +562,7 @@ title, fingerprint (`sha256`), page and quote. An agent can also check a stateme
 repeats it: `verify_claim` retrieves the matching concepts and their quotes and answers
 `supported`, `contradicted`, `not_found` or `stale`, always with the stored quotes it rests
 on; if the model's answer cannot be tied to a retrieved quote, the result is `not_found` with
-a `reason`. It never writes, and `not_found` does not mean false. The project's console route
+a `reason`. It never writes, and `not_found` does not mean false. The project's route
 (`POST /api/projects/<slug>/verify`, viewers and up, 10 a minute per person) offers the same
 check. Agents with a `propose` token may also suggest a synonym, a definition or a conflict
 (`propose_claim`, `report_conflict`): each needs quotes that really occur in your documents
@@ -674,19 +590,14 @@ Once something is built, the start page (**Overview**, first in the sidebar) ans
   sources, a build older than 7 days, an export older than the latest revision, a failed
   run. When there is no warning it is one line: "No warnings. Builds, sources and exports are
   fine." (Items waiting in the review inbox are listed separately, below.)
-- **Ontology**: the revision, when it was built, the number of classes, relations,
-  evidence sentences and documents, and what changed since the previous revision ("+2
-  classes added −1 class removed ~3 classes changed"). **View changes** lists them.
 - **Needs your confirmation**: how many items wait in each review category, and the first
   five, which you can accept or reject right there.
-- **Completeness**: what the ontology still lacks, one bar per check: concepts that are
-  connected to another concept, that have a definition saying more than where they sit,
-  that carry a verified quote and, once there is structured data, that are tied to a term
-  of the data. Open a check to see the first concepts to fill in; each opens its page.
+- **Trust**: how far the concepts of the latest revision can be trusted, as one bar with
+  four levels (*Confirmed by a person*, *From a table*, *Model, quotes verified*, *Model,
+  unverified*).
 - **Sources**: each source and whether it changed since its last build, in plain words
   ("3 files added, 1 changed", "the database schema changed"). **Build changed sources**
   rebuilds only those sources and keeps every other step (a resume build).
-- **Recent activity**: the last builds, exports and applies.
 
 ![Overview](screenshots/overview.png)
 
@@ -703,7 +614,7 @@ sidebar). The categories, in plain words:
 | **Unaligned** | Document concepts that match nothing in your tables (new ones first). | **Keep separate** keeps it as a concept of its own and stops listing it. |
 | **Synonyms** | Names kept off a table concept's synonyms because they look like a column name, an ID or a number. | **Accept** makes the name a synonym; **Reject** keeps it off. |
 | **Sources** | A source whose files or schema changed since its last build. | **Build changed sources**. |
-| **Definitions** | Concepts whose definition says nothing yet (the **Defined** bar of the overview). Nothing waits here, and the tab is not counted in the sidebar number. | Write one or two sentences and **Save definition**. **Draft with the model** fills the box with a first version made only from what the ontology already holds about the concept; edit it before saving. It warns when the ontology does not say what the concept means. The next apply puts your text in front of the concept's definitions. |
+| **Definitions** | Concepts whose definition says nothing yet. Nothing waits here, and the tab is not counted in the sidebar number. | Write one or two sentences and **Save definition**. **Draft with the model** fills the box with a first version made only from what the ontology already holds about the concept; edit it before saving. It warns when the ontology does not say what the concept means. The next apply puts your text in front of the concept's definitions. |
 | **Agent proposals** | A synonym, a definition or a conflict an outside agent suggested (agents with a `propose` token), with the quotes it cites, the agent's name and the revision it saw. Counted in the sidebar number. | **Accept** a synonym or definition and the next apply uses it; **Accept** a conflict and the concept shows an open conflict, nothing else changes; **Reject** drops it. Nothing an agent suggests changes the ontology before you decide, and it is never used as evidence. |
 | **Merged** | Document concepts the model merged into a table concept by itself. Nothing waits here, and the tab is not counted in the sidebar number. | **Reject** a wrong merge: the next apply takes it apart and removes the synonym it added. |
 
@@ -722,10 +633,10 @@ Decisions do not change the ontology until you **apply** them. The banner on the
 page (and the notice on the Overview) says how many wait; **Apply** writes a new revision
 from them: no model call, under a second on the quickstart sample (about a minute on a
 large ontology, estimate). With nothing pending (a decision undone meanwhile) it writes no
-revision and says "Nothing to apply". The Overview then shows the new revision and what changed.
+revision and says "Nothing to apply". The Overview's notice disappears once the new revision is written.
 `uv run onto apply` does the same from a terminal.
 
-On the **Ontology** page, the revision menu opens any earlier revision, and **Changed in
+On the **Concepts** page, the revision menu opens any earlier revision, and **Changed in
 r{n}** lists what that revision added, changed, removed and merged. A concept's sheet says
 whether a person accepted or rejected it, who and when, or that it is still a proposal.
 
@@ -745,27 +656,28 @@ browser or with `uv run onto review list` and `review accept <id>`.
 
 ### The same from a terminal
 
-Everything the web UI does has a command, for scripts and for people who prefer a terminal.
-Add `--json` to any of them for the same data the page shows. Commands marked *service*
-need `uv run onto up`; the others read the local data and work with it down.
+Everything the web UI does has a command, for scripts and for people who prefer a terminal,
+and some areas have a command only. Add `--json` to any of them for the same data the page
+shows. Commands marked *service* need `uv run onto up`; the others read the local data and
+work with it down.
 
-| Page | Commands |
+| Area | Commands |
 |---|---|
 | Overview | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
 | Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
-| Build | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
-| Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
-| Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
-| Playground *(service)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists the page's examples), `playground index --rebuild` |
-| Exports | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
-| Status | `uv run onto status`, `doctor`, `provider status` |
+| Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
+| Concepts | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
+| Graph (terminal only) | `uv run onto ontology graph [--layer L] [--out graph.json]` |
+| Ask, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
+| Exports (Connect has a download button) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
+| Status (terminal only; the header shows a status badge) | `uv run onto status`, `doctor`, `provider status` |
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
 | Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose\|execute] [--action NAME]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage`, `skill export [-o F]` |
-| Objects | `uv run onto object types [--status S]`, `object bind <type> [--key K] [--title T]`, `object list <type> [-q TEXT] [--filter col=value]`, `object get <type> <key>` (a type by table, label, `term-…` or `ot_…`) |
-| Logic | `uv run onto logic list [--kind K] [--status S]`, `logic show <kind> <name>`, `logic validate -f F`, `logic apply -f F`, `logic test <name> --key K [--param p=v]` (or `-f F`), `logic activate <kind> <name>`, `logic retire <kind> <name>`, `logic extract [--wait]`, `logic candidates [--ready] [--status S]`, `logic accept <id> [-f F] [--note N]`, `logic reject <id> [--note N]` |
-| Actions and approvals | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K] [--expect SHA]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
-| Workflows | `uv run onto workflow list`, `workflow run <name> [--wait]`, `workflow runs [--status S] [--workflow W]`, `workflow show <run>`, `workflow cancel <run>` |
+| Objects (terminal only) | `uv run onto object types [--status S]`, `object bind <type> [--key K] [--title T]`, `object list <type> [-q TEXT] [--filter col=value]`, `object get <type> <key>` (a type by table, label, `term-…` or `ot_…`) |
+| Logic (terminal only) | `uv run onto logic list [--kind K] [--status S]`, `logic show <kind> <name>`, `logic validate -f F`, `logic apply -f F`, `logic test <name> --key K [--param p=v]` (or `-f F`), `logic activate <kind> <name>`, `logic retire <kind> <name>`, `logic extract [--wait]`, `logic candidates [--ready] [--status S]`, `logic accept <id> [-f F] [--note N]`, `logic reject <id> [--note N]` |
+| Actions and approvals (terminal only) | `uv run onto action list [--type T]`, `action preview <name> <key> [--param p=v]`, `action run <name> <key> [--param p=v] [--yes] [--idempotency-key K] [--expect SHA]`, `action runs [--status S] [--action A] [--key K]`, `action approve <run>`, `action reject <run> [--note N]`, `action revert <run> [--force]` |
+| Workflows (terminal only) | `uv run onto workflow list`, `workflow run <name> [--wait]`, `workflow runs [--status S] [--workflow W]`, `workflow show <run>`, `workflow cancel <run>` |
 | Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
 | Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>` |
 
@@ -821,9 +733,9 @@ all: not in the project switcher, not on the Projects page.
 
 | Role | Can |
 |---|---|
-| **Viewer** | Read everything in the project (Overview, Review list, Sources, Build, Ontology, Graph, Objects, Logic), download exports and the agent skill, ask the playground (chat, SQL, SPARQL) and read its conversations, see computed values |
+| **Viewer** | Read everything in the project (Overview, Review list, Sources, Concepts, Objects and logic through the CLI), download exports and the agent skill, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, see computed values |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them, approve action runs that need a reviewer |
-| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete playground conversations, keep and run check questions, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
+| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Ask**, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
 | **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, accept object types, activate actions and workflows, approve runs that need an owner, create *execute* agent tokens |
 | **Admin** | Owner of every project, plus create projects, change **Settings** and restart, invite and manage users, read the whole audit log |
 
@@ -901,11 +813,16 @@ values and yes/no checks, the changes people make become **actions** with precon
 approval, and recurring work becomes **workflows**. The principle is the same as for the
 ontology itself: the system proposes, a person confirms, and only what is confirmed runs.
 
+The web UI has no page for this chapter: you work with objects, functions, actions and
+workflows from a terminal (`onto object`, `onto logic`, `onto action`, `onto workflow`,
+`onto skill export`; the table in chapter 8 lists them) or through an outside agent over
+MCP and REST (chapter 7, "Connect other agents").
+
 Two promises hold throughout:
 
 - **Your source data is never changed.** An action writes its values to Ontology's own
-  edit layer, beside the source row. Pages show the edited value on top, with the source
-  value next to it, and every applied action can be reverted.
+  edit layer, beside the source row. Reading an object shows the edited value on top, with
+  the source value next to it, and every applied action can be reverted.
 - **No code runs.** Functions and conditions are written in a small expression language
   that Ontology checks against your ontology before it saves anything. A definition
   that names a column the data does not have is refused (or marked broken later), never
@@ -924,22 +841,22 @@ termination review, needs an owner's approval) and the workflow `연체독촉` (
 | **Object** | One row of that table, read live from the source, with any edits made by actions on top. |
 | **Function** | A formula on one object: a value (`미수금` = billed minus paid) or a yes/no check (`연체여부`). |
 | **Action** | A change to one object with parameters, **preconditions** (must hold, or the action is refused), **effects** (the values it sets) and optional **approval**. |
-| **Workflow** | Steps that go through objects on a schedule, after an action, or when someone presses **Run now**. |
+| **Workflow** | Steps that go through objects on a schedule, after an action, or when someone runs it by hand (`onto workflow run`). |
 | **Draft / Active / Retired / Broken** | A definition does nothing until it is activated. Broken means the ontology changed under it (a column disappeared); it stops running until it fits again. |
 
 ### Confirm object types
 
-Each table of a built structured source becomes a **proposed object type**. They wait on
-the **Review** page under **Object types**. Each card shows the table, the proposed key
-(the primary key, or a column named like `…ID` that is unique and never empty) with
-"unique on the source" once Ontology checked it, the title column, and the columns.
-A title is proposed only from a name-like column (`계약명`, `name`, `title` ...); when
-there is none the key is the title, so an invoice is shown as `INV-20200003`.
+Each table of a built structured source becomes a **proposed object type**.
+`uv run onto object types` lists them: the table, the proposed key (the primary key, or a
+column named like `…ID` that is unique and never empty) with "unique on the source" once
+Ontology checked it, the title column, and the columns. A title is proposed only from a
+name-like column (`계약명`, `name`, `title` ...); when there is none the key is the title, so
+an invoice is shown as `INV-20200003`.
 
-**Accept** binds the type and makes it active: Ontology checks on the source that the
-key really is unique and never empty, and refuses otherwise. To choose another key or title,
-open the **Objects** page and press **Key and title**. Accepting and binding need the owner
-role (with accounts on, chapter 9).
+`uv run onto object bind invoices` binds the type and makes it active: Ontology checks on
+the source that the key really is unique and never empty, and refuses otherwise. To choose
+another key or title, pass them: `onto object bind invoices --key 청구번호 --title 청구명`.
+Binding needs the owner role (with accounts on, chapter 9).
 
 An object type can be named in a definition, a command or an agent call by its **table**
 (`invoices`, or `public.invoices`), its **label** (청구, any case), its name (`term-…`) or
@@ -953,28 +870,26 @@ itself once the table and columns are back.
 
 ### Read an object
 
-**Objects** lists the active types; pick one to see its objects in a table with search (by
-key or title) and one column filter. **Computed values** adds the active functions as
-columns. Open an object to see:
+`uv run onto object types --status active` lists the active types; `onto object list
+invoices -q INV --filter 수납상태=미납` shows a type's objects (search by key or title, and
+column filters). `onto object get invoices INV-20200003` shows one object:
 
-- **Values**: the source row. A value an action changed is marked **Edited** (who and when),
-  with the source value beside it. **Conflict** means the source changed after the edit:
-  the page shows both, and the edit still wins until someone reverts it.
+- **Values**: the source row. A value an action changed is marked as edited (who and when),
+  with the source value beside it. A **conflict** means the source changed after the edit:
+  both are shown, and the edit still wins until someone reverts it.
 - **Operational properties**: values that exist only in the edit layer because an action
   declared them, such as `독촉단계` (reminder stage). They are not columns of the source.
 - **Computed values**: every active function of this type, evaluated now (an error shows
   as such instead of a wrong number).
 - **Links**: the objects this one points to and the ones that point to it (an invoice's
   contract, a contract's invoices).
-- **Recent changes** and **Actions**: the action runs on this object, and a button per
-  active action. A button is disabled with the reason when your role may not run it or a
-  precondition does not hold at the default parameters.
+- **Recent changes** and **actions**: the action runs on this object, and the active
+  actions you may run on it.
 
 ### Write and test a function
 
-**Logic** has four tabs: **Functions**, **Actions**, **Workflows** and **Runs**. **New
-function** opens a YAML editor that checks the definition as you type (**Valid**, or the
-errors with their position). The quickstart's overdue days:
+A function is a YAML spec. `uv run onto logic validate -f file.yaml` checks it against your
+ontology (**valid**, or the errors with their position). The quickstart's overdue days:
 
 ```yaml
 kind: function
@@ -994,19 +909,18 @@ contract), `param.x` for parameters, arithmetic, comparisons, `and`/`or`/`not`, 
 (`연체일수() > 0`). A date minus a date is a number of days; a date plus a number is a date.
 Empty values stay empty (a sum with an empty value is empty), so wrap them in `coalesce`.
 
-**Try on objects** evaluates the definition, saved or not, on objects you search and pick:
-check a paid invoice, an unpaid one and one without a payment amount. **Save draft** stores
-a version; **Activate** makes it count (functions: editor role). Every save and status change
-is kept under **Versions**, and an older version can be loaded back into the editor.
-**Retire** switches a definition off. From a terminal, `onto logic apply -f
-samples/quickstart/logic/functions.yaml` saves all five as drafts and `onto logic activate
-function 연체일수` activates one.
+`onto logic test 연체일수 --key INV-20200003` (or `-f file.yaml` for an unsaved spec)
+evaluates the definition on objects you name: check a paid invoice, an unpaid one and one
+without a payment amount. `onto logic apply -f samples/quickstart/logic/functions.yaml`
+saves all five as drafts (a version each); `onto logic activate function 연체일수` makes one
+count (functions: editor role); `onto logic show function 연체일수` lists its versions;
+`onto logic retire function 연체일수` switches it off.
 
 ### Run an action with a preview
 
-An action is defined the same way (**New action**, owners activate it). On an object page,
-press the action's button: a form asks for the parameters, and the **Preview** shows, before
-anything is stored:
+An action is defined the same way (`onto logic apply -f`, owners activate it). Then
+`uv run onto action preview 독촉단계기록 INV-20200003 --param 단계=2` shows, before anything
+is stored:
 
 - **Preconditions**: each one with "holds" or "does not hold" and its message
   (`이미 완납된 청구서입니다.` for a paid invoice);
@@ -1014,17 +928,17 @@ anything is stored:
 - whether it **Needs approval by a** reviewer or owner, or **Applies at once, no approval
   needed**, and how many mails it sends.
 
-The button says **Run** when it applies at once and **Ask for approval** when it does not.
-With `독촉단계기록`, stage 1 to 3 apply at once; stage 4 (`param.단계 >= 4`) waits for an
-owner. Running needs the role the action names (editor by default). Retrying the same
-submit is safe: the terminal and agents can pass an idempotency key that returns the first
-run.
+`onto action run 독촉단계기록 INV-20200003 --param 단계=2` applies it at once or asks for
+approval, as the preview said. With `독촉단계기록`, stage 1 to 3 apply at once; stage 4
+(`param.단계 >= 4`) waits for an owner. Running needs the role the action names (editor by
+default). Retrying the same submit is safe: the terminal and agents can pass an idempotency
+key that returns the first run.
 
 ### Approvals
 
-Runs that wait for approval are listed on **Review → Approvals** (and under **Logic →
-Runs**). Open one to see the preview it was submitted with, then **Approve** or **Reject**
-(with an optional note).
+Runs that wait for approval are listed by `uv run onto action runs --status
+pending_approval`; `onto action approve <run>` or `onto action reject <run> --note N`
+decides one.
 
 - **Who may approve**: someone with the run's approval role or higher. With accounts on, the
   person who asked may not approve their own run (four-eyes rule); they may reject it to
@@ -1044,16 +958,16 @@ Runs**). Open one to see the preview it was submitted with, then **Approve** or 
   run was submitted for, so approving after midnight does not fail on a "today" value. A change
   to who gets a notification (role membership) after the request fails the approval, because
   it changes what the approver saw.
-- **Sealed preview**: the card shows a short fingerprint ("Sealed preview"). It covers
-  exactly what you were shown: the effects and the notifications. If the data changed so
-  that approving would do something else, the run fails with "The data changed after this
-  was requested, so it was not applied" and nothing is written or sent; ask for it again to
-  see the new preview. Runs requested before this seal existed are approved as before. From
-  a terminal, `onto action run ... --expect <fingerprint>` refuses if the plan differs from
-  the preview you saw.
-- **Revert**: an applied run's **Revert** puts the values back (editor role, or the action's
+- **Sealed preview**: a waiting run carries a short fingerprint. It covers exactly what you
+  were shown: the effects and the notifications. If the data changed so that approving
+  would do something else, the run fails with "The data changed after this was requested, so
+  it was not applied" and nothing is written or sent; ask for it again to see the new
+  preview. Runs requested before this seal existed are approved as before.
+  `onto action run ... --expect <fingerprint>` refuses if the plan differs from the preview
+  you saw.
+- **Revert**: `onto action revert <run>` puts the values back (editor role, or the action's
   role if higher). If a later edit changed the same value, reverting is refused; an owner
-  can **Revert anyway**.
+  can force it with `--force`.
 
 ### Workflows
 
@@ -1082,10 +996,10 @@ steps:
   `ONTOLOGY_TZ` (for example `Asia/Seoul`; default: the computer's). After downtime the
   latest missed slot runs once (if it is at most 6 hours old); older ones are not caught up.
   `ONTOLOGY_WORKFLOWS=off` in `.env` switches scheduled and after-action triggers off;
-  the Workflows tab then says so and workflows run only with **Run now**.
-- **Run now** starts one by hand: an editor may run a workflow with `manual: true`, other
-  workflows only an owner; one run at a time (while a run is going, **Run now** says so).
-  A run notifies at most 500 recipients in all. The run page counts the objects that
+  `onto workflow list` then says so and workflows run only by hand.
+- **Run now**: `onto workflow run 연체독촉 --wait` starts one by hand: an editor may run a
+  workflow with `manual: true`, other workflows only an owner; one run at a time. A run
+  notifies at most 500 recipients in all. `onto workflow show <run>` counts the objects that
   matched, completed, were skipped or failed, and the actions applied.
 - **Pause and resume**: when an action step waits for approval, that object's steps pause
   (the run shows **Paused**) and continue after the decision: approved continues with the
@@ -1097,13 +1011,13 @@ steps:
   on, if that person is disabled or no longer an owner, the workflow's runs fail with
   "an owner must activate it again" (troubleshooting below).
 
-**Cancel run** stops a running workflow before its next object; actions already waiting for
-approval stay in the approvals list.
+`onto workflow cancel <run>` stops a running workflow before its next object; actions already
+waiting for approval stay in the approvals list.
 
 ### Extract logic from your documents
 
-Writing definitions by hand is optional. **Logic → Extract from documents** (editor role) starts a
-run, listed as **Extract logic** among the runs, that gives the model the rules and procedures found in
+Writing definitions by hand is optional. `uv run onto logic extract --wait` (editor role) starts a
+run, listed as **Extract logic** among `onto runs`, that gives the model the rules and procedures found in
 your documents, with their quotes, and your object types, and asks it for functions, actions
 and workflows. Every proposal is checked like a hand-written one.
 
@@ -1111,21 +1025,22 @@ The run costs model calls: one per batch of up to 12 rule or process concepts of
 (at most 80 concepts per run). With a subscription that is part of your plan's usage; with
 an API endpoint it is billed. Start it when the documents have changed, not every night.
 
-The proposals wait on **Review → Logic proposals**, each with the quotes it came from (marked
-"quote found in the document" or not):
+The proposals wait in `uv run onto logic candidates`, each with the quotes it came from
+(marked as found in the document or not):
 
-- **Ready to use**: it validated. **Accept** saves it as a **draft**.
+- **Ready to use**: it validated. `onto logic accept <id>` saves it as a **draft**.
 - **Needs an edit**: the errors say why, typically a column the data does not have (the
-  policy speaks of a 지급기한, due date, the invoices table has none). **Edit and accept**
-  opens the definition; fix it (for example derive the due date as `청구일 + 30`) and
-  **Accept edited**.
+  policy speaks of a 지급기한, due date, the invoices table has none). Fix the definition
+  in a file (for example derive the due date as `청구일 + 30`) and `onto logic accept <id>
+  -f fixed.yaml`.
+- `onto logic reject <id>` drops one.
 
-Accepting never activates. Open the draft on the Logic page, try it, and activate it there.
-Run the extraction again later and proposals already defined are skipped.
+Accepting never activates. Try the draft with `onto logic test`, then activate it. Run the
+extraction again later and proposals already defined are skipped.
 
 ### Export a skill for agents
 
-When your definitions are active, **Connect → Agent skill → Export skill** downloads a zip
+When your definitions are active, `uv run onto skill export -o ontology-skill.zip` writes a zip
 an AI agent can load as an Agent Skill:
 
 - `SKILL.md`: in English, what the skill is for, your object types (label, table, key,
@@ -1133,7 +1048,7 @@ an AI agent can load as an Agent Skill:
   workflows, and the procedure an agent must follow (find the object, read it, compute with
   functions, preview, submit only when asked, never assume approval, report the run id);
 - `mcp.json`: the connection to this server with `{{ONTOLOGY_URL}}` and `<token>` as
-  placeholders. No token is ever in the zip: create one on **Connect** and fill it in;
+  placeholders. No token is ever in the zip: create one (on **Connect** or with `onto agent tokens create`) and fill it in;
 - `definitions/`: the active definitions as YAML, ready for `onto logic apply -f`.
 
 Exporting the same definitions again gives an identical file. What an agent may do still
@@ -1151,7 +1066,7 @@ everything that did not change (documents, extracted chunks, judgments), so it m
 calls only for what is new; it always saves a new revision. `build --source sales-docs`
 rebuilds only that source (matching and the snapshot still cover all sources).
 
-**A concept is missing.** Check the Build page for skipped files (a warning names files
+**A concept is missing.** Check the run sheet (or `uv run onto runs show <id>`) for skipped files (a warning names files
 that need kordoc or the OCR models). Make sure the document defines the concept in words,
 not only in a table or an image. A larger model finds more: switch provider (below).
 
@@ -1246,7 +1161,7 @@ same).
 | A definition shows **Broken** with a reason | A build or source change removed a column, link or object type it uses, or a function or action it uses is no longer active | When the column comes back it recovers by itself; otherwise edit it on the Logic page, **Save draft** and **Activate** again |
 | An object type shows **Broken** | Its table or key/title column is gone from the latest build or the source | Bring the table back and rebuild, or choose another key with **Key and title** |
 | Workflow runs fail with "..., who activated workflow ..., is no longer an owner of the project: an owner must activate it again" (or "is not an active user") | Accounts on: the owner who activated the workflow was disabled or lost the owner role, and a workflow acts with its activator's role | An owner presses **Retire**, then **Activate** on the Logic page, or runs `onto logic activate workflow <name>` (on an already active workflow it records the owner as the new activator) |
-| Scheduled workflows never run | `ONTOLOGY_WORKFLOWS=off` (the Workflows tab says so), the service was down for more than 6 hours, the workflow is not active, or the time zone is not the one you expect | Set `ONTOLOGY_WORKFLOWS=on` (or remove it) and `ONTOLOGY_TZ=Asia/Seoul` in `.env`, then `uv run onto down && uv run onto up`; meanwhile **Run now** or `onto workflow run <name>` |
+| Scheduled workflows never run | `ONTOLOGY_WORKFLOWS=off` (`onto workflow list` says so), the service was down for more than 6 hours, the workflow is not active, or the time zone is not the one you expect | Set `ONTOLOGY_WORKFLOWS=on` (or remove it) and `ONTOLOGY_TZ=Asia/Seoul` in `.env`, then `uv run onto down && uv run onto up`; meanwhile **Run now** or `onto workflow run <name>` |
 
 ## 13. FAQ
 
@@ -1286,7 +1201,7 @@ build counts against your plan's usage limits; the full hanbit sample makes
 about 520 model calls. An API is billed by your provider.
 
 **How long does it take?** See the table in section 4. Rule of thumb: count the document
-chunks (`demo` and the Build page show them); a local `qwen3:8b` takes one to two minutes
+chunks (`demo` and the run sheet show them); a local `qwen3:8b` takes one to two minutes
 per chunk, a subscription about 6 seconds (at most two calls run at once). Tables add little: compiling the 11 hanbit tables
 took 97 seconds with Claude.
 

@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Database, FileText, Hammer, Loader2, Plus, Trash2 } from "lucide-react"
 import { useState, type FormEvent } from "react"
-import { ProjectLink as Link } from "@/components/project-link"
 import { toast } from "sonner"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
+import { RunSheet } from "@/components/run-sheet"
 import { StatusChip } from "@/components/status-chip"
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -80,6 +80,19 @@ export default function SourcesPage() {
   const { data: sources, isPending, error, refetch } = useSources()
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Source | null>(null)
+  const [runId, setRunId] = useState<string | null>(null)
+  const canRunsStart = useCan("runs.start")
+  const qc = useQueryClient()
+  const build = useMutation({
+    mutationFn: () => api.startRun({ kind: "build" }),
+    onSuccess: ({ run_id }) => {
+      setRunId(run_id)
+      qc.invalidateQueries({ queryKey: keys.sources })
+      qc.invalidateQueries({ queryKey: keys.runs })
+    },
+    onError: (e) => toast.error(t("home.runFailed", { kind: RUN_LABEL.build }), { description: errorMessage(e) }),
+  })
+  const building = build.isPending || (sources ?? []).some((s) => s.active_run?.kind === "build")
 
   return (
     <>
@@ -88,7 +101,7 @@ export default function SourcesPage() {
         description={tx("sources.description", {
           structured: <b key="s">{t("sources.description.structured")}</b>,
           documents: <b key="d">{t("sources.description.documents")}</b>,
-          build: <Link key="b" to="/build" className="underline underline-offset-4">{t("sources.description.build")}</Link>,
+          build: <b key="b">{t("sources.description.build")}</b>,
         })}
         actions={<Button onClick={() => setAdding(true)} id="btn-new-source" disabled={archived}>
           <Plus aria-hidden /> {t("sources.add")}</Button>}
@@ -149,17 +162,21 @@ export default function SourcesPage() {
                 </Table>
               </CardContent>
             </Card>
-            <p className="mt-4 text-sm text-muted-foreground">
+            <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               {tx("sources.next", {
                 link: (
-                  <Link key="build" to="/build" className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">
-                    <Hammer className="size-3.5" aria-hidden /> {t("sources.next.link")}</Link>
+                  <Button key="build" id="btn-build" size="sm" disabled={archived || !canRunsStart || building}
+                          onClick={() => build.mutate()}>
+                    {building ? <Loader2 className="animate-spin" aria-hidden /> : <Hammer aria-hidden />}
+                    {t("sources.next.link")}
+                  </Button>
                 ),
               })}
             </p>
           </>
         )}
       <NewSourceDialog open={adding} onOpenChange={setAdding} />
+      <RunSheet runId={runId} onClose={() => setRunId(null)} />
       <DeleteSourceDialog key={removing?.name ?? ""} source={removing} onClose={() => setRemoving(null)} />
     </>
   )

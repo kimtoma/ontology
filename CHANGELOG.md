@@ -5,6 +5,35 @@ All notable changes to Ontology (named AutoOntology before 0.3.0). The format fo
 [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may change
 behaviour).
 
+## Unreleased
+
+### Removed
+
+The web UI is down to seven pages: Overview, Sources, Concepts, Review, Ask, Connect and
+Settings (a flat sidebar). The backend, API routes, CLI, migrations and agent tools of the
+removed features are unchanged in this release.
+
+- The **Objects** and **Logic** pages (object types, functions, actions, workflows, the
+  action and workflow run sheets) and the Review categories and tabs for object types, logic
+  proposals and approvals, with the approvals counts of the Overview and the sidebar badge.
+- The **Build** page: a build starts from the Sources page (**Build the ontology**, with
+  the run sheet) and from the Overview notices.
+- The **Status** page (the header keeps its status badge), the **Graph** page (2D, 3D and mind
+  map) and its libraries (three.js, force-graph, cytoscape, d3-force), and the **Exports** page.
+  Connect has one **Download latest revision** button that downloads the latest export as a zip.
+- The **Check a claim** page and the Overview's "Check a claim" button (the trust bar stays).
+- On **Ask** (the Playground): the SQL and SPARQL modes, the router, the checks (A/B) panel,
+  the graph tab of the side panel and the scope line. Chat, answers with their sources, the
+  history and sharing stay.
+- On the **Overview**: the ontology and change card, the completeness card and the activity
+  card. Notices, the review card, the trust bar and the sources card stay.
+- On **Connect**: the skill export card, the tools list and the agent explainer; the token
+  form no longer offers the execute scope or an action allow-list (`onto agent tokens create`
+  still does).
+- The sidebar entries are renamed: Ontology is **Concepts**, Playground is **Ask**.
+- The old routes `/build`, `/status`, `/exports`, `/verify` and `/graph` redirect to Sources,
+  Sources, Connect, Ask and Concepts; `/objects` and `/logic` show "Page not found".
+
 ## 0.5.0 - 2026-12-02
 
 This release adds the agent trust layer: approvals are sealed, every answer carries its

@@ -4,7 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  Database, Link2, Lock, MessagesSquare, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Users, type LucideIcon,
+  Link2, Lock, MoreHorizontal, Pencil, Plus, Trash2, Users,
 } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
@@ -21,11 +21,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { fmtDate, useT } from "@/i18n"
-import { api, errorMessage, type PlaygroundConversation, type PlaygroundMode } from "@/lib/api"
+import { api, errorMessage, type PlaygroundConversation } from "@/lib/api"
 import { useAccounts } from "@/lib/auth"
 import { cn } from "@/lib/utils"
-
-const MODE_ICON: Record<PlaygroundMode, LucideIcon> = { chat: MessagesSquare, sql: Database, sparql: Sparkles }
 
 function Row({ c, active, onSelect, onDeleted }: {
   c: PlaygroundConversation; active: boolean; onSelect: (id: string) => void; onDeleted: (id: string) => void
@@ -82,7 +80,6 @@ function Row({ c, active, onSelect, onDeleted }: {
                               active && "bg-accent")}>
           <span className="truncate text-sm">{title}</span>
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {(c.modes ?? []).map((m) => { const Icon = MODE_ICON[m]; return Icon ? <Icon key={m} className="size-3" aria-hidden /> : null })}
             <span className="truncate">{c.mine ? fmtDate(c.updated_at) : `${c.owner} · ${fmtDate(c.updated_at)}`}</span>
             {c.mine && shared && <Users className="size-3 shrink-0" aria-label={t("playground.share.shared")} />}
           </span>

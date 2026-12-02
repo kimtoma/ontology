@@ -5,7 +5,6 @@ export const enAccounts = {
   "auth.denied": "Your role ({role}) cannot do this",
   "auth.loading": "Checking sign-in…",
   "auth.notice.sources": "Your role ({role}) can look at the sources but not add or remove them.",
-  "auth.notice.build": "Your role ({role}) can follow builds and exports but not start them.",
   "auth.notice.review": "Your role ({role}) can read the review items but not decide or apply them.",
   "auth.notice.setup": "Your role ({role}) can look but not add sources or start builds. Ask a project owner for the editor role.",
 
@@ -14,7 +13,7 @@ export const enAccounts = {
   "auth.role.editor": "Editor",
   "auth.role.owner": "Owner",
   "auth.role.admin": "Admin",
-  "auth.role.viewer.hint": "Reads everything, downloads exports, asks the playground",
+  "auth.role.viewer.hint": "Reads everything, downloads exports, asks questions",
   "auth.role.reviewer.hint": "+ decides review items and applies them",
   "auth.role.editor.hint": "+ sources, builds, exports and agent tokens",
   "auth.role.owner.hint": "+ renames and archives the project, manages members, reads its audit log",

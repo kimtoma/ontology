@@ -20,10 +20,12 @@ checklist, the 10-minute path, how to prepare your own files, and a troubleshoot
 
 ![Overview page](docs/screenshots/overview.png)
 
-The web UI's sidebar: the **project switcher** at the top, then **Overview** (what changed,
-what needs you, how far the concepts can be trusted), **Check a claim** (type a sentence, see whether the evidence backs it), **Review** (confirm what the models proposed), **Sources**, **Build**,
-**Ontology**, **Graph**, **Objects** and **Logic** (the [actionable ontology](#actionable-ontology)),
-**Playground**, **Exports**, **Connect** (outside agents over MCP and REST), **Status** and **Settings**. With [accounts](#accounts) on, Settings and
+The web UI's sidebar is flat: the **project switcher** at the top, then seven pages:
+**Overview** (what needs doing, what waits for a person, how far the concepts can be trusted,
+the freshness of each source), **Sources** (register data and documents, start a build),
+**Concepts** (the unified concept list), **Review** (confirm what the models proposed),
+**Ask** (questions answered from the ontology, with sources), **Connect** (outside agents over
+MCP and REST, tokens, a download of the latest export) and **Settings**. With [accounts](#accounts) on, Settings and
 **Users** are shown to admins only. Before the first build, the Overview is the
 five-step **Get started** checklist; afterwards the checklist stays under
 **Settings → Setup guide** (`/ui/setup`).
@@ -100,7 +102,7 @@ The [guide](docs/GUIDE.md#3-before-you-start) has a checklist with "how to check
   time per provider, builds with the time of every step, exports and opens the web UI.
   `--resume` continues an interrupted build, `--replace` replaces sources of the same name
   that hold other data, and `--no-open` keeps the browser closed. Then look at
-  **Ontology → Graph → Playground**.
+  **Concepts → Ask**.
 
 <details>
 <summary>Manual steps (what init/demo do)</summary>
@@ -408,13 +410,13 @@ re-reads the images already stored so they get a description.
                                              |
                                    merge -> snapshot (revision N)
                                              |
-                  web UI: Ontology, Graph, Playground      export -> exports/rNNNN/
+                  web UI: Concepts, Ask                export -> exports/rNNNN/
                                                            (TTL, JSON-LD, GraphML, Ossie, OKF)
 ```
 
-`uv run onto build` (or **Start build** in the web UI) runs every registered source
-in one run and saves one snapshot. Each step's time is shown live in the CLI and on the
-Build page.
+`uv run onto build` (or **Build the ontology** on the Sources page) runs every registered source
+in one run and saves one snapshot. Each step's time is shown live in the CLI and in the
+run sheet of the web UI.
 
 1. **Terms (structured).** Each structured source is loaded into its own Postgres
    database. The engine ingests the catalog and compiles a semantic layer: business Terms
@@ -496,14 +498,14 @@ Four layers sit on top of a build:
 
 | Layer | What it is | Where |
 |---|---|---|
-| **Objects** | A class bound to one source table becomes an *object type*: its rows are objects, with a key column, a title column and links (foreign keys) to other types. Proposed after every build, confirmed in **Review** (category *Object types*). | **Objects** page, `onto object`, `GET /api/objects/...` |
-| **Functions** | Computed values and yes/no checks on one object, written in a small expression language (no code runs): `청구금액 - coalesce(수납금액, 0)`, `수납상태 != "완납" and 연체일수() > 0`. | **Logic** page, `onto logic`, agent tool `call_function` |
-| **Actions** | A change a person (or an agent) makes to one object: parameters, preconditions, effects (`set` a column or an *operational* property such as a reminder stage), notifications, who may run it, approval (`none`, `reviewer` or `owner`, optionally only `when` an expression holds) and an agent policy (`none`, `propose`, `execute`). | object page buttons, `onto action`, agent tools `preview_action` / `submit_action` |
-| **Workflows** | A schedule (`daily 02:00`, `hourly`, `weekly MON 09:00`), an `on_action` trigger or a manual run that goes through the objects of a type (`where` a condition holds) and runs `if` / `action` / `notify` steps on each. | **Logic** page (Workflows tab), `onto workflow` |
+| **Objects** | A class bound to one source table becomes an *object type*: its rows are objects, with a key column, a title column and links (foreign keys) to other types. Proposed after every build, confirmed with `onto object bind`. | `onto object`, `GET /api/objects/...` |
+| **Functions** | Computed values and yes/no checks on one object, written in a small expression language (no code runs): `청구금액 - coalesce(수납금액, 0)`, `수납상태 != "완납" and 연체일수() > 0`. | `onto logic`, agent tool `call_function` |
+| **Actions** | A change a person (or an agent) makes to one object: parameters, preconditions, effects (`set` a column or an *operational* property such as a reminder stage), notifications, who may run it, approval (`none`, `reviewer` or `owner`, optionally only `when` an expression holds) and an agent policy (`none`, `propose`, `execute`). | `onto action`, agent tools `preview_action` / `submit_action` |
+| **Workflows** | A schedule (`daily 02:00`, `hourly`, `weekly MON 09:00`), an `on_action` trigger or a manual run that goes through the objects of a type (`where` a condition holds) and runs `if` / `action` / `notify` steps on each. | `onto workflow` |
 
 **Sources are never written.** An action's effects go to Ontology's edit layer (SQLite)
 and are shown over the source row when an object is read; every applied run can be
-reverted. When the source value changes after an edit, the object page marks a
+reverted. When the source value changes after an edit, reading the object marks a
 *conflict*. Writing back to an outside system is not part of this release.
 
 Definitions are **versioned and governed**: a spec is saved as a `draft`, then `active`
@@ -527,7 +529,7 @@ The quickstart sample set ships the logic of its 청구수납규정 (제6조 연
 
 ```bash
 uv run onto demo --set quickstart --no-open          # build first
-uv run onto object types                              # confirm the proposals in Review, or:
+uv run onto object types                              # list the proposals, then bind them:
 uv run onto object bind invoices && uv run onto object bind contracts && uv run onto object bind customers
 uv run onto logic apply -f samples/quickstart/logic/functions.yaml
 for f in 미수금 연체일수 연체여부 남은일수 미수청구건수; do uv run onto logic activate function $f; done
@@ -551,7 +553,7 @@ uv run onto action runs --status pending_approval     # stage 4 waits for an own
 
 #### Approvals
 
-A run that needs approval waits as `pending_approval` (**Review → Approvals**, `onto action
+A run that needs approval waits as `pending_approval` (`onto action
 runs --status pending_approval`). Approving evaluates the preconditions again on the
 current data and the current version of the action; a run whose precondition no longer
 holds fails instead of being applied. Who may approve: the run's approval role
@@ -587,20 +589,20 @@ the run fails (`activator_not_allowed`) until an owner activates the workflow ag
 
 #### Logic from documents
 
-`onto logic extract` (or **Logic → Extract from documents**) starts a `logic` run: the
+`onto logic extract` starts a `logic` run: the
 rule and process concepts the build found in your documents, with their verified evidence
 quotes, the object types and the existing definitions go to the chat model, which proposes
 functions, actions and workflows. Every proposal is validated against the ontology: valid
 ones are *ready*, the others are kept with their errors (*needs an edit*, for example a
-due-date column the data does not have). Review them in **Review → Logic proposals**:
-accept (a `draft` definition is saved), edit and accept, or reject; activation stays a
+due-date column the data does not have). List them with `onto logic candidates` and
+`onto logic accept|reject`: accept (a `draft` definition is saved) or reject; activation stays a
 separate step. **Cost:** the run makes one chat call per batch of up to 12 concepts (at
 most 80 concepts per run), so it spends tokens like a small build step; nothing runs
 until you start it.
 
 #### Skills for agents
 
-**Connect → Export skill** (`onto skill export`, `GET /api/logic/skill.zip`) downloads the
+`onto skill export` (`GET /api/logic/skill.zip`) downloads the
 active definitions as an Agent Skill (a folder an agent loads, led by `SKILL.md`):
 
 ```
@@ -725,7 +727,7 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto ontology revisions [--limit N]` / `diff [--from R] [--to R]` | Lists the revisions; what changed between two of them (default: previous -> latest). |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | Lists or searches the concepts, a page at a time (the Ontology page's table). |
 | `onto ontology concept <id> [--revision R]` | One concept: definitions, synonyms, rejected aliases, alignments with their status, evidence quotes and review decisions. |
-| `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | The Graph page's nodes and edges (`--out` writes the JSON). |
+| `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | The graph's nodes and edges (`--out` writes the JSON). |
 | `onto review list [--category C] [--status pending\|decided\|all] [--page P] [--size N] [--json]` | Lists the review inbox (proposals, axioms, unaligned, aliases, stale sources), a page at a time. |
 | `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | Records or removes a person's decision on one item. |
 | `onto apply [--force]` | Writes the pending decisions into a new revision (decisions, merge, snapshot) without any model call; with nothing pending it writes none (`--force` writes one anyway). |
@@ -981,14 +983,16 @@ one (403 `revision_pinned`). Each token may make 120 requests a minute
 capped at 1 MB (413). Every tool call is recorded (`agent usage`); tokens are never logged
 and only their SHA-256 is stored. The Host and cross-origin checks of the service still
 apply. The web UI's **Connect** page (`/ui/connect`) does the same without a terminal:
-it shows these endpoints, creates, rotates and revokes tokens, and fills these snippets with
-a new token the one time it is shown.
+it shows these endpoints, creates, rotates and revokes tokens (scopes *read* and *propose*), fills these snippets with
+a new token the one time it is shown, lists the usage, and has one **Download latest revision**
+button that downloads the files of the latest export as a zip (it exports first when the
+latest revision has no export yet).
 
 **Token scopes.** Every token reads (`read`). `propose` also lets the agent submit actions,
 and every such run waits for a person's approval (the action's approval role, else a
-reviewer), and propose synonyms, definitions and conflicts (above). `execute` (only an owner may create or rotate such a token) runs actions under
-their own approval rules. An allow-list (`--action NAME`, or the action checkboxes on the
-Connect page) limits the write scopes to those actions. A token can never do more than an
+reviewer), and propose synonyms, definitions and conflicts (above). `execute` (only an owner may create or rotate such a token; the web UI offers it for
+existing tokens only, create one with `onto agent tokens create --scope execute`) runs actions under
+their own approval rules. An allow-list (`--action NAME`) limits the write scopes to those actions. A token can never do more than an
 action's agent policy allows (`none` refuses, `propose` always waits for approval) nor
 more than its creator's current role. `submit_action` calls are also written to the audit
 log. The agent's request is recorded as `agent:<token id>` for the token's creator, who
@@ -1033,13 +1037,17 @@ from its `.prev-*` backup when the service starts, or by the next export.
 
 ### Playground
 
+The web UI's **Ask** page is the chat only: a conversation thread, answers with their
+sources, a history of conversations and sharing a conversation. SQL, SPARQL and the index
+are available from the CLI and the HTTP API.
+
 - **Chat** answers questions about the latest snapshot. It retrieves the most relevant
   elements (Terms, concepts, rules, relations, evidence) and cites them; each citation
-  opens the concept on the Ontology page or in the graph. Its system prompt answers in
+  opens the concept beside the answer. Its system prompt answers in
   Korean, like the sample data. Conversations are stored per workspace.
-- **SQL** turns a question into SQL through the engine's NL-to-SQL agent, runs it against
+- **SQL** (CLI and API) turns a question into SQL through the engine's NL-to-SQL agent, runs it against
   a structured source and shows the table.
-- **SPARQL** runs read-only queries with rdflib over the snapshot's Turtle in up to two
+- **SPARQL** (CLI and API) runs read-only queries with rdflib over the snapshot's Turtle in up to two
   worker processes (spawn context). The limits are 10 s per query, 500 rows and 2
   concurrent queries. Past the deadline the worker is killed and the query answers 408, so
   a query that never reads the graph also stops. A worker above 1024 MB resident memory
@@ -1482,8 +1490,6 @@ with reduced motion). Geometry, colours and usage rules are in
 link-preview tags (`og:url`, `og:image`, `twitter:image`) into absolute URLs.
 
 ![Get started checklist](docs/screenshots/home.png)
-![Graph page](docs/screenshots/graph.png)
-![Exports page](docs/screenshots/exports.png)
 
 ## Credits and licences
 

@@ -11,8 +11,6 @@ import {
 /** The display name of a review item (concept, alias or source). */
 export function itemName(item: ReviewItem): string {
   if (item.category === "aliases") return item.alias ?? item.id
-  if (item.category === "objects") return item.object_type?.label || item.id.replace(/^ob:/, "")
-  if (item.category === "logic") return item.logic?.label || item.logic?.name || item.id.replace(/^lg:/, "")
   if (item.category === "stale_sources") return item.source?.name ?? item.id.replace(/^src:/, "")
   return item.concept?.name ?? item.id
 }
@@ -39,9 +37,6 @@ export function suggestedRelation(item: ReviewItem): AcceptRelation {
 export function primaryDecision(item: ReviewItem, key: "a" | "r"): DecideArgs["decision"] | null {
   if (item.category === "stale_sources") return null
   if (item.category === "unaligned") return key === "a" ? "acknowledge" : null
-  // a logic candidate that needs an edit, or an object type without a key, cannot be accepted as it is
-  if (key === "a" && item.category === "logic" && !item.logic?.ready) return null
-  if (key === "a" && item.category === "objects" && !item.object_type?.key) return null
   return key === "a" ? "accept" : "reject"
 }
 
@@ -49,8 +44,6 @@ export interface DecideArgs {
   item: ReviewItem
   decision: DecisionValue
   relation?: AcceptRelation
-  /** logic accept: the edited spec (YAML) */
-  spec?: string
   /** definitions accept: the text to save, and whether the model drafted it */
   text?: string
   drafted?: boolean
@@ -62,9 +55,8 @@ export function useReviewActions() {
   const qc = useQueryClient()
   const [announcement, setAnnouncement] = useState("")
   const decide = useMutation({
-    mutationFn: ({ item, decision, relation, spec, text, drafted }: DecideArgs) =>
+    mutationFn: ({ item, decision, relation, text, drafted }: DecideArgs) =>
       api.decide(item.id, relation && isAlignment(item) ? { decision, relation }
-        : spec !== undefined && item.category === "logic" ? { decision, spec }
         : text !== undefined && item.category === "definitions" ? { decision, text, drafted: !!drafted }
         : { decision }),
     onSuccess: (res, { item, decision }) => {

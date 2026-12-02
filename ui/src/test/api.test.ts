@@ -21,17 +21,6 @@ describe("api client", () => {
     expect(err).toMatchObject({ status: 409, code: "run_active", message: "busy" })
   })
 
-  it("reads an export file as text whatever its content type, errors still as ApiError", async () => {
-    mockFetch({
-      "GET /exports/r0002/okf/validation.json": () =>
-        new Response('{"ok": true}', { headers: { "content-type": "application/json" } }),
-      "GET /exports/r0002/gone.ttl": () => new Response(JSON.stringify({ error: "not_found", detail: "no file" }),
-                                                       { status: 404, headers: { "content-type": "application/json" } }),
-    })
-    expect(await api.exportText("r0002", "okf/validation.json")).toBe('{"ok": true}')
-    await expect(api.exportText("r0002", "gone.ttl")).rejects.toMatchObject({ status: 404, code: "not_found", message: "no file" })
-  })
-
   it("posts the unified run bodies", async () => {
     const { calls } = mockFetch({ "POST /runs": { run_id: "r" } })
     await api.startRun({ kind: "build", sources: ["hanbit"], resume: true })
@@ -43,7 +32,7 @@ describe("api client", () => {
     expect(headers["content-type"]).toBe("application/json")
   })
 
-  it("builds the ontology query strings and export paths", async () => {
+  it("builds the ontology query strings and the export zip path", async () => {
     mockFetch({
       "GET /ontology/concepts": { items: [], total: 0, page: 1, size: 30, pages: 1, revision: 2 },
       "GET /ontology/concepts/term-a": { id: "term-a" },
@@ -56,9 +45,6 @@ describe("api client", () => {
     expect(urls[0]).toBe(`/api/ontology/concepts?page=2&size=30&q=${encodeURIComponent("계약")}&origin=aligned&revision=2`)
     expect(urls[1]).toBe("/api/ontology/concepts/term-a?revision=2")
     expect(urls[2]).toBe("/api/sources/a%20b?drop_db=true")
-    // every segment encoded, the separators kept (Hangul OKF file names)
-    expect(api.exportFileUrl("r0002", "okf/concepts/계약상태.md"))
-      .toBe(`/api/exports/r0002/okf/concepts/${encodeURIComponent("계약상태.md")}`)
     expect(api.exportZipUrl("r0002")).toBe("/api/exports/r0002.zip")
   })
 
@@ -88,11 +74,17 @@ describe("concept ids of playground chips", () => {
 
 describe("legacy routes", () => {
   it("send old links to the new pages", () => {
-    expect(legacyTarget("/runs", "?run=x")).toBe("/build?run=x")
+    expect(legacyTarget("/runs", "?run=x")).toBe("/sources")
+    expect(legacyTarget("/build", "")).toBe("/sources")
+    expect(legacyTarget("/status", "")).toBe("/sources")
+    expect(legacyTarget("/exports", "")).toBe("/connect")
+    expect(legacyTarget("/verify", "")).toBe("/playground")
     expect(legacyTarget("/settings", "")).toBeNull()  // a real page now
     expect(legacyTarget("/concepts", "?concept=abc")).toBe("/ontology?concept=concept-abc")
     expect(legacyTarget("/concepts", "?concept=term-a&q=x")).toBe("/ontology?concept=term-a&q=x")
     expect(legacyTarget("/concepts", "")).toBe("/ontology")
-    expect(legacyTarget("/graph", "")).toBeNull()
+    expect(legacyTarget("/graph", "")).toBe("/ontology")
+    expect(legacyTarget("/objects", "")).toBeNull()
+    expect(legacyTarget("/logic", "")).toBeNull()
   })
 })

@@ -5,7 +5,7 @@ built and exported once).
 
 Run with: ONTOLOGY_INTEGRATION=1 uv run pytest -m integration tests/test_ui_smoke.py
 (browsers: ``uv run playwright install chromium``). With ``ONTOLOGY_SCREENSHOTS=1`` the
-last test also rewrites ``docs/screenshots/{home,overview,review,ontology,graph,exports}.png``
+last test also rewrites ``docs/screenshots/{home,overview,review,ontology}.png``
 and ``home-building.png`` (it starts one rebuild and shoots the checklist while it runs and shows its progress),
 with their Korean ``*.ko.png`` versions at 1280 px. ``home-start.png`` shows the checklist
 before any data, so ``test_screenshot_home_start`` runs only against a service with no
@@ -31,22 +31,16 @@ pytestmark = pytest.mark.integration
 #: A project API path in the browser: `/api/projects/<slug>/...` (or the `/api/...` alias).
 API = r".*/api(?:/projects/[a-z][a-z0-9-]+)?"
 
-#: Headless Chromium has no GPU: software WebGL (SwiftShader through ANGLE) for the 3D map.
-GL_ARGS = ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader"]
 VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
 ROUTES = (
-    "verify",
-    "review",
     "sources",
-    "build",
     "ontology",
-    "graph",
+    "review",
     "playground",
-    "exports",
-    "status",
+    "connect",
     "settings",
 )
-#: sidebar entries (data-nav): the Overview (/ui/) comes first; the first-run checklist
+#: sidebar entries (data-nav), flat: the Overview (/ui/) comes first; the first-run checklist
 #: ("Get started", /ui/setup) is not in the sidebar
 NAV_IDS = ("overview", *ROUTES)
 STEPS = ["models", "sources", "build", "explore", "export"]
@@ -75,7 +69,6 @@ OVERFLOWING = """() => {
   }
   return bad.slice(0, 10);
 }"""
-STATS = "window.__ontologyGraphStats"
 SCREENSHOTS = Path(__file__).resolve().parents[1] / "docs" / "screenshots"
 
 
@@ -102,7 +95,7 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=GL_ARGS)
+        browser = p.chromium.launch()
         yield browser
         browser.close()
 
@@ -122,13 +115,13 @@ def assert_fits(page, where):
 
 
 @pytest.mark.parametrize("name", list(VIEWPORTS))
-def test_shell_sources_and_status(live, browser, name):
+def test_shell_and_sources(live, browser, name):
     url, sources, _ = live
     page = new_page(browser, VIEWPORTS[name])
     page.goto(f"{url}/")
     # / -> /ui/ (server) -> /ui/p/<default> (the UI): the Overview once a snapshot exists
     page.wait_for_url(re.compile(r".*/ui/p/[a-z][a-z0-9-]+$"))
-    page.locator("#overview #ops-ontology").wait_for()
+    page.locator("#overview #ops-trust").wait_for()
     assert page.locator("#checklist").count() == 0
     page.goto(f"{url}/ui/sources")
     rows = page.locator("#sources-table tbody tr[data-source]")
@@ -151,17 +144,13 @@ def test_shell_sources_and_status(live, browser, name):
         # the sidebar is a sheet: hidden until the trigger opens it
         assert sidebar.count() == 0 or not sidebar.is_visible()
         page.get_by_role("button", name="Toggle menu").click()
-        page.locator("[data-mobile=true] a[data-nav=status]").click()
+        page.locator("[data-mobile=true] a[data-nav=connect]").click()
     else:
         assert sidebar.is_visible()
-        page.locator("a[data-nav=status]").click()
-    checks = page.locator("#status-table [data-check]")
-    checks.first.wait_for()
-    names = checks.evaluate_all("cs => cs.map(c => c.dataset.check)")
-    assert {"backend", "postgres", "kordoc"} <= set(names), names
-    assert page.locator("#status-meta").get_by_text("Chat").is_visible()
-    assert page.get_by_role("combobox").count() == 0  # read-only: no provider switching
-    assert_fits(page, f"status at {name}")
+        page.locator("a[data-nav=connect]").click()
+    page.locator("#connect-endpoints").wait_for()
+    page.locator("#btn-download-latest").wait_for()
+    assert_fits(page, f"connect at {name}")
 
     # the add dialog: kind selector and the kordoc hint
     page.goto(f"{url}/ui/sources")
@@ -318,40 +307,19 @@ def test_overview_renders_after_a_snapshot(live, browser, name, lang):
     page.goto(f"{url}/ui/?lang={lang}")
     page.locator("main h1", has_text="개요" if lang == "ko" else "Overview").wait_for()
     assert page.locator("#checklist").count() == 0
-    for card in (
-        "ops-ontology",
-        "ops-review",
-        "ops-quality",
-        "ops-sources",
-        "ops-activity",
-        "ops-notices",
-    ):
+    for card in ("ops-review", "ops-sources", "ops-notices", "ops-trust"):
         page.locator(f"#{card}").wait_for()
-    assert page.locator("#ops-revision").get_attribute("data-revision") == str(summary["revision"])
-    page.locator("#ops-delta[data-to]").wait_for(timeout=15000)
+    for gone in ("ops-ontology", "ops-quality", "ops-activity"):
+        assert page.locator(f"#{gone}").count() == 0, gone
     page.locator("#ops-freshness [data-source], #ops-sources p").first.wait_for(timeout=30000)
-    page.locator("#ops-quality-list [data-check]").first.wait_for(timeout=15000)
     page.wait_for_timeout(300)
     assert_fits(page, f"overview {lang} at {name}")
-    # the notices (Apply, Export, an old build) come first, above the fold on a desktop;
-    # on wide screens the left column is not stretched to the confirmation card's height
+    # the notices (Apply, Export, an old build) come first, above the fold on a desktop
     order = page.locator("#overview > [id^=ops-]").evaluate_all("es => es.map(e => e.id)")
-    assert order == [
-        "ops-notices",
-        "ops-ontology",
-        "ops-review",
-        "ops-quality",
-        "ops-sources",
-        "ops-activity",
-    ]
+    assert order == ["ops-notices", "ops-trust", "ops-review", "ops-sources"]
     if name == "desktop":
         notices = page.locator("#ops-notices").bounding_box()
         assert notices["y"] + 40 < VIEWPORTS[name][1], notices
-        ontology = page.locator("#ops-ontology").bounding_box()
-        sources = page.locator("#ops-quality").bounding_box()
-        review = page.locator("#ops-review").bounding_box()
-        assert sources["y"] < ontology["y"] + ontology["height"] + 40, (ontology, sources)
-        assert abs(review["y"] - ontology["y"]) < 2 and review["x"] > ontology["x"]
     # the nav: Overview first, Review with the pending count
     if name == "mobile":
         page.get_by_role("button", name="메뉴 열기/닫기" if lang == "ko" else "Toggle menu").click()
@@ -459,9 +427,7 @@ def test_review_accept_then_apply_flow(live, browser):
         "axioms",
         "unaligned",
         "aliases",
-        "objects",
-        "logic",
-        "approvals",
+        "agent",
         "stale_sources",
         "definitions",
         "folds",
@@ -671,8 +637,7 @@ def test_concept_detail_shows_evidence(live, browser):
     page.locator("#drawer .quote").first.wait_for()
     assert f"concept={target['id']}" in page.url
     assert page.locator("#drawer [data-section=evidence]").get_by_text("Evidence").count() >= 1
-    link = page.locator("#concept-graph-link")
-    assert link.get_attribute("href") == f"/ui/graph?focus={quote(target['id'], safe='')}"
+    assert page.locator("#concept-graph-link").count() == 0  # the graph page is gone
     # an aligned Term shows its merged concepts and columns
     aligned = [i for i in items if i["origin"] == "aligned"]
     if aligned:
@@ -683,275 +648,20 @@ def test_concept_detail_shows_evidence(live, browser):
     page.close()
 
 
-def test_build_page_lists_runs_and_streams_the_log(live, browser):
+def test_sources_page_starts_a_build(live, browser):
     url, _, _ = live
     page = new_page(browser, VIEWPORTS["desktop"])
-    page.goto(f"{url}/ui/build")
+    page.goto(f"{url}/ui/sources")
     page.locator("#btn-build").wait_for()
-    assert page.locator("#btn-export").is_enabled()
-    row = page.locator("#runs-table tbody tr[data-kind=build]").first
-    row.wait_for()
-    row.click()
-    page.locator("#live-status[data-ended=true]").wait_for(timeout=30000)
-    groups = page.locator("#live-steps [data-group]").evaluate_all(
-        "gs => gs.map(g => g.dataset.group)"
-    )
-    assert any(g.startswith("structured:") for g in groups), groups
-    assert any(g.startswith("documents:") for g in groups), groups
-    assert {"align", "merge", "snapshot"} <= set(groups), groups
-    # plain labels; the raw step ids only in their own muted mono spans
-    assert page.locator("#live-steps [data-step-id]").count() > 0
-    steps = page.locator("#live-steps").evaluate(
-        "el => { const c = el.cloneNode(true); c.querySelectorAll('[data-step-id]')"
-        ".forEach(e => e.remove()); document.body.appendChild(c); const t = c.innerText;"
-        " c.remove(); return t }"
-    )
-    ids = page.locator("#live-steps [data-step-id]").all_inner_texts()
-    assert any(i.startswith("structured:") for i in ids) and "compile" in ids, ids
-    for label in (
-        "Load tables",
-        "Compile business concepts (LLM)",
-        "Extract concepts (LLM)",
-        "Match document concepts to table concepts",
-        "Build the unified ontology",
-        "Save revision",
-    ):
-        assert label in steps, (label, steps)
-    assert "structured:" not in steps and ":compile" not in steps, steps
-    assert page.locator("#live-total").inner_text().startswith("Started")
-    assert page.locator("#live-log[role=log]").inner_text().strip()
-    assert page.errors == []
-    page.close()
-
-
-def test_graph_explore_and_3d_map(live, browser):
-    url, _, _ = live
-    graph = httpx.get(f"{url}/api/ontology/graph").json()
-    if len(graph["nodes"]) < 60:
-        pytest.skip("needs the hanbit + hanbit-docs data (>= 60 graph nodes)")
-    page = new_page(browser, VIEWPORTS["desktop"])
-
-    # Explore (default): a center and its neighbours, drawn by Cytoscape
-    page.goto(f"{url}/ui/graph")
-    page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
-    assert page.get_attribute("#graph-page", "data-view") == "explore"
-    page.locator("#graph-canvas canvas").first.wait_for()
-    stats = page.evaluate(STATS)
-    assert stats["view"] == "explore" and stats["depth"] == 1 and stats["center"], stats
-    assert "evidence" not in stats["rels"], stats
-    page.locator(f"#graph-detail[data-node='{stats['center']}']").wait_for()  # its card is open
-    for key in ("document", "aligned"):
-        assert page.locator(f"#graph-legend [data-legend={key}]").count() == 1
-
-    page.click("#graph-depth [data-depth='2']")
-    page.wait_for_function(f"{STATS}.depth === 2 && {STATS}.nodes >= {stats['nodes']}")
-    assert "depth=2" in page.url
-    page.click("#graph-rels [data-rel=evidence]")
-    page.wait_for_function(f"{STATS}.rels.includes('evidence')")
-    assert "rel=" in page.url
-    page.click("#graph-legend [data-legend=document]")  # dims, never hides
-    page.wait_for_function(f"{STATS}.dimmed > 0")
-    assert page.get_attribute("#graph-legend [data-legend=document]", "aria-pressed") == "false"
-    assert "f=document" in page.url
-    page.locator("[data-filter=document] button").click()
-    page.wait_for_function(f"{STATS}.dimmed === 0")
-
-    # recenter from the card, then back
-    first = page.locator("#graph-detail [data-section^=neighbours-] button").first
-    first.click()
-    page.click("#graph-explore-here")
-    page.wait_for_function(f"{STATS}.center !== {stats['center']!r}")
-    page.click("#graph-back")
-    page.wait_for_function(f"{STATS}.center === {stats['center']!r}")
-
-    term = next(n for n in graph["nodes"] if n["origin"] == "aligned")
-    page.goto(f"{url}/ui/graph?focus={term['id']}")
-    page.wait_for_function(f"{STATS} && {STATS}.center === {term['id']!r}", timeout=30000)
-    detail = page.locator("#graph-detail")
-    detail.wait_for(timeout=30000)
-    assert term["label"] in detail.inner_text()
-    assert detail.get_attribute("data-origin") == "aligned"
-    detail.locator("[data-section=evidence]").wait_for()  # the concept detail loaded
-    assert page.evaluate(NO_HSCROLL)
-
-    # the toolbar keeps search and the three views on one row
-    search_box = page.locator("#graph-search-open").bounding_box()
-    views_box = page.locator("#graph-views").bounding_box()
-    assert (
-        abs(search_box["y"] + search_box["height"] / 2 - views_box["y"] - views_box["height"] / 2)
-        < 4
-    )
-
-    # Mind map: the server's tree, branches that open and close, the indented tree in step
-    page.goto(f"{url}/ui/graph?view=mindmap")
-    page.wait_for_function(
-        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
-    )
-    page.locator("#graph-canvas canvas").first.wait_for()
-    mind = page.evaluate(STATS)
-    assert mind["group"] == "source" and mind["open"] >= 2, mind
-    closed = page.locator("#graph-tree [data-tree-toggle][aria-expanded=false]").first
-    branch = closed.get_attribute("data-tree-toggle")
-    closed.click()
-    page.wait_for_function(f"{STATS}.nodes > {mind['nodes']}")
-    toggle = page.locator(f"#graph-tree [data-tree-toggle='{branch}']")
-    assert toggle.get_attribute("aria-expanded") == "true"
-    page.locator("#graph-tree [data-ref]").first.click()  # a concept opens its card
-    page.locator("#graph-detail").wait_for()
-    page.wait_for_function(f"{STATS}.selected >= 1")
-    page.click("#graph-collapse-all")
-    page.wait_for_function(f"{STATS}.open === 1")
-    page.click("#graph-expand-all")
-    page.wait_for_function(f"{STATS}.open > {mind['open']}")
-    page.click("#graph-mind-groups [data-group=term]")
-    page.wait_for_function(f"{STATS}.group === 'term' && {STATS}.nodes > 1", timeout=30000)
-    assert "group=term" in page.url
-    page.click("#graph-mind-groups [data-group=isa]")
-    page.wait_for_function(f"{STATS}.group === 'isa' && {STATS}.nodes > 1", timeout=30000)
-    page.locator("#graph-tree [data-ref]").first.click()
-    ref = page.locator("#graph-detail").get_attribute("data-node")
-    page.click("#graph-explore-here")  # switches to Explore around it
-    page.wait_for_function(f"{STATS}.view === 'explore' && {STATS}.center === {ref!r}")
-    assert page.evaluate(NO_HSCROLL)
-
-    # 3D map: the whole graph, unchanged
-    page.goto(f"{url}/ui/graph?view=3d")
-    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
-    assert page.get_attribute("#graph-page", "data-renderer") == "3d"  # WebGL, not the fallback
-    canvas = page.locator("#graph-canvas canvas")
-    canvas.first.wait_for()
-    assert canvas.first.bounding_box()["width"] >= 1000  # full-bleed under the header
-    stats = page.evaluate(STATS)
-    assert stats["nodes"] >= 60 and stats["links"] >= 40, stats
-    assert stats["origins"].get("document", 0) >= 1 and stats["origins"].get("aligned", 0) >= 1
-    assert stats["rings"] == stats["origins"]["aligned"], stats  # aligned Terms are ringed
-
-    page.click("#layer-structured")
-    page.wait_for_function(f"{STATS}.layers.join() === 'structured'")
-    structured = page.evaluate(STATS)
-    assert structured["nodes"] < stats["nodes"], structured
-    page.click("#layer-aligned")
-    page.wait_for_function(f"{STATS}.layers.join() === 'aligned'")
-    assert page.evaluate(STATS)["origins"].get("aligned", 0) >= 1
-    page.click("#layer-all")
-    page.wait_for_function(f"{STATS}.nodes === {stats['nodes']}")
-    page.click("#layer-evidence")  # adds the source documents
-    page.wait_for_function(f"{STATS}.nodes > {stats['nodes']}")
-    assert "evidence=1" in page.url
-
-    # an old link with ?renderer=2d still opens the 3D map's 2D fallback
-    page.goto(f"{url}/ui/graph?renderer=2d&layer=documents")
-    page.wait_for_function(f"{STATS} && {STATS}.renderer === '2d'", timeout=30000)
-    assert page.evaluate(STATS)["layers"] == ["documents"]
-    assert page.locator("#graph-2d-badge").is_visible()
-    assert page.evaluate(NO_HSCROLL)
-    assert page.errors == []
-    page.close()
-
-
-def test_graph_mobile_sheets(live, browser):
-    url, _, _ = live
-    page = new_page(browser, VIEWPORTS["mobile"])
-    page.goto(f"{url}/ui/graph")
-    page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
-    page.click("#graph-controls-open")
-    page.locator("[data-slot=sheet-content] #graph-controls #graph-depth").wait_for()  # Explore
-    assert page.evaluate(NO_HSCROLL)
-    page.goto(f"{url}/ui/graph?view=mindmap")  # the tree is a drawer
-    page.wait_for_function(
-        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
-    )
-    page.click("#graph-tree-open")
-    page.locator("[data-slot=sheet-content] #graph-tree").wait_for()
-    assert page.evaluate(NO_HSCROLL)
-    page.goto(f"{url}/ui/graph?view=3d")
-    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
-    page.click("#graph-controls-open")
-    page.locator("[data-slot=sheet-content] #graph-controls #graph-layers").wait_for()
-    assert page.evaluate(NO_HSCROLL)
-    assert page.errors == []
-    page.close()
-
-
-@pytest.mark.parametrize("name", ["desktop", "mobile"])
-def test_playground_sparql_example_shows_rows(live, browser, name):
-    url, _, _ = live
-    page = new_page(browser, VIEWPORTS[name])
-    page.goto(f"{url}/ui/playground?tab=sparql")
-    page.locator("#playground-bar #conversation-title").wait_for()  # the console's title bar
-    if name == "desktop":  # the provider and model sit in the bar from the md width up
-        page.locator("#playground-provider").wait_for()
-        # a console: conversations left, side panel right (opened from the bar when closed)
-        page.locator("#history-pane #playground-history").wait_for()
-        if page.locator("#panel-pane").count() == 0:
-            page.click("#panel-toggle")
-        page.click("#panel-pane [data-panel-tab=graph]")
-        page.locator("#inspector-graph canvas").first.wait_for(timeout=30000)
-    # one conversation: no tabs, a mode switch in the input box pinned to the foot of the page
-    modes = page.locator("#playground-mode [role=radio]").evaluate_all(
-        "ms => ms.map(m => m.dataset.mode)"
-    )
-    assert modes == ["auto", "chat", "sql", "sparql"], modes
-    assert page.locator("#playground-mode [data-mode=sparql]").get_attribute("aria-checked") == (
-        "true"
-    )
-    assert page.locator("#playground-tabs").count() == 0
-    # the examples are written from this project's ontology; a general one is still listed
-    page.locator("#playground-start [data-suggest=chat] [data-suggestion]").first.wait_for()
-    page.click("#sparql-example")
-    page.click("[role=option][data-example=classes]")
-    assert "owl:Class" in page.input_value("#chat-input")
-    page.click("#chat-send")
-    result = page.locator("#sparql-result[data-type=SELECT]")
-    result.wait_for(timeout=30000)
-    rows = int(result.locator("[data-rows]").get_attribute("data-rows"))
-    assert rows >= 1
-    assert result.locator("tbody tr").count() >= 1
-    assert "onto:" in result.locator("tbody tr").first.inner_text()
-    # an invalid query shows the parser error instead of rows
-    page.fill("#chat-input", "SELECT * WHERE {")
-    page.click("#chat-send")
-    page.locator("#sparql-error").wait_for()
-    for mode in ("chat", "auto"):
-        page.click(f"#playground-mode [data-mode={mode}]")
-        assert_fits(page, f"the {mode} mode at {name}")
-    box = page.locator("#playground-composer").bounding_box()
-    assert abs(box["y"] + box["height"] - page.viewport_size["height"]) <= 1, box
-    assert page.errors == []
-    page.close()
-
-
-def test_exports_show_ossie_and_okf_with_validation(live, browser):
-    url, _, _ = live
-    exports = httpx.get(f"{url}/api/exports").json()["exports"]
-    latest = next((e for e in exports if {"ossie", "okf"} <= {d["name"] for d in e["dirs"]}), None)
-    if latest is None:
-        pytest.skip("no export with ossie/ and okf/ (uv run onto export)")
-    page = new_page(browser, VIEWPORTS["desktop"])
-    page.goto(f"{url}/ui/exports")
-    card = page.locator(f"[data-export={latest['dir']}]")
-    card.wait_for()
-    for sub in ("ossie", "okf"):
-        assert card.locator(f"[data-dir={sub}]").count() == 1
-        card.locator(f"[data-validation={sub}][data-ok=true]").first.wait_for()
-    assert card.locator("[data-ok=false]").count() == 0
-    # expand okf/ and preview a Hangul-named concept file
-    card.locator("[data-dir=okf] > summary").click()
-    hangul = next(f for f in latest["dirs"] if f["name"] == "okf")["files"]
-    concept = next(f for f in hangul if f.startswith("concepts/") and not f.isascii())
-    card.locator(f"[data-preview='okf/{concept}']").click()
-    preview = page.locator("#file-preview")
-    preview.wait_for()
-    assert "type:" in preview.inner_text()
-    page.keyboard.press("Escape")
-    card.locator("[data-preview='ontology.ttl']").click()
-    page.locator("#file-preview").get_by_text("@prefix").first.wait_for()
-    assert page.errors == []
+    for gone in ("build", "status", "exports", "verify", "graph"):
+        page.goto(f"{url}/ui/{gone}")  # old links land on the page that took over
+        page.locator("main h1").first.wait_for()
+        assert not page.url.rstrip("/").endswith(f"/{gone}"), page.url
     page.close()
 
 
 #: Korean headings of the pages checked in Korean (?lang=ko)
-KO_PAGES = {"": "개요", "setup": "시작하기", "review": "검토", "sources": "소스", "build": "빌드"}
+KO_PAGES = {"": "개요", "setup": "시작하기", "review": "검토", "sources": "소스", "connect": "연결"}
 
 
 @pytest.mark.parametrize("name", ["mobile", "desktop"])
@@ -963,12 +673,12 @@ def test_korean_pages_fit(live, browser, name):
         page.locator("main h1", has_text=heading).wait_for()
         assert page.evaluate("document.documentElement.lang") == "ko"
         if path == "":
-            page.locator("#ops-activity").wait_for(timeout=15000)
+            page.locator("#ops-review").wait_for(timeout=15000)
         if path == "setup":
             page.locator("[data-step=export]:not([data-state=checking])").wait_for(timeout=15000)
             assert page.locator("#checklist-progress").inner_text().startswith("5단계 중")
-        if path == "build":
-            page.locator("#runs-table").wait_for()
+        if path == "connect":
+            page.locator("#connect-endpoints").wait_for()
         assert_fits(page, f"/{path}?lang=ko at {name}")
     # the sidebar labels (open on mobile) are Korean too and fit
     if name == "mobile":
@@ -1107,7 +817,7 @@ KO_FORBIDDEN = (
     "Load sample data",
     "Add source",
     "Build ontology",
-    "Open exports",
+    "Download latest revision",
     "Service status",
     "Change theme",
     "Main menu",
@@ -1132,15 +842,13 @@ def test_korean_pages_have_no_english_ui_labels(live, browser):
     url, _, _ = live
     page = new_page(browser, VIEWPORTS["desktop"], locale="ko-KR")
     checks = {
-        "": "#ops-activity",
+        "": "#ops-trust",
         "setup": "[data-step=export]:not([data-state=checking])",
         "review": "#review-tabs",
         "sources": "#sources-table",
-        "build": "#runs-table",
         "ontology": "#concept-list [data-concept]",
         "playground": "main h1",
-        "exports": "main h1",
-        "status": "main h1",
+        "connect": "#connect-endpoints",
     }
     found = []
     for path, ready in checks.items():
@@ -1149,12 +857,6 @@ def test_korean_pages_have_no_english_ui_labels(live, browser):
         page.wait_for_timeout(300)
         text = page.evaluate(UI_TEXT)
         found += [f"/{path}: {w}" for w in KO_FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", text)]
-    # a dialog and the live run sheet (their close buttons are labelled too)
-    page.goto(f"{url}/ui/build?lang=ko")
-    page.locator("#runs-table tbody tr[data-kind=build]").first.click()
-    page.locator("#live-status[data-ended=true]").wait_for(timeout=30000)
-    text = page.evaluate(UI_TEXT)
-    found += [f"run sheet: {w}" for w in KO_FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", text)]
     assert found == []
     assert page.errors == []
     page.close()
@@ -1193,11 +895,9 @@ def test_screenshots(live, browser):
     page.emulate_media(color_scheme="light")
     shots = {
         "home": ("/ui/setup", "[data-step=export]:not([data-state=checking])"),
-        "overview": ("/ui/", "#ops-delta[data-to]"),
+        "overview": ("/ui/", "#ops-trust-bar"),
         "review": ("/ui/review", "#review-list [data-review-item]"),
         "ontology": ("/ui/ontology", "#concept-list [data-concept]"),
-        "graph": ("/ui/graph", "#graph-detail[data-node]"),  # Explore, its center's card open
-        "exports": ("/ui/exports", "[data-validation=okf][data-ok=true]"),
     }
     for (name, (path, ready)), lang in [
         (shot, lang) for lang in ("en", "ko") for shot in shots.items()
@@ -1206,14 +906,6 @@ def test_screenshots(live, browser):
         page.locator(ready).first.wait_for(timeout=30000)
         if name == "overview":  # the source freshness check answers last
             page.locator("#ops-freshness [data-source]").first.wait_for(timeout=60000)
-        if name == "graph":
-            page.wait_for_function(
-                f"{STATS} && {STATS}.view === 'explore' && {STATS}.nodes > 0", timeout=30000
-            )
-            page.locator("#graph-canvas canvas").first.wait_for()
-            page.wait_for_timeout(3000)  # the force layout has settled
-        if name == "exports":
-            page.locator("[data-dir=ossie] > summary").first.click()
         page.wait_for_timeout(500)
         _shoot(page, name, lang)
 

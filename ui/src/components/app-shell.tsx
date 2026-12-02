@@ -36,15 +36,15 @@ function StatusBadge() {
     ok: "bg-success", warn: "bg-warning", error: "bg-destructive", pending: "bg-muted-foreground",
   }
   return (
-    <Link to="/status" id="status-badge" data-status={tone}
+    <div id="status-badge" role="status" data-status={tone}
           title={t("shell.status.title")}
           aria-label={t("shell.status.aria", { label })}
           className="inline-flex h-8 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
-                     outline-none hover:bg-gray-100 focus-visible:focus-ring">
+                     outline-none">
       <span className={cn("size-2 rounded-full", dot[tone])} aria-hidden />
       <span>{label}</span>
       {data?.providers && <span className="hidden text-muted-foreground sm:inline">· {data.providers.chat_provider}</span>}
-    </Link>
+    </div>
   )
 }
 
@@ -92,8 +92,7 @@ function SidebarUserArea() {
 function ReviewBadge({ sr = false }: { sr?: boolean }) {
   const t = useT()
   const { data } = usePendingCount()
-  // inbox items and the action runs that wait for the caller's approval
-  const n = (data?.pending ?? 0) + (data?.approvals ?? 0)
+  const n = data?.pending ?? 0
   if (!n) return null
   // the visible badge sits outside the link; the link itself carries the count for readers
   if (sr) {
@@ -212,8 +211,8 @@ function Crumbs() {
 export function AppShell() {
   const pathname = pagePathname(useLocation().pathname)
   const slug = useProject()?.slug
-  // the graph canvas and the playground's panes fill the area under the header
-  const fullBleed = pathname.startsWith("/graph") || pathname.startsWith("/playground")
+  // the playground's panes fill the area under the header
+  const fullBleed = pathname.startsWith("/playground")
   const wide = typeof window === "undefined" || window.innerWidth >= 1024
   // the language switch remounts the tree: keep the user's collapsed/expanded choice (sidebar cookie)
   const saved = typeof document === "undefined" ? undefined

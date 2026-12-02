@@ -51,21 +51,8 @@ export function snippet(id: SnippetId, ep: Endpoints, token: string, query = "co
   ].join("\n")
 }
 
-/** The parameter names of a tool's input schema, required ones first. */
-export function toolParams(schema: { properties?: Record<string, unknown>; required?: string[] }) {
-  const required = new Set(schema.required ?? [])
-  return Object.keys(schema.properties ?? {})
-    .map((name) => ({ name, required: required.has(name) }))
-    .sort((a, b) => Number(b.required) - Number(a.required))
-}
-
 /** The broadest scope of a token: read, propose or execute (older services: read). */
 export function tokenScope(token: Pick<AgentToken, "scopes">): TokenScope {
   const scopes = token.scopes ?? []
   return scopes.includes("execute") ? "execute" : scopes.includes("propose") ? "propose" : "read"
 }
-
-/** The actions a token is limited to (its `action:<name>` scopes); empty = no limit. */
-export const tokenActions = (token: Pick<AgentToken, "scopes">) =>
-  (token.scopes ?? []).filter((s) => s.startsWith("action:")).map((s) => s.slice(7))
-

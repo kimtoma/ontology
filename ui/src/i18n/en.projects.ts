@@ -23,7 +23,7 @@ export const enProjects = {
   "projects.unarchive.aria": "Unarchive {name}",
   "projects.archive.defaultHint": "The default project cannot be archived",
   "projects.archive.title": "Archive {name}?",
-  "projects.archive.body": "The project becomes read-only: its data stays, but sources, builds, decisions and exports cannot change until you unarchive it. The playground keeps working.",
+  "projects.archive.body": "The project becomes read-only: its data stays, but sources, builds, decisions and exports cannot change until you unarchive it. Ask keeps working.",
   "projects.unarchive.title": "Unarchive {name}?",
   "projects.unarchive.body": "The project can be changed again.",
   "projects.archived.done": "Archived {name}",
@@ -67,7 +67,7 @@ export const enProjects = {
   "projects.error.unknown_project": "This project does not exist any more.",
 
   "projects.banner.title": "{name} is archived.",
-  "projects.banner.body": "It is read-only: you can look and ask in the playground, but not change it.",
+  "projects.banner.body": "It is read-only: you can look and ask questions, but not change it.",
   "projects.banner.manage": "Unarchive on the Projects page",
   "projects.readOnly": "Read-only: this project is archived",
 

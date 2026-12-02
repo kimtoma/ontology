@@ -6,7 +6,6 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "auth.denied": "현재 역할({role})로는 할 수 없습니다",
   "auth.loading": "로그인 상태 확인 중…",
   "auth.notice.sources": "현재 역할({role})로는 소스를 볼 수만 있고 추가하거나 삭제할 수 없습니다.",
-  "auth.notice.build": "현재 역할({role})로는 빌드와 내보내기를 볼 수만 있고 시작할 수 없습니다.",
   "auth.notice.review": "현재 역할({role})로는 검토 항목을 볼 수만 있고 결정하거나 적용할 수 없습니다.",
   "auth.notice.setup": "현재 역할({role})로는 볼 수만 있고 소스 추가나 빌드는 할 수 없습니다. 프로젝트 소유자에게 편집자 역할을 요청하세요.",
 
@@ -15,7 +14,7 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "auth.role.editor": "편집자",
   "auth.role.owner": "소유자",
   "auth.role.admin": "관리자",
-  "auth.role.viewer.hint": "모든 내용 보기, 내보내기 내려받기, 플레이그라운드 질문",
+  "auth.role.viewer.hint": "모든 내용 보기, 내보내기 내려받기, 질문",
   "auth.role.reviewer.hint": "+ 검토 항목 결정과 적용",
   "auth.role.editor.hint": "+ 소스, 빌드, 내보내기, 연결 토큰",
   "auth.role.owner.hint": "+ 프로젝트 이름 변경·보관, 멤버 관리, 감사 로그 보기",

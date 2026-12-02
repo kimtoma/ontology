@@ -125,21 +125,19 @@ describe("API base", () => {
   it("sends project-scoped calls to /api/projects/<slug> and keeps installation-wide ones", async () => {
     const { calls } = mockFetch({
       "GET /sources": { sources: [] }, "GET /status": STATUS,
-      "POST /playground/sparql": { columns: [], rows: [], truncated: false, elapsed_ms: 1 },
+      "GET /playground/suggestions": { revision: 1, lang: "en", chat: { examples: [], placeholder: "" } },
       "GET /projects": { projects: [MAIN], default: "main" },
     })
     setCurrentProject("contracts")
     await api.sources()
     await api.status()
-    await api.playground.sparql({ query: "SELECT * WHERE {}" })
+    await api.playground.suggestions("en").catch(() => undefined)
     await api.projects.list()
     expect(calls.map((c) => c.url)).toEqual([
-      "/api/projects/contracts/sources", "/api/status", "/api/projects/contracts/playground/sparql", "/api/projects",
+      "/api/projects/contracts/sources", "/api/status", "/api/projects/contracts/playground/suggestions?lang=en", "/api/projects",
     ])
     expect(api.runEventsUrl("run-1")).toBe("/api/projects/contracts/runs/run-1/events")
     expect(api.exportZipUrl("r0003")).toBe("/api/projects/contracts/exports/r0003.zip")
-    expect(api.exportFileUrl("r0003", "rdf/계약.ttl")).toBe(
-      "/api/projects/contracts/exports/r0003/rdf/%EA%B3%84%EC%95%BD.ttl")
     setCurrentProject(null)
     expect(api.runEventsUrl("run-1")).toBe("/api/runs/run-1/events")
   })
@@ -152,11 +150,6 @@ describe("API base", () => {
     expect(keys.sources).toEqual(["p", "b", "sources"])
     expect(keys.status).toEqual(["status"])
     expect(keys.projects).toEqual(["projects"])
-  })
-
-  it("says in the UI language that a project has no structured source for data questions", () => {
-    const err = new ApiError("this project has no built structured source", 400, "no_structured_source")
-    expect(errorMessage(err)).toMatch(/no built structured source .*Sources page/)
   })
 
   it("says in the UI language that an archived project is read-only", () => {
@@ -205,13 +198,13 @@ describe("routing", () => {
     await waitFor(() => expect(where()).toBe("/p/main/sources?lang=ko#top"))
   })
 
-  it("opens the default project's home for /ui/ and maps /runs to its build page", async () => {
+  it("opens the default project's home for /ui/ and maps /runs to the sources page", async () => {
     mockFetch(routes([MAIN, OLD]))
     const first = renderApp("/")
     await waitFor(() => expect(where()).toBe("/p/main"))
     first.unmount()
     renderApp("/runs?run=r1")
-    await waitFor(() => expect(where()).toBe("/p/main/build?run=r1"))
+    await waitFor(() => expect(where()).toBe("/p/main/sources"))
   })
 
   it("redirects an unknown project to the default project with a notice", async () => {
@@ -220,6 +213,24 @@ describe("routing", () => {
     await waitFor(() => expect(where()).toBe("/p/main/review"))
     expect(await screen.findByText(/There is no project "ghost"/)).toBeInTheDocument()
   })
+
+  it.each([
+    ["/p/main/build", "/p/main/sources"], ["/p/main/status", "/p/main/sources"],
+    ["/p/main/exports", "/p/main/connect"], ["/p/main/verify", "/p/main/playground"],
+    ["/p/main/graph", "/p/main/ontology"],
+  ])("sends the removed page %s to %s", async (from, to) => {
+    mockFetch(routes([MAIN, OLD]))
+    renderApp(from)
+    await waitFor(() => expect(where()).toBe(to))
+  })
+
+  it.each(["/p/main/objects", "/p/main/objects/customer/1", "/p/main/logic"])(
+    "shows the missing-page state for the removed page %s", async (path) => {
+      mockFetch(routes([MAIN, OLD]))
+      renderApp(path)
+      expect(await screen.findByText("Page not found")).toBeInTheDocument()
+      expect(where()).toBe(path)
+    })
 
   it("links the sidebar pages under the current project and names it in the breadcrumb", async () => {
     mockFetch(routes([MAIN, OLD]))

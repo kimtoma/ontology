@@ -5,13 +5,12 @@ import { Toaster } from "sonner"
 
 import { AppShell } from "@/components/app-shell"
 import { CommandMenu } from "@/components/command-menu"
-import BuildPage from "@/pages/build"
 import { NAV } from "@/components/nav"
 import { setLang } from "@/i18n/core"
 import { en } from "@/i18n/en"
 import { koOps } from "@/i18n/ko.ops"
 import type { ReviewItem, Run } from "@/lib/api"
-import { ago, deltaSummary, freshnessText, opsNotices } from "@/lib/ops"
+import { ago, freshnessText, opsNotices } from "@/lib/ops"
 import OntologyPage from "@/pages/ontology"
 import IndexPage from "@/pages/overview"
 import ReviewPage from "@/pages/review"
@@ -51,7 +50,7 @@ const DIFF = {
             totals: { added: 1, removed: 0 } },
   sources: { added: [], removed: [] }, counts_delta: { classes: -1 },
 }
-const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, objects: 0, logic: 0, stale_sources: 1, definitions: 0, folds: 3, agent: 0, total: axioms + 2 })
+const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, stale_sources: 1, definitions: 0, folds: 3, agent: 0, total: axioms + 2 })
 const item = (n: number): ReviewItem => ({
   id: `ax:c${n}`, category: "axioms",
   concept: { id: `c${n}`, node: `concept-c${n}`, name: `계약ID${n}`, kind: "attribute", source: "quick-docs", definition: "계약 식별자." },
@@ -73,19 +72,9 @@ const DECISION = (n: number, relation = "related") => ({
   decided_by: "local", decided_at: NOW, applied_revision: null,
 })
 
-const QUALITY = {
-  revision: 3, concepts: 22,
-  checks: [
-    { id: "connected", passed: 20, total: 22, share: 0.9091, missing: 2,
-      items: [{ id: "concept-x", label: "실주", kind: "entity", source: "docs" }, { id: "concept-y", label: "상태", kind: "attribute", source: "docs" }] },
-    { id: "defined", passed: 21, total: 22, share: 0.9545, missing: 1, items: [{ id: "concept-x", label: "실주", kind: "entity", source: "docs" }] },
-    { id: "evidenced", passed: 0, total: 0, share: null, missing: 0, items: [] },
-  ],
-}
-
 function dashboardRoutes(over: Record<string, unknown> = {}) {
   return {
-    "GET /status": STATUS, "GET /ontology": SUMMARY, "GET /ontology/diff": DIFF, "GET /ontology/quality": QUALITY,
+    "GET /status": STATUS, "GET /ontology": SUMMARY, "GET /ontology/diff": DIFF,
     "GET /ontology/revisions": { revisions: [{ revision: 3, run_kind: "apply", created_at: NOW, run_id: "r3", counts: {}, sources: [] }] },
     "GET /review": LISTING([item(1), item(2)]),
     "GET /review/pending-count": { pending: 4, counts: COUNTS(2), unapplied: 2 },
@@ -112,14 +101,10 @@ describe("Overview (/)", () => {
     renderPage(<IndexPage />)
     expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument()
     expect(document.getElementById("checklist")).toBeNull()
-    const ontology = await screen.findByRole("region", { name: "Ontology" })
-    expect(within(ontology).getByText("Revision 3")).toBeInTheDocument()
-    expect(within(ontology).getByText("by applying decisions")).toBeInTheDocument()
-    expect(within(ontology).getByText("22")).toBeInTheDocument()
-    await waitFor(() => expect(document.querySelector("[data-delta=added]")).toHaveTextContent("+1 class added"))
-    expect(document.querySelector("[data-delta=removed]")).toHaveTextContent("−1 class removed")
-    expect(document.querySelector("[data-delta=changed]")).toHaveTextContent("~1 class changed")
-    expect(screen.getByRole("link", { name: /View changes/ })).toHaveAttribute("href", "/ontology?changed=3")
+    // the trust bar stays, the ontology, quality and activity cards are gone
+    expect(await screen.findByRole("region", { name: "Trust" })).toBeInTheDocument()
+    for (const gone of ["ops-ontology", "ops-delta", "ops-quality", "ops-activity"]) expect(document.getElementById(gone)).toBeNull()
+    expect(document.getElementById("btn-check-claim")).toBeNull()
     // needs confirmation: counts and the top items with their actions
     const review = screen.getByRole("region", { name: "Needs your confirmation" })
     expect(await within(review).findByText("계약ID1")).toBeInTheDocument()
@@ -129,8 +114,7 @@ describe("Overview (/)", () => {
     const sources = screen.getByRole("region", { name: "Sources" })
     expect(await within(sources).findByText("3 files added, 1 changed")).toBeInTheDocument()
     expect(within(sources).getByRole("button", { name: /Build changed sources/ })).toBeInTheDocument()
-    // activity with the apply label, notices with the apply banner and the export notice
-    expect(await screen.findByText("Apply decisions", { selector: "#ops-activity-list span" })).toBeInTheDocument()
+    // notices with the apply banner and the export notice
     expect(await screen.findByText("2 decisions not applied yet")).toBeInTheDocument()
     expect(screen.getByText("The latest export is revision 2, the ontology is at revision 3.")).toBeInTheDocument()
   })
@@ -248,7 +232,7 @@ describe("Review page", () => {
     renderPage(<><ReviewPage /><Toaster /></>, "/review")
     const tabs = await screen.findAllByRole("tab")
     expect(tabs.map((x) => x.getAttribute("data-tab"))).toEqual(
-      ["proposals", "axioms", "unaligned", "aliases", "objects", "logic", "approvals", "agent", "stale_sources", "definitions", "folds"])
+      ["proposals", "axioms", "unaligned", "aliases", "agent", "stale_sources", "definitions", "folds"])
     await waitFor(() => expect(screen.getByRole("tab", { name: /Merged/ })).toHaveTextContent("3"))
     // no category in the URL: the first waiting one with items, never the merges
     expect(screen.getByRole("tab", { name: /Relations/ })).toHaveAttribute("aria-selected", "true")
@@ -293,7 +277,7 @@ describe("Review page", () => {
 
   it("shows the empty state with the last-checked time", async () => {
     mockFetch(dashboardRoutes({
-      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, objects: 0, logic: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }),
+      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }),
       "GET /review/pending-count": { pending: 0, counts: { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, folds: 0, total: 0 }, unapplied: 0 },
     }))
     renderPage(<ReviewPage />, "/review")
@@ -312,31 +296,12 @@ describe("Overview fixes", () => {
     renderPage(<IndexPage />)
     const review = await screen.findByRole("region", { name: "Needs your confirmation" })
     const ids = [...document.querySelectorAll("#overview > [id^=ops-]")].map((e) => e.id)
-    expect(ids).toEqual(["ops-notices", "ops-trust", "ops-ontology", "ops-review", "ops-quality", "ops-sources", "ops-activity"])
+    expect(ids).toEqual(["ops-notices", "ops-trust", "ops-review", "ops-sources"])
     const card = (await within(review).findByText("계약ID1")).closest<HTMLElement>("[data-review-item]")!
     expect(within(card).getByRole("button", { name: "Accept" })).toHaveAttribute("title", "Accept as “related to”")
     await user.click(within(card).getByRole("button", { name: "Accept" }))
     await waitFor(() => expect(card).toHaveAttribute("data-decided", "accept"))
     expect(JSON.parse(String(calls.find((c) => c.method === "POST")!.init?.body))).toEqual({ decision: "accept", relation: "related" })
-    // singular counts
-    await waitFor(() => expect(document.getElementById("ops-delta")).toHaveTextContent("1 merge change"))
-  })
-
-  it("shows how complete the ontology is and what to fill in", async () => {
-    const user = userEvent.setup()
-    mockFetch(dashboardRoutes())
-    renderPage(<IndexPage />)
-    const card = await screen.findByRole("region", { name: "Completeness" })
-    await waitFor(() => expect(card.querySelector("[data-check=connected]")).not.toBeNull())
-    const connected = card.querySelector<HTMLElement>("[data-check=connected]")!
-    expect(connected).toHaveTextContent("90% · 20/22")
-    expect(within(connected).getByRole("progressbar", { name: "Connected" })).toHaveAttribute("aria-valuenow", "90")
-    await user.click(within(connected).getByText("2 concepts to fill in"))
-    expect(within(connected).getByRole("link", { name: "실주" })).toHaveAttribute("href", expect.stringContaining("/ontology?concept=concept-x"))
-    expect(within(card.querySelector<HTMLElement>("[data-check=defined]")!).getByText("1 concept to fill in")).toBeInTheDocument()
-    // a check that applies to nothing shows no number, and no data check without structured data
-    expect(card.querySelector("[data-check=evidenced]")).toHaveTextContent("—")
-    expect(card.querySelector("[data-check=grounded]")).toBeNull()
   })
 
   it("says when another run blocks the apply", async () => {
@@ -349,12 +314,13 @@ describe("Overview fixes", () => {
     expect(await screen.findByText("Another run is active: try again when it ends.")).toBeInTheDocument()
   })
 
-  it("links an old build with no changed source to the Build page", () => {
+  it("shows an old build with no changed source as a plain notice", () => {
     const now = new Date(NOW).getTime() + 86_400_000
     const run: Run = { id: "b", kind: "build", status: "succeeded", started_at: NOW, finished_at: NOW, error: null,
                        params: {}, managed: true, steps: [], progress: {}, source: null }
     expect(opsNotices({ runs: [run], freshness: [], now: now + 6 * 86_400_000 })[0]).toMatchObject(
-      { id: "old-build", action: "open-build", text: "The last build was 7 days ago. Sources may have changed since." })
+      { id: "old-build", text: "The last build was 7 days ago. Sources may have changed since." })
+    expect(opsNotices({ runs: [run], freshness: [], now: now + 6 * 86_400_000 })[0].action).toBeUndefined()
     expect(ago(NOW, now)).toBe("1 day ago")
   })
 })
@@ -434,45 +400,12 @@ describe("Revision changes, paging, labels", () => {
     expect(Object.entries(koOps).filter(([, v]) => particle.test(v)).map(([k]) => k)).toEqual([])
   })
 
-  it("reads the Overview delta and applied decisions in Korean without particles after numbers", async () => {
+  it("reads applied decisions in Korean without particles after numbers", async () => {
     setLang("ko", false)
     const applied = { ...DECISION(1), applied_revision: 3 }
     mockFetch(dashboardRoutes({ "GET /review": LISTING([{ ...item(1), decision: applied as never }]) }))
     renderPage(<IndexPage />)
-    await waitFor(() => expect(document.getElementById("ops-delta")).toHaveTextContent("리비전 2 기준:"))
-    expect(document.querySelector("[data-delta=added]")).toHaveTextContent("클래스 추가 1건")
-    expect(document.querySelector("[data-delta=changed]")).toHaveTextContent("클래스 변경 1건")
-    expect(document.getElementById("ops-delta")).toHaveTextContent("병합 변경 1건")
     await waitFor(() => expect(document.querySelector("#ops-review-top [data-decision=accept]")).toHaveTextContent("리비전 3 적용"))
-  })
-
-  it("pluralises the English counts with one helper", async () => {
-    const two = { ...DIFF,
-      classes: { ...DIFF.classes, totals: { added: 2, removed: 0, changed: 3 } },
-      axioms: { ...DIFF.axioms, totals: { added: 1, removed: 0, changed: 0 } },
-      merges: { ...DIFF.merges, totals: { added: 1, removed: 1 } } }
-    mockFetch(dashboardRoutes({ "GET /ontology/diff": two }))
-    renderPage(<IndexPage />)
-    await waitFor(() => expect(document.querySelector("[data-delta=added]")).toHaveTextContent("+2 classes added"))
-    expect(document.querySelector("[data-delta=removed]")).toBeNull()
-    expect(document.querySelector("[data-delta=changed]")).toHaveTextContent("~3 classes changed")
-    expect(document.getElementById("ops-delta")).toHaveTextContent("1 relation change")
-    expect(document.getElementById("ops-delta")).toHaveTextContent("2 merge changes")
-  })
-
-  it("shows only the nonzero class deltas, and no changes when all are zero", async () => {
-    const some = { ...DIFF, classes: { ...DIFF.classes, totals: { added: 2, removed: 0, changed: 0 } } }
-    mockFetch(dashboardRoutes({ "GET /ontology/diff": some }))
-    const { unmount } = renderPage(<IndexPage />)
-    await waitFor(() => expect(document.querySelector("[data-delta=added]")).toHaveTextContent("+2 classes added"))
-    expect(document.querySelector("[data-delta=removed]")).toBeNull()
-    expect(document.querySelector("[data-delta=changed]")).toBeNull()
-    unmount()
-    const none = { ...DIFF, classes: { ...DIFF.classes, totals: { added: 0, removed: 0, changed: 0 } } }
-    mockFetch(dashboardRoutes({ "GET /ontology/diff": none }))
-    renderPage(<IndexPage />)
-    await waitFor(() => expect(document.getElementById("ops-delta")).toHaveTextContent("Since revision 2: no changes to the classes."))
-    expect(document.querySelector("[data-delta]")).toBeNull()
   })
 
   it("names the changed fields of a class in words", async () => {
@@ -501,18 +434,6 @@ describe("Revision changes, paging, labels", () => {
     expect(within(row).getByRole("button", { name: "Build changed sources" })).toBeInTheDocument()
   })
 
-  it("labels apply runs on the Build page", async () => {
-    mockFetch({
-      "GET /sources": { sources: [] }, "GET /status": STATUS,
-      "GET /runs": { runs: [{ id: "a1", kind: "apply", status: "succeeded", started_at: NOW, finished_at: NOW, error: null,
-                              params: {}, managed: true, steps: [], progress: {}, source: null }] },
-    })
-    renderPage(<BuildPage />, "/build")
-    await waitFor(() => expect(document.querySelector("#runs-table tr[data-kind=apply]")).not.toBeNull())
-    const row = document.querySelector<HTMLElement>("#runs-table tr[data-kind=apply]")!
-    expect(row).toHaveTextContent("Apply decisions")
-  })
-
   it("offers the setup guide in the command menu", async () => {
     const user = userEvent.setup()
     renderPage(<CommandMenu />)
@@ -522,13 +443,24 @@ describe("Revision changes, paging, labels", () => {
 })
 
 describe("Navigation", () => {
-  it("lists Overview and Review first and Settings last; Get started is gone", () => {
-    expect(NAV.map((n) => n.id)).toEqual(
-      ["overview", "verify", "review", "sources", "build", "ontology", "graph", "objects", "logic", "playground", "exports", "connect",
-       "status", "settings"])
+  it("has exactly seven flat entries: Overview, Sources, Concepts, Review, Ask, Connect, Settings", () => {
+    expect(NAV.map((n) => [n.id, n.path])).toEqual([
+      ["overview", "/"], ["sources", "/sources"], ["ontology", "/ontology"], ["review", "/review"],
+      ["playground", "/playground"], ["connect", "/connect"], ["settings", "/settings"],
+    ])
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Sources", "Concepts", "Review", "Ask", "Connect", "Settings"])
     setLang("ko", false)
-    expect(NAV.map((n) => n.label)).toEqual(
-      ["개요", "주장 검증", "검토", "소스", "빌드", "온톨로지", "그래프", "개체", "로직", "플레이그라운드", "내보내기", "연결", "상태", "설정"])
+    expect(NAV.map((n) => n.label)).toEqual(["개요", "소스", "개념", "검토", "질문", "연결", "설정"])
+  })
+
+  it("renders those seven entries flat in the sidebar, with no tab bar", async () => {
+    mockFetch(dashboardRoutes())
+    renderPage(<Routes><Route element={<AppShell />}><Route index element={<p>x</p>} /></Route></Routes>)
+    await screen.findByText("4", { selector: "#review-badge" })
+    const nav = [...document.querySelectorAll("[data-nav]")].map((e) => e.getAttribute("data-nav"))
+    expect(nav).toEqual(["overview", "sources", "ontology", "review", "playground", "connect", "settings"])
+    expect(document.querySelectorAll("[data-sidebar=group]")).toHaveLength(1)
+    expect(document.querySelector("[role=tablist]")).toBeNull()
   })
 
   it("badges Review with the pending count", async () => {
@@ -612,8 +544,7 @@ describe("ops helpers", () => {
     expect(opsNotices({ runs: [{ ...old, status: "failed" }] })[0]).toMatchObject({ id: "failed", tone: "error", runId: "b" })
   })
 
-  it("summarise a diff and a relative time", () => {
-    expect(deltaSummary(DIFF as never)).toEqual({ added: 1, removed: 1, changed: 1, axioms: 0, merges: 1 })
+  it("write a relative time", () => {
     const t0 = new Date(NOW).getTime()
     expect(ago(NOW, t0 + 30_000)).toBe("just now")
     expect(ago(NOW, t0 + 5 * 60_000)).toBe("5 min ago")

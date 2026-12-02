@@ -20,9 +20,11 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 
 ![개요 페이지](docs/screenshots/overview.ko.png)
 
-웹 UI의 사이드바: 맨 위 **프로젝트 전환**, 그 아래 **개요**(무엇이 바뀌었고 무엇을 확인해야
-하는지, 개념을 얼마나 믿을 수 있는지), **주장 검증**(문장을 입력하면 근거가 뒷받침하는지 확인), **검토**(모델이 제안한 것을 확인), **소스**, **빌드**, **온톨로지**, **그래프**,
-**개체**와 **로직**([실행 가능한 온톨로지](#실행-가능한-온톨로지)), **플레이그라운드**, **내보내기**, **연결**(MCP·REST로 외부 에이전트 연결), **상태**, **설정**.
+웹 UI의 사이드바는 그룹 없이 평평합니다. 맨 위 **프로젝트 전환**, 그 아래 일곱 페이지:
+**개요**(무엇을 해야 하는지, 사람을 기다리는 것, 개념을 얼마나 믿을 수 있는지, 소스별 최신 상태),
+**소스**(데이터·문서 등록, 빌드 시작), **개념**(통합 개념 목록), **검토**(모델이 제안한 것을 확인),
+**질문**(온톨로지로 답하고 출처를 보여 주는 질문), **연결**(MCP·REST로 외부 에이전트 연결, 토큰,
+최신 내보내기 내려받기), **설정**.
 [계정](#계정)을 켜면 설정과 **사용자**는 관리자에게만 보입니다. 첫 빌드 전에는 개요 자리에
 다섯 단계 **시작하기** 체크리스트가 나오고, 그 뒤에는 **설정 → 설치 안내**(`/ui/setup`)에서 다시 볼 수 있습니다.
 
@@ -94,7 +96,7 @@ uv run onto init        # starts Postgres/Ollama in Docker when needed, picks a 
   `hanbit`, `hanbit-docs`, `hanbit-images`), 제공자별 예상 빌드 시간을 출력한 뒤, 단계마다
   소요 시간을 보여 주며 빌드하고, 내보내기를 하고 웹 UI를 엽니다. `--resume`은 중단된 빌드를
   이어 가고, `--replace`는 같은 이름에 다른 데이터를 가진 소스를 교체하며, `--no-open`은
-  브라우저를 열지 않습니다. 그다음 **온톨로지 → 그래프 → 플레이그라운드** 순서로 살펴보세요.
+  브라우저를 열지 않습니다. 그다음 **개념 → 질문** 순서로 살펴보세요.
 
 <details>
 <summary>수동 단계 (init/demo가 하는 일)</summary>
@@ -387,12 +389,12 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
                                              |
                                    merge -> snapshot (revision N)
                                              |
-                  web UI: Ontology, Graph, Playground      export -> exports/rNNNN/
+                  web UI: Concepts, Ask                export -> exports/rNNNN/
                                                            (TTL, JSON-LD, GraphML, Ossie, OKF)
 ```
 
-`uv run onto build`(또는 웹 UI의 **빌드 시작**)는 등록된 모든 소스를 한 번의 실행으로
-처리하고 스냅샷 하나를 저장합니다. 각 단계의 소요 시간은 CLI와 빌드 페이지에 실시간으로
+`uv run onto build`(또는 소스 페이지의 **온톨로지 빌드**)는 등록된 모든 소스를 한 번의 실행으로
+처리하고 스냅샷 하나를 저장합니다. 각 단계의 소요 시간은 CLI와 웹 UI의 실행 시트에 실시간으로
 표시됩니다.
 
 1. **용어(Term, 정형).** 정형 소스는 각자 자신의 Postgres 데이터베이스에 적재됩니다. 엔진이
@@ -451,14 +453,14 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
 
 | 층 | 무엇인가 | 어디서 |
 |---|---|---|
-| **개체** | 소스 테이블 하나에 연결된 클래스가 *개체 유형*이 됩니다. 행 하나가 개체이고, 키 컬럼·제목 컬럼과 다른 유형으로 가는 링크(외래 키)가 있습니다. 빌드마다 제안되고 **검토**(분류 *개체 유형*)에서 확정합니다. | **개체** 페이지, `onto object`, `GET /api/objects/...` |
-| **펑션** | 개체 하나의 계산값과 예/아니오 판정. 작은 식 언어로 씁니다(코드는 실행되지 않음): `청구금액 - coalesce(수납금액, 0)`, `수납상태 != "완납" and 연체일수() > 0`. | **로직** 페이지, `onto logic`, 에이전트 도구 `call_function` |
-| **액션** | 사람(또는 에이전트)이 개체 하나에 하는 변경: 입력값, 실행 전 조건, 효과(컬럼이나 독촉 단계 같은 *운영 속성*을 `set`), 알림, 실행할 수 있는 역할, 승인(`none`, `reviewer`, `owner`; 식이 참일 때만(`when`)도 가능), 에이전트 정책(`none`, `propose`, `execute`). | 개체 페이지 버튼, `onto action`, 에이전트 도구 `preview_action` / `submit_action` |
-| **워크플로** | 일정(`daily 02:00`, `hourly`, `weekly MON 09:00`), `on_action` 트리거 또는 수동 실행으로 한 유형의 개체를(`where` 조건이 참인 것만) 돌며 각 개체에 `if` / `action` / `notify` 단계를 실행합니다. | **로직** 페이지(워크플로 탭), `onto workflow` |
+| **개체** | 소스 테이블 하나에 연결된 클래스가 *개체 유형*이 됩니다. 행 하나가 개체이고, 키 컬럼·제목 컬럼과 다른 유형으로 가는 링크(외래 키)가 있습니다. 빌드마다 제안되고 `onto object bind`로 확정합니다. | `onto object`, `GET /api/objects/...` |
+| **펑션** | 개체 하나의 계산값과 예/아니오 판정. 작은 식 언어로 씁니다(코드는 실행되지 않음): `청구금액 - coalesce(수납금액, 0)`, `수납상태 != "완납" and 연체일수() > 0`. | `onto logic`, 에이전트 도구 `call_function` |
+| **액션** | 사람(또는 에이전트)이 개체 하나에 하는 변경: 입력값, 실행 전 조건, 효과(컬럼이나 독촉 단계 같은 *운영 속성*을 `set`), 알림, 실행할 수 있는 역할, 승인(`none`, `reviewer`, `owner`; 식이 참일 때만(`when`)도 가능), 에이전트 정책(`none`, `propose`, `execute`). | `onto action`, 에이전트 도구 `preview_action` / `submit_action` |
+| **워크플로** | 일정(`daily 02:00`, `hourly`, `weekly MON 09:00`), `on_action` 트리거 또는 수동 실행으로 한 유형의 개체를(`where` 조건이 참인 것만) 돌며 각 개체에 `if` / `action` / `notify` 단계를 실행합니다. | `onto workflow` |
 
 **소스는 절대 쓰지 않습니다.** 액션의 효과는 Ontology의 수정 기록 계층(SQLite)에 쌓이고,
 개체를 읽을 때 소스 행 위에 덮어 보여 줍니다. 적용된 실행은 모두 되돌릴 수 있습니다. 수정한 뒤
-소스 값이 바뀌면 개체 페이지에 *충돌*로 표시됩니다. 외부 시스템에 다시 쓰는 기능은 이번 릴리스에
+소스 값이 바뀌면 개체를 읽을 때 *충돌*로 표시됩니다. 외부 시스템에 다시 쓰는 기능은 이번 릴리스에
 없습니다.
 
 정의는 **버전으로 관리되는 거버넌스 대상**입니다. 스펙은 `draft`로 저장되고, `active`가 되며(펑션:
@@ -480,7 +482,7 @@ quickstart 샘플 세트에는 청구수납규정(제6조 연체 판정, 제7조
 
 ```bash
 uv run onto demo --set quickstart --no-open          # 먼저 빌드
-uv run onto object types                              # 검토에서 제안을 확정하거나:
+uv run onto object types                              # 제안을 보고 연결합니다:
 uv run onto object bind invoices && uv run onto object bind contracts && uv run onto object bind customers
 uv run onto logic apply -f samples/quickstart/logic/functions.yaml
 for f in 미수금 연체일수 연체여부 남은일수 미수청구건수; do uv run onto logic activate function $f; done
@@ -502,7 +504,7 @@ uv run onto action runs --status pending_approval     # 4단계는 owner 승인 
 
 #### 승인
 
-승인이 필요한 실행은 `pending_approval`로 기다립니다(**검토 → 승인 대기**, `onto action runs
+승인이 필요한 실행은 `pending_approval`로 기다립니다(`onto action runs
 --status pending_approval`). 승인할 때 현재 데이터와 현재 버전의 액션으로 실행 전 조건을 다시
 평가하며, 조건이 더는 맞지 않으면 적용 대신 실패합니다. 승인할 수 있는 사람은 실행의 승인
 역할(`reviewer` 또는 `owner`)입니다. 계정 모드에서는 자기 요청을 스스로 승인할 수 없습니다(4-eyes,
@@ -528,17 +530,17 @@ uv run onto action runs --status pending_approval     # 4단계는 owner 승인 
 
 #### 문서에서 로직 추출
 
-`onto logic extract`(또는 **로직 → 문서에서 추출**)는 `logic` 실행을 시작합니다. 빌드가 문서에서
+`onto logic extract`는 `logic` 실행을 시작합니다. 빌드가 문서에서
 찾은 규칙·절차 개념과 검증된 근거 인용, 개체 유형, 기존 정의를 채팅 모델에 보내고, 모델이 펑션·
 액션·워크플로를 제안합니다. 제안은 모두 온톨로지에 대해 검증됩니다. 통과한 것은 *바로 쓸 수
-있음*, 나머지는 오류와 함께 남습니다(*수정 필요*, 예: 데이터에 없는 지급기한 컬럼). **검토 →
-로직 제안**에서 수락(`draft` 정의 저장), 수정 후 수락, 거절하세요. 활성화는 따로 합니다.
+있음*, 나머지는 오류와 함께 남습니다(*수정 필요*, 예: 데이터에 없는 지급기한 컬럼). `onto logic candidates`로
+보고 `onto logic accept|reject`로 수락(`draft` 정의 저장)하거나 거절하세요. 활성화는 따로 합니다.
 **비용:** 개념 최대 12개 묶음마다 채팅 호출 한 번(실행당 개념 최대 80개)이므로 작은 빌드 단계만큼
 토큰을 씁니다. 시작하기 전에는 아무것도 실행되지 않습니다.
 
 #### 에이전트용 스킬
 
-**연결 → 스킬 내보내기**(`onto skill export`, `GET /api/logic/skill.zip`)는 활성 정의를 Agent
+`onto skill export`(`GET /api/logic/skill.zip`)는 활성 정의를 Agent
 Skill(에이전트가 읽는 폴더, `SKILL.md`가 중심)로 내려받습니다.
 
 ```
@@ -664,7 +666,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto ontology revisions [--limit N]` / `diff [--from R] [--to R]` | 리비전 목록, 두 리비전 사이의 변경 사항(기본: 직전 -> 최신). |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | 개념 목록·검색, 페이지 단위(온톨로지 페이지의 표). |
 | `onto ontology concept <id> [--revision R]` | 개념 하나: 정의, 동의어, 거절된 별칭, 정렬과 상태, 근거 인용, 검토 결정. |
-| `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | 그래프 페이지의 노드와 엣지(`--out`은 JSON을 파일로 저장). |
+| `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | 그래프의 노드와 엣지(`--out`은 JSON을 파일로 저장). |
 | `onto review list [--category C] [--status pending\|decided\|all] [--page P] [--size N] [--json]` | 검토 대기 항목(제안, 관계, 미정렬, 동의어, 바뀐 소스)을 페이지 단위로 보여 줍니다. |
 | `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | 항목 하나에 대한 사람의 결정을 기록하거나 지웁니다(`ag:<id>`는 에이전트 제안, [외부 에이전트 연결](#외부-에이전트-연결) 참고). |
 | `onto apply [--force]` | 대기 중인 결정을 새 리비전에 반영합니다(결정, 병합, 스냅샷). 모델을 호출하지 않습니다. 대기 중인 결정이 없으면 리비전을 만들지 않습니다(`--force`는 강제로 만듦). |
@@ -878,13 +880,13 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 넘으면 429와 `Retry-After`), 요청 본문은 1 MB까지입니다(413). 도구 호출은 모두 기록되며
 (`agent usage`), 토큰은 로그에 남지 않고 SHA-256만 저장됩니다. 서비스의 Host·교차 출처 검사도
 그대로 적용됩니다. 웹 UI의 **연결** 페이지(`/ui/connect`)는 터미널 없이 같은 일을 합니다. 이
-엔드포인트를 보여 주고, 토큰을 만들고 재발급하고 폐기하며, 새 토큰이 한 번 보일 때 이 설정에
-그 토큰을 채워 줍니다.
+엔드포인트를 보여 주고, 토큰(범위 *읽기*·*제안*)을 만들고 재발급하고 폐기하며, 새 토큰이 한 번 보일 때 이 설정에
+그 토큰을 채워 주고, 사용량을 보여 주며, **최신 판 내려받기** 버튼 하나로 최신 내보내기의 파일을 zip으로
+내려받습니다(최신 리비전의 내보내기가 아직 없으면 먼저 내보냅니다).
 
 **토큰 범위.** 모든 토큰은 읽을 수 있습니다(`read`). `propose`는 액션 제출과 동의어·정의·충돌 제안도
 허용하며, 액션 실행은 모두 사람의 승인을 기다립니다(액션의 승인 역할, 없으면 reviewer). `execute`(owner만 이런 토큰을
-만들거나 재발급할 수 있음)는 액션을 각자의 승인 규칙대로 실행합니다. 허용 목록(`--action NAME`
-또는 연결 페이지의 액션 체크박스)은 쓰기 범위를 그 액션으로 제한합니다. 토큰은 액션의 에이전트
+만들거나 재발급할 수 있음. 웹 UI는 기존 토큰에만 표시하고, 만들 때는 `onto agent tokens create --scope execute`)는 액션을 각자의 승인 규칙대로 실행합니다. 허용 목록(`--action NAME`)은 쓰기 범위를 그 액션으로 제한합니다. 토큰은 액션의 에이전트
 정책(`none`은 거부, `propose`는 항상 승인 대기)이나 토큰을 만든 사람의 현재 역할을 넘을 수 없습니다.
 `submit_action` 호출은 감사 로그에도 기록됩니다. 에이전트의 요청은 토큰을 만든 사람 명의의
 `agent:<token id>`로 기록되며, 계정 모드에서는 그 사람이 승인할 수 없습니다([승인](#승인) 참고).
@@ -943,12 +945,15 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 
 ### 플레이그라운드
 
+웹 UI의 **질문** 페이지는 채팅만 제공합니다. 대화 스레드, 출처가 달린 답, 대화 기록, 대화 공유입니다.
+SQL, SPARQL, 인덱스는 CLI와 HTTP API에서 씁니다.
+
 - **채팅**은 최신 스냅샷에 대한 질문에 답합니다. 가장 관련 있는 요소(용어, 개념, 규칙, 관계,
-  근거)를 찾아 인용하며, 인용을 누르면 온톨로지 페이지나 그래프에서 그 개념이 열립니다. 시스템
+  근거)를 찾아 인용하며, 인용을 누르면 답 옆에 그 개념이 열립니다. 시스템
   프롬프트는 샘플 데이터처럼 한국어로 답합니다. 대화는 워크스페이스별로 저장됩니다.
-- **SQL**은 엔진의 자연어→SQL 에이전트로 질문을 SQL로 바꾸고, 정형 소스에서 실행해 표로
+- **SQL**(CLI·API)은 엔진의 자연어→SQL 에이전트로 질문을 SQL로 바꾸고, 정형 소스에서 실행해 표로
   보여 줍니다.
-- **SPARQL**은 스냅샷의 Turtle을 대상으로 rdflib로 최대 두 개의 워커 프로세스(spawn
+- **SPARQL**(CLI·API)은 스냅샷의 Turtle을 대상으로 rdflib로 최대 두 개의 워커 프로세스(spawn
   컨텍스트)에서 읽기 전용 쿼리를 실행합니다. 제한은 쿼리당 10초, 500행, 동시 쿼리 2개입니다.
   기한을 넘기면 워커를 종료하고 408로 응답하므로, 그래프를 읽지 않는 쿼리도 멈춥니다. 상주
   메모리가 1024 MB를 넘은 워커는 종료되고, 쿼리는 413 `sparql_memory_limit`으로 응답합니다.
@@ -1364,8 +1369,6 @@ SVG이고, 색은 `ui/src/index.css`의 `--brand-fg`/`--brand-accent`(라이트�
 `og:image`, `twitter:image`)를 절대 URL로 바꿉니다.
 
 ![시작하기 체크리스트](docs/screenshots/home.ko.png)
-![그래프 페이지](docs/screenshots/graph.ko.png)
-![내보내기 페이지](docs/screenshots/exports.ko.png)
 
 ## 크레딧과 라이선스
 

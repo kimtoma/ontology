@@ -1,8 +1,8 @@
 /* The one client for the Ontology REST API (/api/*). Errors are
    `{error, detail}` with a matching HTTP status; they surface as ApiError. The payloads
-   mirror ontology/web/api.py, web/concepts.py, web/graph.py and web/playground_api.py. */
+   mirror ontology/web/api.py, web/concepts.py and web/playground_api.py. */
 
-import { t, type MessageKey } from "@/i18n/core"
+import { t } from "@/i18n/core"
 import type { Formats } from "@/lib/formats"
 
 export const API = "/api"
@@ -136,8 +136,6 @@ export type ExportFormat = "all" | "rdf" | "ossie" | "okf"
 /** `POST /api/runs` (RunIn in api.py). */
 export type RunRequest =
   | { kind: "build"; sources?: string[] | null; resume?: boolean }
-  /** propose functions, actions and workflows from the documents' rules (logic/extract.py) */
-  | { kind: "logic" }
   | { kind: "export"; revision?: number | null; format?: ExportFormat }
   /** review decisions -> merge -> snapshot, no model call (engine/apply.py) */
   | { kind: "apply"; force?: boolean }
@@ -165,24 +163,6 @@ export interface OntologySummary {
   sources: SnapshotSource[]
   counts: Record<string, number | Record<string, unknown>>
   alignment: Record<string, number>
-}
-
-/** One check of `GET /ontology/quality` (ontology/ontology/quality.py). */
-export interface QualityCheck {
-  id: "connected" | "defined" | "evidenced" | "grounded"
-  passed: number
-  total: number
-  /** passed / total; null when the check applies to nothing */
-  share: number | null
-  missing: number
-  /** the first concepts that do not pass */
-  items: { id: string; label: string; kind: string; source: string }[]
-}
-
-export interface OntologyQuality {
-  revision: number
-  concepts: number
-  checks: QualityCheck[]
 }
 
 export interface AlignmentLink {
@@ -339,47 +319,7 @@ export interface AgentUsage {
   }[]
 }
 
-export type Verdict = "supported" | "contradicted" | "not_found" | "stale"
-
-/** `POST /api/verify` (and the agent tool `verify_claim`): a claim checked against the evidence. */
-export interface VerifyCitation {
-  id: string
-  concept: string
-  quote: string
-  document: string
-  sha256: string
-  page: number | null
-  verified: boolean
-  status: TrustStatus
-}
-
-export interface VerifyResult {
-  verdict: Verdict
-  explanation: string
-  citations: VerifyCitation[]
-  concepts: { id: string; label: string; status: TrustStatus }[]
-  basis: {
-    revision: number | null
-    revision_created_at?: string | null
-    stale_sources: string[] | null
-    stale: boolean | null
-    basis_error?: string
-  }
-  model_called: boolean
-  reason?: string
-  revision?: number | null
-}
-
-export interface AgentTool {
-  name: string
-  description: string
-  inputSchema: { type: string; properties?: Record<string, { type?: string; description?: string }>; required?: string[] }
-}
-
 export interface AgentTools {
-  tools: AgentTool[]
-  /** the tools that change something (they need the propose or execute scope) */
-  write_tools?: string[]
   scopes?: TokenScope[]
   protocol: string
   mcp_path: string
@@ -391,19 +331,19 @@ export interface AgentTools {
 /* --- review inbox, revisions, freshness (web/review.py, revisions.py, freshness.py) -------- */
 
 export type ReviewCategory =
-  | "proposals" | "axioms" | "unaligned" | "aliases" | "objects" | "logic" | "stale_sources"
+  | "proposals" | "axioms" | "unaligned" | "aliases" | "stale_sources"
   | "definitions" | "folds" | "agent"
 /** The review tabs. `definitions` (concepts whose definition is still to write) and `folds`
     (automatic merges a person may reject) are listed only when asked for and never counted
     in the badge total. */
 export const REVIEW_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "definitions", "folds", "agent",
+  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "definitions", "folds", "agent",
 ]
 /** The categories that wait for a person (the badge and the Overview counts). */
 export const WAITING_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "objects", "logic", "stale_sources", "agent",
+  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "agent",
 ]
-export type DecisionKind = "alignment" | "alias" | "concept" | "object" | "logic" | "definition" | "agent"
+export type DecisionKind = "alignment" | "alias" | "concept" | "definition" | "agent"
 export type DecisionValue = "accept" | "reject" | "acknowledge"
 /** The UI word of a decision value: the API's `acknowledge` reads "Keep separate". */
 export const DECISION_WORD: Record<DecisionValue, "accept" | "reject" | "keepSeparate"> = {
@@ -462,10 +402,6 @@ export interface ReviewItem {
   alias?: string
   /** stale_sources */
   source?: SourceFreshness
-  /** objects (`ob:<class>`): the proposed object type */
-  object_type?: ObjectType
-  /** logic (`lg:<candidate>`): the proposed definition */
-  logic?: LogicCandidate
   /** agent (`ag:<proposal>`): what an outside agent suggested; a person decides */
   proposal?: AgentProposal
 }
@@ -506,8 +442,6 @@ export interface PendingCount {
   pending: number
   counts: ReviewCounts
   unapplied: number
-  /** pending action runs the caller may approve (not part of `pending`) */
-  approvals?: number
 }
 
 export interface DecisionRequest {
@@ -515,8 +449,6 @@ export interface DecisionRequest {
   relation?: AcceptRelation
   term_id?: string
   note?: string
-  /** logic accept: an edited spec (YAML text) saved instead of the candidate's */
-  spec?: string
   /** definitions accept: the definition to save, and whether the model drafted it */
   text?: string
   drafted?: boolean
@@ -558,95 +490,6 @@ export interface OntologyDiff {
   sources: { added: unknown[]; removed: unknown[] }
   counts_delta: Record<string, number>
 }
-
-/* --- graph -------------------------------------------------------------------------------- */
-
-export type GraphLayer = "structured" | "documents" | "aligned" | "evidence"
-export interface GraphNodeJson {
-  id: string
-  label: string
-  /** class (Term or document class), concept (folded into a Term), individual, document */
-  type: "class" | "concept" | "individual" | "document"
-  source: string
-  /** term | entity | metric | attribute | process | rule | other | document */
-  kind: string
-  origin: Origin
-  layer: GraphLayer
-  synonyms?: string[]
-  definition?: string
-  attributes?: string[]
-  tables?: string[]
-  concept_ids?: string[]
-  folded_into?: string
-  enriched_by?: string
-  individual_type?: string
-  evidence_count?: number
-  metric?: boolean
-  path?: string
-  /** neighbourhood responses: concept links in the whole graph */
-  degree?: number
-}
-export interface GraphEdgeJson {
-  id: string
-  source: string
-  target: string
-  /** semantic_fk | document | subclass_of | related | aligned_same | evidence */
-  type: string
-  label: string
-  title?: string
-  layer: GraphLayer
-  confidence?: number | null
-  /** alignment links: same | broader | narrower | related */
-  relation?: string
-  /** evidence links: evidence rows behind the link */
-  count?: number
-}
-export interface GraphJson {
-  name?: string
-  layer: string
-  revision?: number
-  nodes: GraphNodeJson[]
-  edges: GraphEdgeJson[]
-  counts: { nodes: number; edges: number; total_nodes?: number; origins?: Record<string, number> }
-  truncated?: boolean
-  max_nodes?: number
-  warnings: string[]
-  structured_sources: string[]
-  documents_sources: string[]
-}
-
-/** `/ontology/graph/neighborhood`: the exact neighbourhood of one node. */
-export interface GraphNeighborhoodJson extends GraphJson {
-  center: string
-  depth: number
-  rels: string[]
-  limit: number
-}
-
-export type MindGroup = "source" | "term" | "isa"
-/** One node of the mind map hierarchy (`/ontology/graph/tree`). */
-export interface MindTreeNode {
-  /** unique in the tree */
-  id: string
-  label: string
-  /** distinct concepts below it */
-  count: number
-  children?: MindTreeNode[]
-  /** children left out by the server's per-branch cap */
-  hidden?: number
-  /** a concept: its graph node and the fields the colours and the legend need */
-  ref?: string
-  type?: GraphNodeJson["type"]
-  kind?: string
-  origin?: Origin
-  source?: string
-  /** term grouping: the relation chip that links it to its Term */
-  rel?: string
-  /** a grouping branch */
-  group?: "root" | "source" | "kind" | "unlinked" | "flat"
-  key?: string
-}
-export interface MindTreeJson { group: MindGroup; revision: number; tree: MindTreeNode }
 
 /* --- exports ------------------------------------------------------------------------------ */
 
@@ -834,63 +677,11 @@ export interface RetrievedElement extends ElementChip {
   via: "retrieval" | "neighbour"
 }
 export interface ChatTurn { role: "user" | "assistant"; content: string }
-export interface SparqlExample { id: string; title: string; description: string; query: string }
-export interface SparqlResult {
-  type: "SELECT" | "ASK" | "CONSTRUCT" | "DESCRIBE"
-  columns: string[]
-  rows: unknown[][]
-  total: number
-  truncated: boolean
-  boolean?: boolean
-  turtle?: string
-  triples: number
-  revision: number
-  /** the Turtle file queried (the export's ontology.ttl or a cache file) */
-  ttl: string
-}
-export type PlaygroundMode = "chat" | "sql" | "sparql"
 /** Examples and hints written from the project's own snapshot (`GET /playground/suggestions`). */
 export interface PlaygroundSuggestions {
   revision: number
   lang: string
   chat: { examples: string[]; placeholder: string }
-  sql: { available: boolean; sources: string[]; examples: string[]; placeholder: string }
-  sparql: { examples: SparqlExample[] }
-  /** the node the graph panel starts on: the project's most connected class */
-  graph?: { center: string | null }
-}
-/** Where one input goes (`POST /playground/route`); `reason` is a stable code. */
-export interface PlaygroundRoute { mode: PlaygroundMode; reason: string; sql_available: boolean }
-/** A check question (`ontology/playground/checks.py`): a stored answer asked again on later
-    revisions. */
-export interface PlaygroundCheck {
-  id: string
-  mode: "chat" | "sparql"
-  question: string
-  created_by: string
-  created_at: string
-  /** the last run; null before the first one */
-  last: {
-    status: "pass" | "fail" | "error"
-    revision: number
-    run_at: string
-    detail: {
-      reason?: "rows" | "columns" | "sources"
-      missing_count?: number
-      added_count?: number
-      gone?: { id: string; label: string }[]
-      not_found?: { id: string; label: string }[]
-      message?: string
-    }
-  } | null
-  /** never run, or run on an earlier revision than the latest */
-  stale?: boolean
-}
-
-export interface PlaygroundChecks {
-  revision: number | null
-  counts: { pass: number; fail: number; error: number; stale: number }
-  checks: PlaygroundCheck[]
 }
 
 /** A playground conversation: the caller's own, or one shared with the project. */
@@ -906,7 +697,6 @@ export interface PlaygroundConversation {
   mine: boolean
   can_write: boolean
   messages?: number
-  modes?: PlaygroundMode[]
 }
 export interface StoredMessage {
   id: number
@@ -915,19 +705,7 @@ export interface StoredMessage {
   citations: Record<string, ElementChip>
   incomplete: boolean
   created_at: string
-  mode: PlaygroundMode
-  /** a data question's SQL and rows, or a SPARQL result (as the client recorded them) */
-  payload: Record<string, unknown>
 }
-export interface IndexStatus {
-  workspace: string
-  scope: string[]
-  warnings: string[]
-  revision: number
-  index: { revision: number; model: string; elements: number; built_at: string } | null
-  stale: boolean
-}
-
 export interface SseEvent { event: string; data: unknown }
 
 /** Parse a text/event-stream body chunk by chunk; returns the unconsumed tail. */
@@ -1038,8 +816,6 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const jsonInit = json
 
 const enc = encodeURIComponent
-/** An export file path keeps its "/" separators; every segment is encoded (Hangul names). */
-const encPath = (p: string) => p.split("/").map(enc).join("/")
 /** A review item id in a URL path: `alias:<term>|<alias>` keeps its prefix readable. */
 const encItem = (id: string) => {
   const i = id.indexOf(":")
@@ -1142,328 +918,6 @@ export interface ConceptQuery {
   revision?: number | null
 }
 
-/* --- objects, logic, actions, workflows (web/objects_api.py, logic_api.py, actions_api.py,
-   workflows_api.py) ------------------------------------------------------------------------- */
-
-export type ObjectTypeStatus = "proposed" | "active" | "broken" | "retired"
-
-export interface ObjectLink {
-  name: string
-  label: string
-  direction: "out" | "in"
-  column: string
-  /** the target type's class local name */
-  target: string
-  target_label?: string
-  target_status?: string
-}
-
-/** An object type: a class bound to one source table, its key and title columns. */
-export interface ObjectType {
-  id: string
-  /** the class local name (`term-...`), used in URLs */
-  name: string
-  class: string
-  label: string
-  source: string
-  schema: string
-  table: string
-  key: string | null
-  key_columns: string[]
-  key_origin: string | null
-  key_checked: boolean
-  title_column: string | null
-  links: ObjectLink[]
-  columns: { name: string; type: string }[]
-  status: ObjectTypeStatus | string
-  broken_reason: string
-  validated_revision: number | null
-  decided_by: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface ComputedValue { value: unknown; type: string; error?: { code: string; message: string } | string }
-
-export interface ObjectEditMark {
-  edit_id: number
-  value: unknown
-  /** the source value now (null: an operational property, not in the source) */
-  source_value: unknown
-  source_value_at_edit: unknown
-  /** the source changed after the edit */
-  conflict: boolean
-  operational: boolean
-  edited_by: string
-  edited_at: string
-  action_run_id: string | null
-}
-
-export interface ObjectEdit {
-  id: number
-  object_type: string
-  object_key: string
-  property: string
-  value: unknown
-  old_value: unknown
-  source_value: unknown
-  operational: boolean
-  action_run_id: string | null
-  edited_by: string
-  edited_at: string
-  reverted_at: string | null
-}
-
-/** One object in a listing: the source row with the edit layer applied. */
-export interface ObjectRow {
-  type: string
-  key: string
-  title: string | null
-  values: Record<string, unknown>
-  source: Record<string, unknown>
-  edits: Record<string, ObjectEditMark>
-  conflicts: string[]
-  computed?: Record<string, ComputedValue>
-}
-
-export interface AvailableAction { name: string; label: string; available: boolean; reason?: string }
-
-export interface ObjectDetail extends Omit<ObjectRow, "type"> {
-  type: ObjectType
-  links: ObjectLink[]
-  history: ObjectEdit[]
-  actions: AvailableAction[]
-}
-
-export interface ObjectPage {
-  type: ObjectType
-  items: ObjectRow[]
-  total: number
-  limit: number
-  offset: number
-}
-
-export interface ObjectQuery { q?: string; filter?: string[]; limit?: number; offset?: number; computed?: boolean }
-
-export type LogicKind = "function" | "action" | "workflow"
-export type LogicStatus = "draft" | "active" | "retired" | "broken"
-
-export interface LogicEvidence { quote: string; document?: string; path?: string; page?: number | null; verified?: boolean }
-
-export interface LogicDef {
-  id: string
-  kind: LogicKind
-  name: string
-  label: string
-  object_type: string
-  version: number
-  status: LogicStatus | string
-  origin: "manual" | "extracted" | string
-  spec: Record<string, unknown>
-  evidence: LogicEvidence[]
-  broken_reason: string
-  /** a draft that came back from broken because a function it uses changed */
-  needs_reactivation?: boolean
-  /** {function: version} an action or workflow was activated with */
-  function_pins?: Record<string, number> | null
-  created_by: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface LogicHistoryEntry {
-  version: number
-  status: string
-  spec: Record<string, unknown>
-  note: string
-  changed_by: string | null
-  changed_at: string
-}
-
-export interface SpecError { path: string; code: string; message: string; pos?: number }
-
-export interface ValidateResult { valid: boolean; kind: LogicKind | null; name: string | null; errors: SpecError[] }
-
-export interface FunctionTest {
-  function: string
-  type: string
-  errors: SpecError[]
-  results: { key: string; title: string | null; value: unknown; type: string; error?: { code: string; message: string } }[]
-}
-
-/** A logic candidate a `logic` run proposed (the `logic` field of an `lg:` review item). */
-export interface LogicCandidate {
-  candidate_id: string
-  kind: LogicKind
-  name: string
-  label: string
-  object_type: string
-  spec: Record<string, unknown>
-  spec_yaml: string
-  errors: SpecError[]
-  ready: boolean
-  evidence_verified: boolean
-  document: string
-  run_id: string
-  created_at: string
-  /** a definition of the same kind and name */
-  existing: { status: string; version: number } | null
-}
-
-export type ParamType = "number" | "text" | "bool" | "date"
-
-export interface ActionParam {
-  name: string
-  type: ParamType | string
-  required: boolean
-  enum?: unknown[] | null
-  default?: unknown
-  label?: string
-}
-
-/** `GET /actions`: an active action. */
-export interface ActionInfo {
-  name: string
-  label: string
-  description: string
-  object_type: string
-  object_type_label: string
-  params: ActionParam[]
-  preconditions: string[]
-  effects: { set: string; operational: boolean }[]
-  notifies: number
-  permission: { min_role: string }
-  approval: { role: string; when?: string | null }
-  agent: string
-}
-
-export interface ActionPreview {
-  action: string
-  label: string
-  description: string
-  version: number
-  object_type: string
-  object_type_label: string
-  key: string
-  title: string | null
-  params: Record<string, unknown>
-  preconditions: { index: number; message: string; ok: boolean; error?: string }[]
-  effects: { index: number; property: string; label: string; operational: boolean; old_value: unknown; new_value: unknown; error?: string }[]
-  approval: { required: boolean; role: string | null; reason: string }
-  notify: { subject: string; body: string; to: string[]; recipients: number; invalid: number; skipped_roles?: boolean }[]
-  permission: { min_role: string; allowed: boolean }
-  ok: boolean
-  can_submit: boolean
-  /** SHA-256 of what the action would do; sealed into the run at submit */
-  payload_sha256?: string
-}
-
-export type ActionRunStatus = "previewed" | "pending_approval" | "approved" | "rejected" | "applied" | "failed" | "reverted"
-export const ACTION_RUN_STATUSES: ActionRunStatus[] = [
-  "pending_approval", "approved", "rejected", "applied", "failed", "reverted",
-]
-
-export interface ActionRun {
-  id: string
-  action: string
-  action_version: number
-  object_type: string
-  object_key: string
-  params: Record<string, unknown>
-  status: ActionRunStatus | string
-  requested_by: string
-  /** Who to show: the agent token's name (the id once the token is deleted) */
-  requested_by_label?: string
-  /** ui | cli | agent | workflow */
-  via: string
-  token_id: string | null
-  workflow_run_id: string | null
-  approver: string | null
-  approval_role: string | null
-  preview: ActionPreview | null
-  result: Record<string, unknown>
-  error: string | null
-  idempotency_key: string | null
-  created_at: string
-  decided_at: string | null
-  applied_at: string | null
-  reverted_at: string | null
-  can_approve?: boolean
-  can_revert?: boolean
-}
-
-export interface ActionRunQuery { status?: string | null; action?: string | null; key?: string | null; type?: string | null; limit?: number }
-
-export interface WorkflowInfo {
-  name: string
-  label: string
-  description: string
-  version: number
-  trigger: { schedule?: string; on_action?: string; manual?: boolean }
-  object_type: string
-  object_type_label: string
-  max_objects: number
-  next_slot: string | null
-  activated_by: string | null
-  last_run: WorkflowRun | null
-}
-
-export type WorkflowRunStatus = "running" | "paused" | "succeeded" | "failed" | "cancelled"
-
-export interface WorkflowRunSummary {
-  matched?: number
-  completed?: number
-  skipped?: number
-  failed?: number
-  actions_applied?: number
-  pending_approval?: number
-  already_pending?: number
-  notified?: number
-  where_errors?: number
-  scanned?: number
-  truncated?: boolean
-  [k: string]: unknown
-}
-
-export interface WorkflowStep {
-  path: string
-  kind: string
-  value?: unknown
-  action?: string
-  params?: Record<string, unknown>
-  action_run_id?: string
-  result?: string
-  approval_role?: string
-  error?: string
-}
-
-export interface WorkflowRun {
-  id: string
-  workflow: string
-  workflow_version: number
-  trigger: string
-  fire_slot: string
-  status: WorkflowRunStatus | string
-  started_by: string | null
-  summary: WorkflowRunSummary
-  error: string | null
-  started_at: string
-  finished_at: string | null
-  objects?: { key: string; title: string | null; status: string; steps: WorkflowStep[]; error?: string }[]
-  paused?: { action_run_id: string; key: string; title: string | null }[]
-  action_runs?: ActionRun[]
-}
-
-const objectQuery = (q: ObjectQuery) => {
-  const sp = new URLSearchParams()
-  if (q.q?.trim()) sp.set("q", q.q.trim())
-  for (const f of q.filter ?? []) sp.append("filter", f)
-  sp.set("limit", String(q.limit ?? 25))
-  sp.set("offset", String(q.offset ?? 0))
-  if (q.computed) sp.set("computed", "1")
-  return sp.toString()
-}
-
 export const api = {
   status: () => request<ServiceStatus>("/status"),
   testProvider: () => request<ProviderTest>("/providers/test", { method: "POST" }),
@@ -1497,7 +951,6 @@ export const api = {
   runEventsUrl: (id: string) => `${projectApiBase()}/runs/${enc(id)}/events`,
   ontology: (revision?: number | null) =>
     request<OntologySummary>(`/ontology${revision ? `?revision=${revision}` : ""}`),
-  quality: () => request<OntologyQuality>("/ontology/quality"),
   revisions: (limit = 50) =>
     request<{ revisions: RevisionEntry[] }>(`/ontology/revisions?limit=${limit}`).then((r) => r.revisions),
   /** Defaults: *to* = the latest revision, *from* = the one before it. */
@@ -1532,23 +985,11 @@ export const api = {
     return request<ConceptPage>(`/ontology/concepts?${sp}`)
   },
   trust: () => request<TrustSummary>("/ontology/trust"),
-  verify: (statement: string) => request<VerifyResult>("/verify", json("POST", { statement })),
   concept: (id: string, revision?: number | null) =>
     request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`),
-  /** The whole unified graph with the evidence layer; the page filters layers client-side. */
-  graph: () => request<GraphJson>("/ontology/graph?layer=all&evidence=true"),
-  /** Explore when the whole graph was truncated: every node near *id*, uncapped. */
-  graphNeighborhood: (id: string, depth: number, rels: readonly string[]) =>
-    request<GraphNeighborhoodJson>(`/ontology/graph/neighborhood?${new URLSearchParams({
-      id, depth: String(depth), rel: rels.join(","),
-    })}`),
-  graphTree: (group: MindGroup) => request<MindTreeJson>(`/ontology/graph/tree?group=${group}`),
   exports: () => request<{ exports: ExportEntry[] }>("/exports").then((r) => r.exports),
-  exportFileUrl: (dir: string, file: string) => `${projectApiBase()}/exports/${enc(dir)}/${encPath(file)}`,
   /** The whole revision folder as one zip (exactly the listed files). */
   exportZipUrl: (dir: string) => `${projectApiBase()}/exports/${enc(dir)}.zip`,
-  exportText: (dir: string, file: string) =>
-    requestText(`/exports/${enc(dir)}/${encPath(file)}?inline=true`),
   agent: {
     tokens: () => request<{ tokens: AgentToken[] }>("/agent/tokens").then((r) => r.tokens),
     create: (body: AgentTokenIn) => request<AgentTokenIssued>("/agent/tokens", json("POST", body)),
@@ -1556,65 +997,6 @@ export const api = {
     revoke: (id: string) => request<AgentToken>(`/agent/tokens/${enc(id)}`, { method: "DELETE" }),
     usage: (days = 30) => request<AgentUsage>(`/agent/usage?days=${days}`),
     tools: () => request<AgentTools>("/agent/tools"),
-  },
-  objects: {
-    types: (status?: ObjectTypeStatus) =>
-      request<{ revision: number | null; types: ObjectType[] }>(`/objects/types${status ? `?status=${status}` : ""}`),
-    bind: (type: string, body: { key?: string; title?: string }) =>
-      request<{ type: ObjectType }>(`/objects/types/${enc(type)}`, json("PUT", body)),
-    list: (type: string, q: ObjectQuery = {}) => request<ObjectPage>(`/objects/${enc(type)}?${objectQuery(q)}`),
-    get: (type: string, key: string) => request<ObjectDetail>(`/objects/${enc(type)}/${enc(key)}`),
-    follow: (type: string, key: string, link: string, limit = 10) =>
-      request<ObjectPage & { link: unknown }>(`/objects/${enc(type)}/${enc(key)}/links/${enc(link)}?limit=${limit}`),
-  },
-  logic: {
-    /** The active definitions as an Agent Skill zip (SKILL.md, mcp.json, definitions/). */
-    skillZipUrl: () => `${projectApiBase()}/logic/skill.zip`,
-    list: (kind?: LogicKind) =>
-      request<{ definitions: LogicDef[] }>(`/logic${kind ? `?kind=${kind}` : ""}`).then((r) => r.definitions),
-    get: (kind: LogicKind, name: string) =>
-      request<{ definition: LogicDef; history: LogicHistoryEntry[]; used_by?: string[] }>(`/logic/${kind}/${enc(name)}`),
-    validate: (spec: string) => request<ValidateResult>("/logic/validate", json("POST", { spec })),
-    save: (spec: string) => request<{ definition: LogicDef }>("/logic", json("POST", { spec })),
-    setStatus: (kind: LogicKind, name: string, status: "active" | "retired" | "draft") =>
-      request<{ definition: LogicDef }>(`/logic/${kind}/${enc(name)}/status`, json("POST", { status })),
-    /** a stored function (by name) or an unsaved spec, on chosen objects */
-    test: (target: { name: string } | { spec: string }, keys: string[]) =>
-      "name" in target
-        ? request<FunctionTest>(`/logic/functions/${enc(target.name)}/test`, json("POST", { keys }))
-        : request<FunctionTest>("/logic/test", json("POST", { spec: target.spec, keys })),
-  },
-  actions: {
-    list: (type?: string) =>
-      request<{ actions: ActionInfo[] }>(`/actions${type ? `?type=${enc(type)}` : ""}`).then((r) => r.actions),
-    preview: (name: string, key: string, params: Record<string, unknown>) =>
-      request<{ preview: ActionPreview }>(`/actions/${enc(name)}/preview`, json("POST", { key, params }))
-        .then((r) => r.preview),
-    submit: (name: string, key: string, params: Record<string, unknown>, idempotency_key: string) =>
-      request<{ run: ActionRun; created: boolean }>(`/actions/${enc(name)}/submit`,
-                                                    json("POST", { key, params, idempotency_key })),
-    runs: (q: ActionRunQuery = {}) => {
-      const sp = new URLSearchParams({ limit: String(q.limit ?? 100) })
-      for (const k of ["status", "action", "key", "type"] as const) if (q[k]) sp.set(k, q[k]!)
-      return request<{ runs: ActionRun[] }>(`/actions/runs?${sp}`).then((r) => r.runs)
-    },
-    run: (id: string) => request<{ run: ActionRun; edits: ObjectEdit[] }>(`/actions/runs/${enc(id)}`),
-    approve: (id: string) => request<{ run: ActionRun }>(`/actions/runs/${enc(id)}/approve`, { method: "POST" }),
-    reject: (id: string, note = "") =>
-      request<{ run: ActionRun }>(`/actions/runs/${enc(id)}/reject`, json("POST", { note })),
-    revert: (id: string, force = false) =>
-      request<{ run: ActionRun }>(`/actions/runs/${enc(id)}/revert`, json("POST", force ? { force: true } : {})),
-  },
-  workflows: {
-    list: () => request<{ workflows: WorkflowInfo[]; triggers: "on" | "off" }>("/workflows"),
-    run: (name: string) => request<{ run: WorkflowRun }>(`/workflows/${enc(name)}/run`, json("POST", {})),
-    runs: (workflow?: string | null, limit = 50) => {
-      const sp = new URLSearchParams({ limit: String(limit) })
-      if (workflow) sp.set("workflow", workflow)
-      return request<{ runs: WorkflowRun[] }>(`/workflows/runs?${sp}`).then((r) => r.runs)
-    },
-    getRun: (id: string) => request<{ run: WorkflowRun }>(`/workflows/runs/${enc(id)}`).then((r) => r.run),
-    cancel: (id: string) => request<{ run: WorkflowRun }>(`/workflows/runs/${enc(id)}/cancel`, { method: "POST" }),
   },
   projects: {
     list: listProjects,
@@ -1625,13 +1007,9 @@ export const api = {
     unarchive: (slug: string) => request<Project>(`/projects/${enc(slug)}/unarchive`, { method: "POST" }),
   },
   playground: {
-    index: () => request<IndexStatus>("/playground/index"),
     chat: (body: { question: string; history?: ChatTurn[]; top_k?: number; conversation_id?: string | null },
            onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
       streamSse("/playground/chat", body, onEvent, signal),
-    sql: (body: { source?: string | null; question: string; conversation_id?: string },
-          onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
-      streamSse("/playground/sql", body, onEvent, signal),
     conversations: () =>
       request<{ conversations: PlaygroundConversation[] }>("/playground/conversations").then((r) => r.conversations),
     conversation: (id: string) =>
@@ -1640,44 +1018,16 @@ export const api = {
       request<PlaygroundConversation>(`/playground/conversations/${enc(id)}`, json("PATCH", body)),
     deleteConversation: (id: string) =>
       request<{ deleted: string }>(`/playground/conversations/${enc(id)}`, { method: "DELETE" }),
-    /** Keep a data question or a query, and what came back, in a conversation (a new one
-        without `conversation_id`). */
-    recordTurn: (body: { conversation_id?: string | null; mode: "sql" | "sparql"; question: string; answer?: string;
-                         payload: Record<string, unknown> }) =>
-      request<{ conversation_id: string; message_id: number }>("/playground/conversations/turns", json("POST", body)),
-    checks: () => request<PlaygroundChecks>("/playground/checks"),
-    addCheck: (body: { conversation_id: string; message_id: number }) =>
-      request<PlaygroundCheck>("/playground/checks", json("POST", body)),
-    deleteCheck: (id: string) => request<{ deleted: string }>(`/playground/checks/${enc(id)}`, { method: "DELETE" }),
-    runChecks: () => request<PlaygroundChecks>("/playground/checks/run", { method: "POST" }),
     suggestions: (lang: string) =>
       request<PlaygroundSuggestions>(`/playground/suggestions?lang=${encodeURIComponent(lang)}`),
-    route: (text: string) => request<PlaygroundRoute>("/playground/route", json("POST", { text })),
-    sparqlExamples: () =>
-      request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
-    sparql: (body: { query: string; limit?: number }) =>
-      request<SparqlResult>("/playground/sparql", json("POST", body)),
   },
 }
-
-/** Error codes of the action / workflow / object routes with their own message (`logic.error.*`). */
-export const LOGIC_ERRORS = new Set([
-  "self_approval", "not_pending", "not_applied", "superseded", "precondition_failed", "agent_not_allowed",
-  "action_not_active", "object_type_broken", "object_type_not_active", "object_busy", "not_cancellable",
-  "invalid_param", "invalid_spec",
-])
 
 export function errorMessage(err: unknown): string {
   // a role without the permission: name it (the server stays the judge)
   if (isForbidden(err)) return t("auth.forbidden", { permission: String(err.body?.permission ?? "") })
   // a write to an archived project: say so in the UI language
   if (err instanceof ApiError && err.code === "project_archived") return t("projects.error.project_archived")
-  // a data question in a project without a built structured source
-  if (err instanceof ApiError && err.code === "no_structured_source") return t("playground.sql.noStructuredSource")
-  // objects, actions and workflows: the codes a person can act on, in the UI language
-  if (err instanceof ApiError && err.code && LOGIC_ERRORS.has(err.code)) {
-    return t(`logic.error.${err.code}` as MessageKey, { detail: err.message })
-  }
   return err instanceof Error ? err.message : String(err)
 }
 

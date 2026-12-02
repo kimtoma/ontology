@@ -1,10 +1,8 @@
 /* Playground: question the unified ontology, laid out like a developer console. Three panes
    under one bar: the conversations on the left (the caller's own and the ones shared with
    the project), the thread with its input box in the middle, and a side panel on the right
-   that shows what an answer points at (a concept's details, or its neighbourhood in the
-   graph) beside the answer instead of over it. A grounded chat answer and SPARQL run on the
-   latest snapshot; data questions go through the upstream NL->SQL agent of one structured
-   source. Lazy-loaded from App. */
+   that shows the concept an answer points at beside the answer instead of over it. Answers are
+   grounded chat answers on the latest snapshot. Lazy-loaded from App. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -17,7 +15,7 @@ import { toast } from "sonner"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { ConceptOpener } from "@/components/playground/concept-opener"
 import { HistoryList } from "@/components/playground/history"
-import { Inspector, type InspectorTab } from "@/components/playground/inspector"
+import { Inspector } from "@/components/playground/inspector"
 import { ResizeHandle } from "@/components/playground/resize-handle"
 import { PlaygroundThread } from "@/components/playground/thread"
 import { ProjectLink as Link } from "@/components/project-link"
@@ -28,12 +26,11 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { keys, useOntology, useSources, useStatus } from "@/hooks/queries"
-import { t, useLang, useT } from "@/i18n"
+import { keys, useOntology, useStatus } from "@/hooks/queries"
+import { t, useT } from "@/i18n"
 import { api, errorMessage, isNoSnapshot } from "@/lib/api"
 import { useAccounts } from "@/lib/auth"
 import { usePaneWidth } from "@/lib/pane-width"
-import { COMPOSER_MODES, type ComposerMode } from "@/lib/playground"
 import { cn } from "@/lib/utils"
 
 function ProviderBadge() {
@@ -41,19 +38,13 @@ function ProviderBadge() {
   const p = data?.providers
   if (!p) return null
   return (
-    <Link to="/status" title={t("playground.providerTitle")} id="playground-provider" className="hidden min-w-0 md:block">
+    <div title={t("playground.providerTitle")} id="playground-provider" className="hidden min-w-0 md:block">
       <Badge variant="outline" className="max-w-full gap-1.5 font-normal">
         <Bot aria-hidden /> <span className="truncate">{p.chat_provider} · {p.chat_model}</span>
         <span className="hidden text-muted-foreground xl:inline">{t("playground.embeddings", { model: p.embed_model })}</span>
       </Badge>
-    </Link>
+    </div>
   )
-}
-
-/** `?mode=`; the earlier `?tab=chat|sql|sparql` links still pick their mode. */
-function modeOf(params: URLSearchParams): ComposerMode {
-  const raw = params.get("mode") ?? params.get("tab")
-  return COMPOSER_MODES.includes(raw as ComposerMode) ? (raw as ComposerMode) : "auto"
 }
 
 const wide = (px: number) => typeof window === "undefined" || window.innerWidth >= px
@@ -158,23 +149,12 @@ export default function PlaygroundPage() {
   const t = useT()
   const [params, setParams] = useSearchParams()
   const ontology = useOntology()
-  const sources = useSources()
-  const structured = (sources.data ?? []).filter((s) => s.kind !== "documents" && s.built).map((s) => s.name)
-  const sqlSource = structured.find((name) => name === params.get("source")) ?? null
   const conversationId = params.get("c")
   const conceptId = params.get("concept")
-  const node = params.get("node")
-  const shown = params.get("panel")
-  const tab: InspectorTab = shown === "graph" || shown === "checks" ? shown : "details"
-  const [lang] = useLang()
-  const tips = useQuery({
-    queryKey: keys.playgroundSuggestions(lang), queryFn: () => api.playground.suggestions(lang),
-    staleTime: 5 * 60_000, enabled: !!ontology.data,
-  })
   const historyWidth = usePaneWidth("ontology.playground.history", 256, 200, 420)
   const panelWidth = usePaneWidth("ontology.playground.panel", 448, 320, 760)
   const [history, setHistory] = useState(() => wide(1024))
-  const [panel, setPanel] = useState(() => wide(1280) || !!params.get("concept") || !!params.get("panel"))
+  const [panel, setPanel] = useState(() => wide(1280) || !!params.get("concept"))
   const set = useCallback((patch: Record<string, string | null>) => {
     setParams((prev) => {
       const next = new URLSearchParams(prev)
@@ -185,9 +165,9 @@ export default function PlaygroundPage() {
       return next
     }, { replace: true })
   }, [setParams])
-  // a source of an answer opens beside the answer: its details, and the graph around it
-  const openConcept = (id: string, at?: string | null) => {
-    set({ concept: id, node: at && at !== id ? at : null })
+  // a source of an answer opens beside the answer
+  const openConcept = (id: string) => {
+    set({ concept: id })
     setPanel(true)
   }
   // the thread is one conversation: picking another one (the list, "new") mounts a new
@@ -196,7 +176,7 @@ export default function PlaygroundPage() {
   const threadKey = conversationId && !session.own.has(conversationId) ? `c:${conversationId}` : `s:${session.key}`
   const pickConversation = (id: string | null) => {
     setSession((s) => ({ key: s.key + 1, own: new Set() }))
-    set({ c: id, concept: null, node: null })
+    set({ c: id, concept: null })
     if (!wide(1024)) setHistory(false)
   }
   const keptConversation = (id: string | null) => {
@@ -230,7 +210,7 @@ export default function PlaygroundPage() {
           <div className="p-6">
             <EmptyState icon={FlaskConical} title={t("ontology.empty.title")}
                         hint={t("playground.empty.hint")}
-                        action={<Button asChild><Link to="/build"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
+                        action={<Button asChild><Link to="/sources"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
           </div>
         ) : ontology.error ? <div className="p-6"><ErrorState error={ontology.error} onRetry={() => ontology.refetch()} /></div>
           : !ontology.data ? <div className="p-6"><Skeleton className="h-64" /></div>
@@ -244,18 +224,13 @@ export default function PlaygroundPage() {
                 </aside>
               )}
               <section className="flex min-w-0 flex-1 flex-col lg:min-w-[22rem] lg:shrink-0" id="thread-pane">
-                <PlaygroundThread key={threadKey} mode={modeOf(params)} source={sqlSource} sources={structured}
-                                  conversationId={conversationId} onConversation={keptConversation}
-                                  onMode={(m) => set({ mode: m === "auto" ? null : m, tab: null })}
-                                  onSource={(s) => set({ source: s })} />
+                <PlaygroundThread key={threadKey} conversationId={conversationId} onConversation={keptConversation} />
               </section>
               {panel && (
                 <aside className={cn(pane, "right-0 w-[min(26rem,92vw)] border-l lg:w-(--pane) lg:max-w-[42%] lg:min-w-64 lg:shrink")} id="panel-pane"
                        style={{ "--pane": `${panelWidth.width}px` } as CSSProperties}>
                   <ResizeHandle pane={panelWidth} edge="left" id="panel-resize" label={t("playground.panel.resize")} />
-                  <Inspector conceptId={conceptId} node={node} tab={tab} start={tips.data?.graph?.center ?? null}
-                             onTab={(next) => set({ panel: next === "details" ? null : next })}
-                             onOpen={openConcept} onNode={(id) => set({ node: id, concept: /^(term|concept)-/.test(id) ? id : conceptId })} />
+                  <Inspector conceptId={conceptId} onOpen={openConcept} />
                 </aside>
               )}
             </div>

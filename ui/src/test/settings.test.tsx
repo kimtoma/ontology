@@ -277,8 +277,8 @@ describe("Settings page", () => {
     expect(await screen.findByRole("link", { name: /Setup guide/ })).toHaveAttribute("href", "/setup")
   })
 
-  it("has a nav entry after Status", () => {
+  it("has a nav entry after Connect", () => {
     const paths = NAV.map((n) => n.path)
-    expect(paths.slice(-2)).toEqual(["/status", "/settings"])
+    expect(paths.slice(-2)).toEqual(["/connect", "/settings"])
   })
 })

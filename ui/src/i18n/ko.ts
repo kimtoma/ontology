@@ -4,8 +4,6 @@
 import type { en } from "@/i18n/en"
 import { koAccounts } from "@/i18n/ko.accounts"
 import { koConnect } from "@/i18n/ko.connect"
-import { koLogic } from "@/i18n/ko.logic"
-import { koVerify } from "@/i18n/ko.verify"
 import { koExplore } from "@/i18n/ko.explore"
 import { koOps } from "@/i18n/ko.ops"
 import { koProjects } from "@/i18n/ko.projects"
@@ -42,18 +40,10 @@ const koCore = {
   "nav.home.hint": "데이터에서 온톨로지까지 다섯 단계",
   "nav.sources": "소스",
   "nav.sources.hint": "정형 데이터와 문서",
-  "nav.build": "빌드",
-  "nav.build.hint": "모든 소스를 한 번에 처리하는 파이프라인",
-  "nav.ontology": "온톨로지",
-  "nav.ontology.hint": "통합 개념 목록",
-  "nav.graph": "그래프",
-  "nav.graph.hint": "온톨로지를 연결망으로 탐색",
-  "nav.playground": "플레이그라운드",
-  "nav.playground.hint": "대화, SQL, SPARQL",
-  "nav.exports": "내보내기",
-  "nav.exports.hint": "Turtle, JSON-LD, Ossie, OKF",
-  "nav.status": "상태",
-  "nav.status.hint": "서비스 상태 점검",
+  "nav.ontology": "개념",
+  "nav.ontology.hint": "온톨로지의 개념 목록",
+  "nav.playground": "질문",
+  "nav.playground.hint": "질문하고 출처와 함께 답 받기",
   "cmd.title": "이동",
   "cmd.description": "페이지로 이동하거나 개념을 검색합니다",
   "cmd.placeholder": "페이지, 개념…",
@@ -165,9 +155,9 @@ const koCore = {
   "home.build.help1": "빌드는 테이블과 문서에서 비즈니스 개념을 찾고, 같은 뜻의 개념끼리 짝지어 줍니다.",
   "home.build.help2": "모델과 데이터 양에 따라 몇 분에서 몇 시간이 걸립니다. 실행 중에는 이 페이지를 닫아도 됩니다.",
   "home.explore.title": "둘러보기",
-  "home.explore.description": "개념을 살펴보고, 그래프로 보고, 데이터에 대해 질문해 보세요.",
-  "home.explore.help1": "온톨로지는 모든 비즈니스 개념을 정의와 발견 위치와 함께 보여 줍니다.",
-  "home.explore.help2": "그래프는 개념 사이의 연결을 보여 주고, 플레이그라운드는 일상 언어, SQL, SPARQL 질문에 답합니다.",
+  "home.explore.description": "개념을 살펴보고, 데이터에 대해 질문해 보세요.",
+  "home.explore.help1": "개념 페이지는 모든 비즈니스 개념을 정의와 발견 위치와 함께 보여 줍니다.",
+  "home.explore.help2": "질문 페이지는 일상 언어 질문에 쓴 출처와 함께 답합니다.",
   "home.export.title": "내보내기",
   "home.export.description": "다른 도구에서 열 수 있는 파일로 온톨로지를 저장합니다.",
   "home.export.help1": "내보내기는 최신 리비전을 표준 온톨로지 파일(Turtle, JSON-LD)과 데이터 카탈로그용 번들 두 개로 저장합니다.",
@@ -190,7 +180,6 @@ const koCore = {
   "home.build.again": "다시 빌드",
   "home.build.start": "빌드 시작",
   "home.build.openLive": "실시간 실행 보기",
-  "home.build.page": "빌드 페이지",
   "home.counts.structured": "테이블에서 찾은 비즈니스 개념 {n}개",
   "home.counts.document": "문서에서 찾은 개념 {n}개",
   "home.counts.merged": "양쪽에서 매칭된 개념 {n}개",
@@ -199,7 +188,7 @@ const koCore = {
   "home.export.none": "아직 내보낸 적이 없습니다.",
   "home.export.stale": " 아직 내보내지 않은 리비전: {revision}.",
   "home.export.button": "내보내기",
-  "home.export.open": "내보내기 열기",
+  "home.export.open": "파일 내려받기",
   "home.guide": "처음이신가요? {link}",
   "home.guide.link": "단계별 가이드 읽어 보기",
   "home.runFailed": "{kind}을(를) 시작하지 못했습니다",
@@ -379,40 +368,6 @@ const koCore = {
   "fmt.alt.message": "메시지를 .txt 또는 .pdf로 저장하세요",
   "fmt.or": "또는",
 
-  "build.title": "빌드",
-  "build.description": "하나의 파이프라인이 등록된 모든 소스를 통합 온톨로지로 만들고, 내보내기가 파일로 저장합니다.",
-  "build.start": "시작",
-  "build.empty": "아직 빌드할 것이 없습니다",
-  "build.empty.hint": "먼저 {link}를 추가하세요.",
-  "build.empty.link": "소스",
-  "build.sources": "소스",
-  "build.card.title": "온톨로지 빌드",
-  "build.card.counts.one": "정형 소스 {structured}개, 문서 소스 {n}개.",
-  "build.card.counts.other": "정형 소스 {structured}개, 문서 소스 {n}개.",
-  "build.card.body": "테이블: 불러오기, 행 적재, 비즈니스 개념 컴파일. 문서: 읽기, 개념 추출, 중복 병합. 그다음 문서 개념을 테이블 개념과 매칭하고, 통합 온톨로지를 만들어 리비전으로 저장합니다.",
-  "build.card.button": "온톨로지 빌드",
-  "build.options": "옵션",
-  "build.export.title": "내보내기",
-  "build.export.revision": "리비전 {revision}을(를) Turtle, JSON-LD, GraphML, Apache Ossie 번들, OKF 번들로 저장합니다.",
-  "build.export.none": "아직 내보낼 것이 없습니다. 먼저 온톨로지를 빌드하세요.",
-  "build.export.latest": "최신 리비전을 Turtle, JSON-LD, GraphML, Ossie, OKF로 저장합니다.",
-  "build.export.button": "내보내기",
-  "build.export.open": "내보내기 열기",
-  "build.opts.title": "빌드 옵션",
-  "build.opts.description": "{cmd}와 같은 옵션입니다.",
-  "build.opts.only": "이 소스만 다시 빌드 (--source)",
-  "build.opts.only.hint": "아무것도 고르지 않으면 모든 소스를 빌드합니다. 나머지 소스는 마지막 결과를 유지하며, 매칭·병합·스냅샷은 항상 모든 소스를 대상으로 합니다.",
-  "build.opts.resume": "이어서 실행 (--resume)",
-  "build.opts.resume.hint": "마지막 빌드를 이어 갑니다. 성공했고 입력이 바뀌지 않은 단계는 그대로 둡니다",
-  "build.opts.build": "빌드",
-  "build.runs": "실행 기록",
-  "build.runs.empty": "아직 실행 기록이 없습니다",
-  "build.runs.empty.hint": "위에서 빌드를 시작하세요.",
-  "build.col.run": "실행",
-  "build.col.status": "상태",
-  "build.col.started": "시작",
-  "build.col.steps": "단계",
-  "build.openRun": "실행 {id} 열기",
 
   "runSheet.noLog": "이 실행에는 로그 파일이 없습니다(CLI에서 시작됨). 전체 로그: data/logs/jobs.log",
   "runSheet.streamError": "실시간 로그 스트림을 열지 못했습니다(서버 오류). 다시 시도하거나 data/logs/jobs.log를 확인하세요.",
@@ -528,4 +483,4 @@ const koCore = {
   "nav.settings.hint": "모델과 API 키",
 } as const
 
-export const ko: Record<keyof typeof en, string> = { ...koCore, ...koExplore, ...koOps, ...koConnect, ...koProjects, ...koAccounts, ...koLogic, ...koVerify }
+export const ko: Record<keyof typeof en, string> = { ...koCore, ...koExplore, ...koOps, ...koConnect, ...koProjects, ...koAccounts }

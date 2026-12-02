@@ -1,10 +1,10 @@
 /* The living-ontology operations helpers of the Overview and Review pages: relative time,
-   freshness reasons in plain words, the diff summary and the operations notices. Pure: the
+   freshness reasons in plain words and the operations notices. Pure: the
    pages feed them the query results, the tests feed them fixtures. */
 
 import { t, tn, type MessageKey } from "@/i18n/core"
 import type {
-  ExportEntry, FreshnessReason, OntologyDiff, OntologySummary, PendingCount, Run,
+  ExportEntry, FreshnessReason, OntologySummary, PendingCount, Run,
   SourceFreshness,
 } from "@/lib/api"
 import { isActiveRun, latestExport } from "@/lib/checklist"
@@ -48,24 +48,8 @@ export function freshnessText(row: SourceFreshness): string {
 export const staleSources = (rows: SourceFreshness[] | undefined) =>
   (rows ?? []).filter((r) => r.stale === true).map((r) => r.name)
 
-export interface DeltaSummary { added: number; removed: number; changed: number; axioms: number; merges: number }
-
-/** The class / relation / merge totals of a diff ("+2 −1 ~3"). */
-export function deltaSummary(diff: OntologyDiff): DeltaSummary {
-  const ax = diff.axioms?.totals ?? { added: 0, removed: 0, changed: 0 }
-  const mg = diff.merges?.totals ?? { added: 0, removed: 0 }
-  return {
-    added: diff.classes.totals.added,
-    removed: diff.classes.totals.removed,
-    changed: diff.classes.totals.changed ?? 0,
-    axioms: ax.added + ax.removed + (ax.changed ?? 0),
-    merges: mg.added + mg.removed,
-  }
-}
-
-/** build = a resume build of the changed sources; open-build = the Build page (an old build
-    with no changed source: a resume build would be a no-op) */
-export type NoticeAction = "apply" | "export" | "build" | "open-build" | "open-run"
+/** build = a resume build of the changed sources */
+export type NoticeAction = "apply" | "export" | "build" | "open-run"
 export interface Notice {
   id: "old-build" | "unapplied" | "export" | "stale" | "failed"
   tone: "info" | "warn" | "error"
@@ -102,12 +86,12 @@ export function opsNotices(input: NoticeInput): Notice[] {
   if (stale > 0) out.push({ id: "stale", tone: "warn", action: "build", text: tn("overview.notice.stale", stale) })
   const lastBuild = runs.find((r) => r.kind === "build" && r.status === "succeeded")
   const builtAt = lastBuild?.finished_at ?? lastBuild?.started_at ?? input.ontology?.created_at
-  // the notice's button depends on the freshness (build the changed sources, or open the
-  // Build page): wait for it, or the button flips once it arrives
+  // the notice's button depends on the freshness (build the changed sources, or none when
+  // nothing changed: a resume build would be a no-op): wait for it, or the button flips once it arrives
   if (builtAt && input.freshness) {
     const days = Math.floor((now - new Date(builtAt).getTime()) / DAY_MS)
     if (days >= OLD_BUILD_DAYS) {
-      out.push({ id: "old-build", tone: "info", action: stale > 0 ? "build" : "open-build",
+      out.push({ id: "old-build", tone: "info", action: stale > 0 ? "build" : undefined,
                  text: tn("overview.notice.oldBuild", days) })
     }
   }

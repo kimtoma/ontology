@@ -1,7 +1,7 @@
 import { t, type MessageKey } from "@/i18n/core"
 import {
-  Activity, BookOpen, Boxes, Database, Download, FlaskConical, Hammer, Inbox, LayoutDashboard, Network, Plug, Rocket,
-  ScrollText, Settings, ShieldCheck, UserCog, Users, Workflow, type LucideIcon,
+  BookOpen, Database, FlaskConical, Inbox, LayoutDashboard, Plug, Rocket, ScrollText, Settings, UserCog, Users,
+  type LucideIcon,
 } from "lucide-react"
 
 import { allows, useMe, type InstallationPermission, type ProjectPermission } from "@/lib/auth"
@@ -28,18 +28,11 @@ function item(path: string, icon: LucideIcon, id: string, permission?: NavItem["
 
 export const NAV: NavItem[] = [
   item("/", LayoutDashboard, "overview"),
-  item("/verify", ShieldCheck, "verify"),
-  item("/review", Inbox, "review"),
   item("/sources", Database, "sources"),
-  item("/build", Hammer, "build"),
   item("/ontology", BookOpen, "ontology"),
-  item("/graph", Network, "graph"),
-  item("/objects", Boxes, "objects", "objects.read"),
-  item("/logic", Workflow, "logic", "logic.read"),
+  item("/review", Inbox, "review"),
   item("/playground", FlaskConical, "playground"),
-  item("/exports", Download, "exports"),
   item("/connect", Plug, "connect"),
-  item("/status", Activity, "status"),
   item("/settings", Settings, "settings", "settings.manage"),
 ]
 

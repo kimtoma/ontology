@@ -2,6 +2,17 @@
 export const enConnect = {
   "nav.connect": "Connect",
   "nav.connect.hint": "Outside agents read the ontology over MCP and REST",
+  "connect.field.scope": "What the agent may do",
+  "connect.scope.read": "Read",
+  "connect.scope.read.hint": "Search and read the ontology. Changes nothing.",
+  "connect.scope.propose": "Propose",
+  "connect.scope.propose.hint": "Also suggest synonyms and definitions; each waits for a person in Review.",
+  "connect.scope.execute": "Execute",
+  "connect.download": "Download the files",
+  "connect.download.hint": "The exported files of the latest revision (Turtle, JSON-LD, Ossie, OKF) as one zip.",
+  "connect.download.button": "Download latest revision",
+  "connect.download.preparing": "Preparing…",
+  "connect.download.failed": "Could not prepare the download",
 
   "connect.title": "Connect",
   "connect.description":
@@ -15,7 +26,6 @@ export const enConnect = {
   "connect.endpoint.mcp": "MCP (Streamable HTTP)",
   "connect.endpoint.rest": "REST base",
   "connect.endpoint.openapi": "OpenAPI",
-  "connect.endpoint.openapiNote": "needs the token too",
   "connect.rate": "Up to {n} requests a minute per token.",
   "connect.copy": "Copy",
   "connect.copied": "Copied",
@@ -90,31 +100,7 @@ export const enConnect = {
   "connect.snippet.curl.hint": "Search concepts, then run a SPARQL query.",
   "connect.snippet.sampleQuery": "contract",
 
-  "connect.tools": "Tools",
-  "connect.tools.hint": "What an agent can call (read-only). Protocol {protocol}.",
-  "connect.tools.params": "Parameters",
-  "connect.tools.noParams": "No parameters",
-  "connect.tools.required": "required",
-  "connect.tool.list_revisions":
-    "List the ontology revisions, newest first: time, the run that wrote each, counts and included sources.",
-  "connect.tool.get_ontology_summary":
-    "Summary of one revision: workspace, base IRI, sources, counts of classes, individuals and properties, and alignments.",
-  "connect.tool.search_concepts":
-    "Search concepts (table terms and document concepts) by name, synonym or definition. An empty query lists them.",
-  "connect.tool.get_concept":
-    "One concept by id or exact name: definition, synonyms, relations, evidence quotes with their documents, alignments and review decisions.",
-  "connect.tool.sparql_query":
-    "Run a read-only SPARQL query over the revision's RDF/OWL graph. SERVICE, FROM and LOAD are refused; rows are capped.",
-  "connect.tool.list_exports":
-    "List the export folders (RDF/OWL, GraphML, Ossie, OKF) per revision; REST can download one as a zip.",
 
-  "connect.skill": "Agent skill",
-  "connect.skill.hint":
-    "Download the active functions, actions and workflows as an Agent Skill: an agent that loads it knows your object types, rules and the safe order of tool calls (preview before submit, never assume approval).",
-  "connect.skill.export": "Export skill",
-  "connect.skill.md": "explains the object types, functions, actions, workflows and the procedure, in English.",
-  "connect.skill.mcp": "connects to this server: replace {{ONTOLOGY_URL}} and <token> (a token is never included).",
-  "connect.skill.defs": "the active definitions as YAML (onto logic apply -f reads them).",
 
   "connect.usage": "Usage",
   "connect.usage.hint": "Tool calls in the last {days} days.",

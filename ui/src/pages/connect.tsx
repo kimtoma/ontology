@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, Download, FolderOpen, KeyRound, Loader2, Plus, Plug, RotateCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react"
-import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
+import { AlertTriangle, Download, FolderOpen, KeyRound, Loader2, Plus, Plug, RotateCw, Trash2 } from "lucide-react"
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { CopyButton, CopyField } from "@/components/copy-field"
-import { ProjectLink } from "@/components/project-link"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import {
@@ -13,7 +12,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
@@ -22,15 +21,16 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { keys } from "@/hooks/queries"
+import { keys, useOntology } from "@/hooks/queries"
 import { fmtDate, fmtNumber, t, type MessageKey } from "@/i18n"
 import {
-  api, errorMessage, type AgentToken, type AgentTokenIssued, type AgentTool, type AgentUsage, type TokenScope,
+  api, errorMessage, type AgentToken, type ExportEntry, type AgentTokenIssued, type AgentUsage, type TokenScope,
 } from "@/lib/api"
+import { latestExport } from "@/lib/checklist"
 import {
-  endpoints, snippet, SNIPPETS, tokenActions, tokenScope, TOKEN_PLACEHOLDER, toolParams, type Endpoints,
+  endpoints, snippet, SNIPPETS, tokenScope, TOKEN_PLACEHOLDER, type Endpoints,
 } from "@/lib/connect"
-import { useCan, useDenied } from "@/lib/auth"
+import { useCan } from "@/lib/auth"
 import { projectName, useArchived, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 
@@ -98,15 +98,9 @@ const SCOPE_TONE: Record<TokenScope, string> = {
 
 function ScopeBadges({ token }: { token: AgentToken }) {
   const scope = tokenScope(token)
-  const limited = tokenActions(token)
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1" data-scope={scope}>
       <Badge variant="outline" className={cn("font-normal", SCOPE_TONE[scope])}>{t(`connect.scope.${scope}`)}</Badge>
-      {limited.length > 0 && (
-        <Badge variant="outline" className="max-w-48 font-normal" title={limited.join(", ")} data-actions={limited.join(",")}>
-          <span className="truncate">{t("connect.scope.limited", { list: limited.join(", ") })}</span>
-        </Badge>
-      )}
     </span>
   )
 }
@@ -116,9 +110,6 @@ function TokenRow({ token, calls, onAsk }: {
 }) {
   const active = token.status === "active"
   const archived = useArchived()
-  // rotating an execute token needs the owner role, like creating one
-  const owner = useCan("logic.activate")
-  const executeDenied = tokenScope(token) === "execute" && !owner ? t("connect.scope.executeOwners") : undefined
   const ro = archived ? t("projects.readOnly") : undefined
   return (
     <li className="grid gap-2 rounded-lg border p-3 lg:grid-cols-[var(--token-cols)]
@@ -142,7 +133,7 @@ function TokenRow({ token, calls, onAsk }: {
         {active && (
           <>
             <Button size="sm" variant="outline" aria-label={t("connect.rotateLabel", { name: token.name })}
-                    data-action="rotate" disabled={archived || !!executeDenied} title={ro ?? executeDenied}
+                    data-action="rotate" disabled={archived} title={ro}
                     onClick={() => onAsk({ kind: "rotate", token })}>
               <RotateCw aria-hidden /> {t("connect.rotate")}
             </Button>
@@ -225,19 +216,12 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
   const [revision, setRevision] = useState("latest")
   const [expiry, setExpiry] = useState<Expiry>("90")
   const [scope, setScope] = useState<TokenScope>("read")
-  const [allowed, setAllowed] = useState<string[]>([])
-  // execute runs actions without a person approving each one: owners only (the server checks too)
-  const owner = useCan("logic.activate")
-  const ownerDenied = useDenied("logic.activate")
-  const canListActions = useCan("objects.read")
-  const actions = useQuery({ queryKey: keys.actions, queryFn: () => api.actions.list(), enabled: scope !== "read" && canListActions })
   const create = useMutation({
     mutationFn: () => api.agent.create({
       name: name.trim(),
       revision_pin: revision === "latest" ? null : Number(revision),
       expires_days: expiry === "never" ? null : (Number(expiry) as 30 | 90),
       scopes: [scope],
-      ...(scope !== "read" && allowed.length ? { actions: allowed } : {}),
     }),
     onSuccess: (issued) => {
       qc.invalidateQueries({ queryKey: keys.agentTokens })
@@ -289,44 +273,19 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
       </div>
       <fieldset className="grid gap-2" id="token-scope">
         <legend className="mb-1 text-sm font-medium">{t("connect.field.scope")}</legend>
-        {(["read", "propose", "execute"] as TokenScope[]).map((s) => {
-          const disabled = s === "execute" && !owner
-          return (
-            <label key={s} className={cn("flex items-start gap-2 rounded-md border p-2.5 text-sm", disabled && "opacity-60",
-                                         scope === s && "border-primary ring-1 ring-primary/30")}
-                   title={disabled ? t("connect.scope.executeOwners") + (ownerDenied ? ` (${ownerDenied})` : "") : undefined}
-                   data-scope-option={s}>
-              <input type="radio" name="token-scope" value={s} checked={scope === s} disabled={disabled}
-                     className="mt-0.5 accent-primary" onChange={() => setScope(s)} />
-              <span className="grid gap-0.5">
-                <span className="font-medium">{t(`connect.scope.${s}`)}</span>
-                <span className="text-xs text-muted-foreground">{t(`connect.scope.${s}.hint`)}</span>
-                {disabled && <span className="text-xs text-muted-foreground">{t("connect.scope.executeOwners")}</span>}
-              </span>
-            </label>
-          )
-        })}
+        {(["read", "propose"] as const).map((s) => (
+          <label key={s} className={cn("flex items-start gap-2 rounded-md border p-2.5 text-sm",
+                                       scope === s && "border-primary ring-1 ring-primary/30")}
+                 data-scope-option={s}>
+            <input type="radio" name="token-scope" value={s} checked={scope === s}
+                   className="mt-0.5 accent-primary" onChange={() => setScope(s)} />
+            <span className="grid gap-0.5">
+              <span className="font-medium">{t(`connect.scope.${s}`)}</span>
+              <span className="text-xs text-muted-foreground">{t(`connect.scope.${s}.hint`)}</span>
+            </span>
+          </label>
+        ))}
       </fieldset>
-      {scope !== "read" && (
-        <fieldset className="grid gap-1.5" id="token-actions">
-          <legend className="mb-1 text-sm font-medium">{t("connect.field.actions")}</legend>
-          <p className="text-xs text-muted-foreground">{t("connect.field.actions.hint")}</p>
-          {!actions.data?.length ? <p className="text-xs text-muted-foreground">{t("connect.field.actions.none")}</p> : (
-            <ul className="grid gap-1">
-              {actions.data.map((a) => (
-                <li key={a.name}>
-                  <label className="flex items-center gap-2 text-sm" data-allow-action={a.name}>
-                    <input type="checkbox" className="accent-primary" checked={allowed.includes(a.name)}
-                           onChange={(e) => setAllowed(e.target.checked ? [...allowed, a.name] : allowed.filter((n) => n !== a.name))} />
-                    <span>{a.label || a.name}</span>
-                    <span className="text-xs text-muted-foreground">· {t(`connect.agentPolicy.${a.agent === "execute" ? "execute" : a.agent === "propose" ? "propose" : "none"}`)}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </fieldset>
-      )}
       {create.isError && (
         <p role="alert" className="text-sm break-words text-destructive">
           {t("connect.failed", { error: errorMessage(create.error) })}
@@ -370,88 +329,6 @@ function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null;
 }
 
 /* --- tools and usage ---------------------------------------------------------------------- */
-
-const TRUST_TOOLS: { name: string; text: MessageKey }[] = [
-  { name: "verify_claim", text: "connect.agent.verify" },
-  { name: "propose_claim", text: "connect.agent.propose" },
-  { name: "report_conflict", text: "connect.agent.conflict" },
-]
-
-/** The trust tools in a few lines: what they do, that every answer carries basis and status,
-    and the way to try the first one in the console. */
-function TrustToolsCard() {
-  return (
-    <Card className="gap-3 py-4" id="connect-trust">
-      <CardHeader className="px-4">
-        <CardTitle className="text-base">{t("connect.agent")}</CardTitle>
-        <CardDescription>{t("connect.agent.hint")}</CardDescription>
-        <CardAction>
-          <Button size="sm" variant="outline" asChild>
-            <ProjectLink to="/verify" id="btn-try-verify"><ShieldCheck aria-hidden /> {t("connect.agent.try")}</ProjectLink>
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-3 px-4">
-        <ul className="grid gap-2">
-          {TRUST_TOOLS.map((x) => (
-            <li key={x.name} className="grid gap-0.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3" data-trust-tool={x.name}>
-              <code className="font-mono text-sm font-semibold">{x.name}</code>
-              <p className="text-sm text-muted-foreground">{t(x.text)}</p>
-            </li>
-          ))}
-        </ul>
-        <p className="flex flex-wrap gap-1.5 text-xs">
-          <Badge variant="outline" className="font-mono font-normal">{t("connect.agent.basis")}</Badge>
-          <Badge variant="outline" className="font-mono font-normal">{t("connect.agent.status")}</Badge>
-        </p>
-      </CardContent>
-    </Card>
-  )
-}
-
-function toolDescription(tool: AgentTool): string {
-  const key = `connect.tool.${tool.name}` as MessageKey
-  const text = t(key)
-  return text === key ? tool.description : text
-}
-
-function ToolsCard({ tools, protocol, writeTools }: { tools: AgentTool[]; protocol: string; writeTools: string[] }) {
-  return (
-    <Card className="gap-3 py-4" id="connect-tools">
-      <CardHeader className="px-4">
-        <CardTitle className="text-base">{t("connect.tools")}</CardTitle>
-        <CardDescription>{t("connect.tools.hint", { protocol })}</CardDescription>
-      </CardHeader>
-      <CardContent className="px-4">
-        <ul className="grid gap-3">
-          {tools.map((tool) => {
-            const params = toolParams(tool.inputSchema)
-            return (
-              <li key={tool.name} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0" data-tool={tool.name}>
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <code className="font-mono text-sm font-semibold break-all">{tool.name}</code>
-                  {writeTools.includes(tool.name) && (
-                    <Badge variant="outline" className="border-amber-400 bg-amber-100 font-normal text-amber-900"
-                           data-write-tool title={t("connect.tools.write.hint")}>{t("connect.tools.write")}</Badge>
-                  )}
-                </span>
-                <p className="text-sm text-muted-foreground">{toolDescription(tool)}</p>
-                <p className="flex flex-wrap items-center gap-1 text-xs">
-                  <span className="text-muted-foreground">{t("connect.tools.params")}:</span>
-                  {params.length ? params.map((p) => (
-                    <Badge key={p.name} variant="outline" className="font-mono font-normal" data-param={p.name}>
-                      {p.name}{p.required && <span className="font-sans text-muted-foreground"> · {t("connect.tools.required")}</span>}
-                    </Badge>
-                  )) : <span className="text-muted-foreground">{t("connect.tools.noParams")}</span>}
-                </p>
-              </li>
-            )
-          })}
-        </ul>
-      </CardContent>
-    </Card>
-  )
-}
 
 function UsageCard({ usage }: { usage: AgentUsage }) {
   const maxTool = Math.max(1, ...usage.by_tool.map((r) => r.calls))
@@ -517,36 +394,71 @@ function UsageCard({ usage }: { usage: AgentUsage }) {
 
 /* --- page --------------------------------------------------------------------------------- */
 
-/** Export the active logic as an Agent Skill zip (logic.read). */
-function SkillCard() {
-  const can = useCan("logic.read")
-  const denied = useDenied("logic.read")
+/** Download the files of the latest revision's export as one zip. When no export covers the
+    latest revision yet, an export run is started first and the download follows when it is done. */
+function DownloadCard() {
+  const qc = useQueryClient()
+  const ontology = useOntology()
+  const canRun = useCan("runs.start")
+  const archived = useArchived()
+  const [runId, setRunId] = useState<string | null>(null)
+  const revision = ontology.data?.revision
+  const covers = (list: ExportEntry[] | undefined) => {
+    const newest = latestExport(list)
+    return newest && revision !== undefined && newest.revision >= revision ? newest : undefined
+  }
+  const exports = useQuery({
+    queryKey: keys.exports, queryFn: api.exports,
+    refetchInterval: (q) => (runId && !covers(q.state.data) ? 2000 : false),
+  })
+  const ready = covers(exports.data)
+  const runs = useQuery({ queryKey: keys.runs, queryFn: () => api.runs(40), enabled: !!runId && !ready,
+                          refetchInterval: 2000 })
+  const run = runs.data?.find((r) => r.id === runId)
+  const failed = !!run && (run.status === "failed" || run.status === "cancelled")
+  const preparing = !!runId && !ready && !failed
+  const start = useMutation({
+    mutationFn: () => api.startRun({ kind: "export" }),
+    onSuccess: ({ run_id }) => { setRunId(run_id); qc.invalidateQueries({ queryKey: keys.runs }) },
+    onError: (e) => toast.error(t("connect.download.failed"), { description: errorMessage(e) }),
+  })
+  // the export this click waited for is done (or failed): download it (or say so) once
+  const handled = useRef<string | null>(null)
+  useEffect(() => {
+    if (!runId || handled.current === runId) return
+    if (ready) {
+      handled.current = runId
+      const a = document.createElement("a")
+      a.href = api.exportZipUrl(ready.dir)
+      a.download = ""
+      a.click()
+    } else if (failed) {
+      handled.current = runId
+      toast.error(t("connect.download.failed"), { description: run?.error ?? undefined })
+    }
+  }, [runId, ready, failed, run])
+  const blocked = revision === undefined || (!ready && (archived || !canRun))
   return (
-    <Card className="gap-3 py-4" id="connect-skill">
+    <Card className="gap-3 py-4" id="connect-download">
       <CardHeader className="flex flex-wrap items-start justify-between gap-2 px-4">
         <div className="grid min-w-0 gap-1.5">
-          <CardTitle className="flex items-center gap-2 text-base"><Sparkles className="size-4" aria-hidden /> {t("connect.skill")}</CardTitle>
-          <CardDescription>{t("connect.skill.hint")}</CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base"><Download className="size-4" aria-hidden /> {t("connect.download")}</CardTitle>
+          <CardDescription>{t("connect.download.hint")}</CardDescription>
         </div>
-        {can ? (
+        {ready ? (
           <Button asChild size="sm" variant="outline">
-            <a href={api.logic.skillZipUrl()} download id="btn-skill-export">
-              <Download aria-hidden /> {t("connect.skill.export")}
+            <a href={api.exportZipUrl(ready.dir)} download id="btn-download-latest">
+              <Download aria-hidden /> {t("connect.download.button")}
             </a>
           </Button>
         ) : (
-          <Button size="sm" variant="outline" disabled title={denied} id="btn-skill-export">
-            <Download aria-hidden /> {t("connect.skill.export")}
+          <Button size="sm" variant="outline" id="btn-download-latest" disabled={blocked || preparing || start.isPending}
+                  onClick={() => start.mutate()}>
+            {preparing || start.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
+            {preparing || start.isPending ? t("connect.download.preparing") : t("connect.download.button")}
           </Button>
         )}
       </CardHeader>
-      <CardContent className="px-4">
-        <ul className="grid gap-1 text-sm text-muted-foreground" id="connect-skill-contents">
-          <li><code>SKILL.md</code> {t("connect.skill.md")}</li>
-          <li><code>mcp.json</code> {t("connect.skill.mcp")}</li>
-          <li><code>definitions/</code> {t("connect.skill.defs")}</li>
-        </ul>
-      </CardContent>
     </Card>
   )
 }
@@ -602,8 +514,7 @@ export default function ConnectPage() {
                 <>
                   <CopyField label={t("connect.endpoint.mcp")} value={ep.mcp} id="endpoint-mcp" />
                   <CopyField label={t("connect.endpoint.rest")} value={ep.rest} id="endpoint-rest" />
-                  <CopyField label={t("connect.endpoint.openapi")} value={ep.openapi}
-                             note={t("connect.endpoint.openapiNote")} id="endpoint-openapi" />
+                  <CopyField label={t("connect.endpoint.openapi")} value={ep.openapi} id="endpoint-openapi" />
                   <p className="text-xs text-muted-foreground" id="endpoint-rate">
                     {t("connect.rate", { n: fmtNumber(tools.data.rate_per_min) })}
                   </p>
@@ -635,10 +546,8 @@ export default function ConnectPage() {
           </Card>
         )}
 
-        <SkillCard />
+        <DownloadCard />
 
-        <TrustToolsCard />
-        {tools.data && <ToolsCard tools={tools.data.tools} protocol={tools.data.protocol} writeTools={tools.data.write_tools ?? []} />}
         {usage.data && <UsageCard usage={usage.data} />}
       </div>
 

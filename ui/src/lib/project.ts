@@ -1,7 +1,7 @@
 /* The project a page works on: the `/p/:project` route sets it (React context for links and
    the archived state; `setCurrentProject` in api.ts for API URLs and query keys). Page links
-   are written as before ("/build", "/ontology?concept=x"); `projectPath` puts them under the
-   current project ("/p/<slug>/build"). */
+   are written as before ("/sources", "/ontology?concept=x"); `projectPath` puts them under the
+   current project ("/p/<slug>/sources"). */
 
 import { createContext, useCallback, useContext } from "react"
 import { useNavigate, type NavigateOptions } from "react-router"
@@ -42,7 +42,7 @@ export function homeSlug(list: ProjectList): string | null {
 /** Pages that are not inside a project (no `/p/<slug>` prefix). */
 const UNSCOPED = /^\/(p|projects|users|login|invite)(\/|\?|#|$)/
 
-/** *to* (an app path such as "/build?x=1") under project *slug*: "/p/<slug>/build?x=1".
+/** *to* (an app path such as "/sources?x=1") under project *slug*: "/p/<slug>/sources?x=1".
     Paths that are already scoped, unscoped pages and relative paths stay as they are. */
 export function projectPath(slug: string | null | undefined, to: string): string {
   if (!slug || !to.startsWith("/") || UNSCOPED.test(to)) return to
@@ -54,7 +54,7 @@ export function projectPath(slug: string | null | undefined, to: string): string
 
 const SCOPED = /^\/p\/([^/?#]+)(\/[^?#]*)?$/
 
-/** The page part of a router *pathname*: "/p/main/build" -> "/build", "/p/main" -> "/". */
+/** The page part of a router *pathname*: "/p/main/sources" -> "/sources", "/p/main" -> "/". */
 export function pagePathname(pathname: string): string {
   const m = SCOPED.exec(pathname)
   if (!m) return pathname

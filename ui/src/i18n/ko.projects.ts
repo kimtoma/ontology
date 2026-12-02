@@ -24,7 +24,7 @@ export const koProjects: Record<keyof typeof enProjects, string> = {
   "projects.unarchive.aria": "{name} 보관 해제",
   "projects.archive.defaultHint": "기본 프로젝트는 보관할 수 없습니다",
   "projects.archive.title": "{name}을(를) 보관할까요?",
-  "projects.archive.body": "프로젝트가 읽기 전용이 됩니다. 데이터는 그대로 남지만 보관을 해제할 때까지 소스, 빌드, 결정, 내보내기를 바꿀 수 없습니다. 플레이그라운드는 계속 쓸 수 있습니다.",
+  "projects.archive.body": "프로젝트가 읽기 전용이 됩니다. 데이터는 그대로 남지만 보관을 해제할 때까지 소스, 빌드, 결정, 내보내기를 바꿀 수 없습니다. 질문은 계속 쓸 수 있습니다.",
   "projects.unarchive.title": "{name}의 보관을 해제할까요?",
   "projects.unarchive.body": "프로젝트를 다시 바꿀 수 있게 됩니다.",
   "projects.archived.done": "{name}을(를) 보관했습니다",
@@ -68,7 +68,7 @@ export const koProjects: Record<keyof typeof enProjects, string> = {
   "projects.error.unknown_project": "이 프로젝트는 더 이상 없습니다.",
 
   "projects.banner.title": "{name} 프로젝트는 보관되었습니다.",
-  "projects.banner.body": "읽기 전용입니다. 둘러보고 플레이그라운드에서 질문할 수는 있지만 바꿀 수는 없습니다.",
+  "projects.banner.body": "읽기 전용입니다. 둘러보고 질문할 수는 있지만 바꿀 수는 없습니다.",
   "projects.banner.manage": "프로젝트 페이지에서 보관 해제",
   "projects.readOnly": "읽기 전용: 보관된 프로젝트입니다",
 

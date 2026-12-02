@@ -5,7 +5,7 @@ import { Toaster } from "sonner"
 import { NAV } from "@/components/nav"
 import { setLang } from "@/i18n/core"
 import type { AgentToken } from "@/lib/api"
-import { endpoints, snippet, TOKEN_PLACEHOLDER, toolParams } from "@/lib/connect"
+import { endpoints, snippet, TOKEN_PLACEHOLDER } from "@/lib/connect"
 import ConnectPage from "@/pages/connect"
 import { mockFetch, renderPage } from "@/test/utils"
 
@@ -19,12 +19,6 @@ const record = (over: Partial<AgentToken> = {}): AgentToken => ({
 })
 
 const TOOLS = {
-  tools: [
-    { name: "search_concepts", description: "Search the concepts.",
-      inputSchema: { type: "object", properties: { query: {}, limit: {}, kind: {}, revision: {} }, required: ["query"] } },
-    { name: "list_exports", description: "List the export folders.", inputSchema: { type: "object", properties: {} } },
-    { name: "future_tool", description: "A tool the UI has no translation for.", inputSchema: { type: "object" } },
-  ],
   protocol: "2025-06-18", mcp_path: "/mcp", rest_base: "/agent/v1", rate_per_min: 120, max_body_bytes: 1048576,
 }
 
@@ -70,7 +64,6 @@ describe("connect helpers", () => {
     const curl = snippet("curl", ep, TOKEN_PLACEHOLDER, "q1")
     expect(curl).toContain(`curl -H "Authorization: Bearer <TOKEN>" "http://127.0.0.1:7800/agent/v1/concepts?q=q1&limit=5"`)
     expect(curl).toContain(`curl -X POST "http://127.0.0.1:7800/agent/v1/sparql"`)
-    expect(toolParams(TOOLS.tools[0].inputSchema).map((p) => p.name)).toEqual(["query", "limit", "kind", "revision"])
     // one MCP server per project: ontology-<slug>
     const scoped = endpoints("http://127.0.0.1:7800", TOOLS, "contracts")
     expect(scoped.mcp).toBe("http://127.0.0.1:7800/mcp")
@@ -80,7 +73,7 @@ describe("connect helpers", () => {
 })
 
 describe("Connect page", () => {
-  it("shows the endpoints from the page's origin, tokens, tools and usage", async () => {
+  it("shows the endpoints from the page's origin, tokens and usage", async () => {
     mockFetch(routes([record(), record({ id: "tok_bbbbbbbbbbbb", name: "old-script", status: "revoked",
                                           revision_pin: 2, expires_at: null, last_used_at: null })]))
     renderPage(<ConnectPage />)
@@ -101,26 +94,40 @@ describe("Connect page", () => {
     // the how-to tabs carry the placeholder, never a real token
     expect(document.querySelector("#howto-claudeCode")?.textContent).toContain("Bearer <TOKEN>")
 
-    const tool = document.querySelector("[data-tool=search_concepts]") as HTMLElement
-    expect(within(tool).getByText(/Search concepts \(table terms/)).toBeInTheDocument()
-    expect(within(tool).getByText("query")).toBeInTheDocument()
-    // no translation: the backend's description
-    expect(screen.getByText("A tool the UI has no translation for.")).toBeInTheDocument()
+    // the tool catalogue and the skill export are gone from the page
+    expect(document.querySelector("[data-tool]")).toBeNull()
+    expect(document.querySelector("#connect-skill")).toBeNull()
     expect(document.querySelector("#usage-total")?.textContent).toBe("12")
     expect(document.querySelector("#usage-ok")?.textContent).toBe("11")
     expect(document.querySelector("[data-usage-tool=get_concept]")).not.toBeNull()
   })
 
-  it("offers the agent skill as a zip download without a token", async () => {
-    mockFetch(routes())
+  it("downloads the latest revision's export as one zip", async () => {
+    mockFetch(routes([], {
+      "GET /ontology": { revision: 3, created_at: "2026-11-20T00:00:00+00:00", counts: {} },
+      "GET /exports": { exports: [{ revision: 3, dir: "r0003", created_at: "2026-11-20T00:00:00+00:00", files: [], dirs: [] }] },
+    }))
     renderPage(<ConnectPage />)
-    const link = await screen.findByRole("link", { name: /Export skill/ })
-    expect(link.getAttribute("href")).toBe("/api/logic/skill.zip")
+    const link = await screen.findByRole("link", { name: "Download latest revision" })
+    expect(link.getAttribute("href")).toBe("/api/exports/r0003.zip")
     expect(link.hasAttribute("download")).toBe(true)
-    const card = document.querySelector("#connect-skill") as HTMLElement
-    expect(within(card).getByText("SKILL.md")).toBeInTheDocument()
-    expect(within(card).getByText(/replace \{\{ONTOLOGY_URL\}\} and <token>/)).toBeInTheDocument()
-    expect(card.textContent).not.toContain("aok_")
+  })
+
+  it("starts an export first when the latest revision has none", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch(routes([], {
+      "GET /ontology": { revision: 3, created_at: "2026-11-20T00:00:00+00:00", counts: {} },
+      "GET /exports": { exports: [{ revision: 2, dir: "r0002", created_at: "2026-11-10T00:00:00+00:00", files: [], dirs: [] }] },
+      "POST /runs": { run_id: "run-1" },
+      "GET /runs": { runs: [] },
+    }))
+    renderPage(<ConnectPage />)
+    const button = await screen.findByRole("button", { name: "Download latest revision" })
+    await waitFor(() => expect(button).toBeEnabled())
+    await user.click(button)
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/runs")).toBe(true))
+    expect(bodyOf(calls.find((c) => c.method === "POST" && c.path === "/runs")!.init)).toEqual({ kind: "export" })
+    expect(await screen.findByRole("button", { name: "Preparing…" })).toBeDisabled()
   })
 
   it("offers to create the first token when there is none", async () => {
@@ -215,9 +222,9 @@ describe("Connect page", () => {
 })
 
 describe("Connect in the navigation", () => {
-  it("comes right after Exports in both languages", () => {
+  it("is the sixth entry, before Settings, in both languages", () => {
     const ids = NAV.map((n) => n.id)
-    expect(ids[ids.indexOf("exports") + 1]).toBe("connect")
+    expect(ids[ids.indexOf("connect") + 1]).toBe("settings")
     expect(NAV.find((n) => n.id === "connect")?.path).toBe("/connect")
     expect(NAV.find((n) => n.id === "connect")?.label).toBe("Connect")
     setLang("ko", false)

@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils"
 import { useCan } from "@/lib/auth"
 import { useArchived } from "@/lib/project"
 import { AgentReviewCard } from "@/components/review-card-agent"
-import { LogicReviewCard, ObjectReviewCard } from "@/components/review-card-logic"
 
 export function DecisionBadge({ decision }: { decision: Decision }) {
   const t = useT()
@@ -90,12 +89,10 @@ export interface ReviewCardProps {
   onRelation?: (r: AcceptRelation) => void
 }
 
-/** One review item: what it is, why it waits, the evidence, and its actions (object types
-    and logic candidates have their own cards). */
+/** One review item: what it is, why it waits, the evidence, and its actions (agent proposals
+    have their own card). */
 export const ReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function ReviewCard(props, ref) {
-  if (props.item.category === "logic" && props.item.logic) return <LogicReviewCard ref={ref} {...props} />
   if (props.item.category === "agent" && props.item.proposal) return <AgentReviewCard ref={ref} {...props} />
-  if (props.item.category === "objects" && props.item.object_type) return <ObjectReviewCard ref={ref} {...props} />
   return <ConceptReviewCard ref={ref} {...props} />
 })
 

@@ -6,10 +6,6 @@ import { ConceptSheet } from "@/components/concept-sheet"
 import { RunSheet } from "@/components/run-sheet"
 import { mockFetch, renderPage } from "@/test/utils"
 
-vi.mock("@/lib/webgl", () => ({ hasWebGL: () => false }))
-vi.mock("@/components/graph/graph-2d", () => ({ default: () => <div data-testid="canvas-2d" /> }))
-vi.mock("@/components/graph/explore-canvas", () => ({ default: () => <div data-testid="explore" /> }))
-
 const RUN = {
   id: "r1", kind: "build", source: null, status: "running", started_at: null, finished_at: null,
   error: null, params: {}, managed: false, steps: [], progress: {},
@@ -68,30 +64,5 @@ describe("sheets take the focus", () => {
     const user = userEvent.setup()
     renderPage(<Opener sheet={(id, close) => <ConceptSheet conceptId={id} onClose={close} />} />)
     await expectFocusInsideThenBack(user)
-  })
-
-  it("mobile graph node sheet", async () => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(375)
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700)
-    const width = window.innerWidth
-    window.innerWidth = 375
-    try {
-      mockFetch({
-        "GET /ontology/graph": {
-          layer: "all", warnings: [], structured_sources: [], documents_sources: [],
-          counts: { nodes: 1, edges: 0, total_nodes: 1 }, truncated: false, max_nodes: 1500,
-          nodes: [{ id: "n1", label: "Customer", type: "individual", source: "s", kind: "term", origin: "structured", layer: "structured" }],
-          edges: [],
-        },
-      })
-      const { default: GraphPage } = await import("@/pages/graph")
-      renderPage(<GraphPage />, "/graph?focus=n1")
-      const dialog = await screen.findByRole("dialog")
-      expect(dialog).toHaveTextContent("Customer")
-      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
-    } finally {
-      window.innerWidth = width
-      vi.restoreAllMocks()
-    }
   })
 })

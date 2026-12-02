@@ -129,7 +129,7 @@ export default function OntologyPage() {
       {noSnapshot ? (
         <EmptyState icon={Hammer} title={t("ontology.empty.title")}
                     hint={t("ontology.empty.hint")}
-                    action={<Button asChild id="btn-go-build"><Link to="/build"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
+                    action={<Button asChild id="btn-go-build"><Link to="/sources"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
       ) : (
         <>
           {ontology.error ? <ErrorState error={ontology.error} onRetry={() => ontology.refetch()} />
