@@ -336,18 +336,29 @@ def debug_dump(body: dict[str, Any]) -> None:
 
 def lookup(home: Path, body: dict[str, Any]) -> Answer | None:
     """The recorded answer to *body* during a sample build (placeholders restored), else
-    None. Counts the call. Never raises."""
+    None. Does not count: the router calls :func:`count_call` once it knows whether the
+    answer was really served. Never raises."""
     try:
         scope = active_scope(home)
         if scope is None:
             return None
         norm = normalise(body)
         found = store_for(scope.set_name).get(norm.key)
-        _count(scope, hit=found is not None)
         return found.restored(norm) if found is not None else None
     except Exception as exc:  # noqa: BLE001 - a replay problem is a miss, never a failure
         logger.warning("replay lookup failed (%s); calling the model", type(exc).__name__)
         return None
+
+
+def count_call(home: Path, *, hit: bool) -> None:
+    """Count one router call of the running sample build (no-op outside a scope); *hit*
+    only when a recorded answer was actually served. Never raises."""
+    try:
+        scope = active_scope(home)
+        if scope is not None:
+            _count(scope, hit=hit)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("replay count failed (%s)", type(exc).__name__)
 
 
 # --- the recorder ---------------------------------------------------------------------------

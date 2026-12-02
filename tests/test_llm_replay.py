@@ -405,3 +405,16 @@ def test_stale_record_marker_is_ignored(cache_on, tmp_path):
     os.utime(marker, (old, old))
     assert replay.recording_target(home) is None
     assert not marker.exists()
+
+
+def test_a_discarded_recorded_hit_is_counted_as_a_miss(cache_on, monkeypatch, tmp_path):
+    body = _body(model="openai/claude:sonnet", response_format=FMT)
+    calls = [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}}]
+    _install("demo", [_row(body, "", calls)], tmp_path, monkeypatch)
+    client, provider, settings = _cli_client(['{"answer": "live"}'], monkeypatch)
+    # outside any scope nothing is counted
+    replay.count_call(settings.home, hit=True)
+    with replay.replay_scope(settings.home, "demo") as stats:
+        res = _post(client, body)  # the recording holds tool calls: not served, live call
+        assert res.headers.get(llm_cache.HEADER) is None and provider.calls == 1
+    assert (stats.replayed, stats.total) == (0, 1)

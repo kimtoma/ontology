@@ -1334,9 +1334,10 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         try:
             out = await anyio.to_thread.run_sync(_try_samples, api, body, ctx)
         except ApiError as exc:  # sources may be registered already: leave a trace
+            code = exc.error
             await anyio.to_thread.run_sync(
                 lambda: ctx.audit(
-                    "samples.try", target=target, detail={"outcome": "failed", "error": exc.error}
+                    "samples.try", target=target, detail={"outcome": "failed", "error": code}
                 )
             )
             raise

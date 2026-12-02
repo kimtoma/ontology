@@ -341,7 +341,9 @@ def build_router(
             # requests built from the recorded answers
             if replayable:
                 recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
-                if recorded is not None and not recorded.tool_calls:
+                served = recorded is not None and not recorded.tool_calls
+                await asyncio.to_thread(llm_replay.count_call, settings.home, hit=served)
+                if recorded is not None and served:
                     logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
                     answer = ChatResponse(
                         content=recorded.content, model=model, schema_checked=True
@@ -429,16 +431,19 @@ def build_router(
             and not llm_cache.bypass_active(settings.home)
         ):
             recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
+            served = False
             if recorded is not None:
                 content = _passthrough_body(model, recorded)
                 check = provider.payload(body)
-                if await asyncio.to_thread(llm_cache.passthrough_storable, check, content):
-                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
-                    return Response(
-                        content=content,
-                        media_type="application/json",
-                        headers={llm_cache.HEADER: "replay"},
-                    )
+                served = await asyncio.to_thread(llm_cache.passthrough_storable, check, content)
+            await asyncio.to_thread(llm_replay.count_call, settings.home, hit=served)
+            if recorded is not None and served:
+                logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                return Response(
+                    content=content,
+                    media_type="application/json",
+                    headers={llm_cache.HEADER: "replay"},
+                )
         if use_cache and not body.get("stream"):
             assert cache is not None
             payload = provider.payload(body)  # what is really sent (no_think, prefix strip)
