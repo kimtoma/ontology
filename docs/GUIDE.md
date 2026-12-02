@@ -333,7 +333,7 @@ one-click way in:
 While a build runs, step 3 shows how long it has been running and its progress. A build
 started with **Try with sample data** shows a card with seven stages (loading tables,
 understanding tables, reading documents, picking out concepts, merging, linking to tables,
-saving the version) and the time so far, as here 30 seconds in. On the first normal build of
+saving the version) and the time so far, as here 42 seconds in. On the first normal build of
 a sample set the checklist shows the expected time for your provider instead:
 
 ![Get started during the build](screenshots/home-building.png)
