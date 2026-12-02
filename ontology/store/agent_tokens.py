@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -27,48 +26,30 @@ from ontology.store.db import Store, now_iso
 TOKEN_PREFIX = "aok_"
 #: agent_calls keeps the newest rows only
 MAX_CALLS = 5000
-#: what a token may do: ``read`` (every token), ``propose`` (submit actions that always
-#: wait for approval), ``execute`` (submit actions under their own approval rules);
-#: ``action:<name>`` entries limit the write scopes to those actions
-SCOPES: tuple[str, ...] = ("read", "propose", "execute")
-ACTION_SCOPE = "action:"
+#: what a token may do: ``read`` (every token), ``propose`` (propose_claim /
+#: report_conflict). Earlier versions also stored ``execute`` and ``action:<name>``;
+#: :func:`_scopes` normalises those on read.
+SCOPES: tuple[str, ...] = ("read", "propose")
 MAX_SCOPES = 30
-_ACTION_NAME = re.compile(r"^[^\W\d]\w{0,63}$")
 
 
-def normalize_scopes(scopes: Any, actions: Any = None) -> tuple[str, ...]:
-    """*scopes* (+ *actions* as ``action:<name>``) checked and ordered: ``read`` always,
-    then ``propose`` / ``execute``, then the action allow-list. ValueError when one is
-    unknown."""
+def normalize_scopes(scopes: Any) -> tuple[str, ...]:
+    """*scopes* checked and ordered: ``read`` always, then ``propose``. ValueError when one
+    is unknown."""
     items = [str(s).strip() for s in (scopes or [])]
-    items += [ACTION_SCOPE + str(a).strip() for a in (actions or [])]
     if len(items) > MAX_SCOPES:
         raise ValueError(f"at most {MAX_SCOPES} scopes")
-    named, allowed = {"read"}, []
+    named = {"read"}
     for item in items:
-        if item in SCOPES:
-            named.add(item)
-        elif item.startswith(ACTION_SCOPE) and _ACTION_NAME.match(item[len(ACTION_SCOPE) :]):
-            if item not in allowed:
-                allowed.append(item)
-        else:
-            raise ValueError(
-                f"unknown scope {item[:80]!r} (read, propose, execute or action:<name>)"
-            )
-    return (*[s for s in SCOPES if s in named], *allowed)
+        if item not in SCOPES:
+            raise ValueError(f"unknown scope {item[:80]!r} (read or propose)")
+        named.add(item)
+    return tuple(s for s in SCOPES if s in named)
 
 
 def write_mode(scopes: tuple[str, ...] | list[str]) -> str | None:
-    """``execute`` / ``propose`` (the highest write scope) or None (read only)."""
-    if "execute" in scopes:
-        return "execute"
+    """``propose`` or None (read only)."""
     return "propose" if "propose" in scopes else None
-
-
-def allowed_actions(scopes: tuple[str, ...] | list[str]) -> tuple[str, ...] | None:
-    """The action allow-list of *scopes* (None: every action)."""
-    names = tuple(s[len(ACTION_SCOPE) :] for s in scopes if s.startswith(ACTION_SCOPE))
-    return names or None
 
 
 def token_hash(raw: str) -> str:
@@ -98,7 +79,7 @@ class AgentToken:
     #: the user who created (or last rotated) it; None = before accounts / the CLI
     created_by: str | None = None
     #: what the token may do (schema v10, :data:`SCOPES`): ``read`` (every token),
-    #: ``propose``, ``execute``, ``action:<name>`` -- enforced by the action tools
+    #: ``propose``
     scopes: tuple[str, ...] = ("read",)
 
     @property
@@ -141,7 +122,10 @@ def _scopes(raw: Any) -> tuple[str, ...]:
         value = ["read"]
     if not isinstance(value, list):
         value = ["read"]
-    return tuple(str(v) for v in value) or ("read",)
+    items = {str(v) for v in value}
+    if "execute" in items:  # a retired scope: it could propose, so it still does
+        items.add("propose")
+    return ("read", *[s for s in SCOPES if s != "read" and s in items])
 
 
 def _token(row: Any) -> AgentToken:

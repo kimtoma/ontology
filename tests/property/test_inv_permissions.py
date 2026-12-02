@@ -50,31 +50,25 @@ WEAKEST = {
             "project.read",
             "exports.read",
             "playground.ask",
-            "objects.read",
-            "logic.read",
-            "functions.call",
         ),
         "viewer",
     ),
-    **dict.fromkeys(("review.decide", "review.apply", "action.approve"), "reviewer"),
+    **dict.fromkeys(("review.decide", "review.apply"), "reviewer"),
     **dict.fromkeys(
         (
             "sources.write",
             "runs.start",
             "agent.tokens",
             "playground.manage",
-            "logic.edit",
-            "action.run",
-            "workflow.run",
         ),
         "editor",
     ),
     **dict.fromkeys(
-        ("project.manage", "members.manage", "audit.read", "objects.manage", "logic.activate"),
+        ("project.manage", "members.manage", "audit.read"),
         "owner",
     ),
 }
-#: what a viewer can do: reading, asking the playground, calling functions -- no write
+#: what a viewer can do: reading and asking the playground -- no write
 VIEWER_PERMISSIONS = {p for p, r in WEAKEST.items() if r == "viewer"}
 
 
@@ -134,8 +128,7 @@ NOT_ROLE_GATED = {
 }
 
 #: Write-method routes a viewer may call: (path suffix after the project prefix) -> the
-#: viewer permission the route requires. They read (a query, a function evaluation, a
-#: spec check) and would reach a source database, the embedder or a chat model, so they
+#: viewer permission the route requires. They read (a query) and would reach a source database, the embedder or a chat model, so they
 #: are not called here; ``test_viewer_allowed_routes_need_only_viewer_permissions``
 #: checks the permission each one names really is a viewer permission.
 VIEWER_ALLOWED = {
@@ -145,12 +138,6 @@ VIEWER_ALLOWED = {
     # builds the playground's search index (embeddings): a derived-data write a viewer
     # may start (it reaches the embedder)
     "/playground/index": "playground.ask",
-    "/logic/validate": "logic.read",
-    "/logic/test": "functions.call",
-    "/logic/functions/{name}/test": "functions.call",
-    "/logic/functions/{name}/call": "functions.call",
-    # route-level objects.read; previewing an action changes nothing (it reads the object)
-    "/actions/{name}/preview": "objects.read",
 }
 
 PREFIXES = ("/api/projects/{project}", "/api")
@@ -237,9 +224,7 @@ class World:
                 ("{user_id}", user),
                 ("{run_id}", self.run_id),
                 ("{token_id}", self.token_id),
-                ("{kind}", "function"),
                 ("{conversation_id}", "0" * 32),
-                ("{type_name}", "term-x"),
             ):
                 p = p.replace(name, value)
             if p.endswith("/sources/{name}"):
@@ -248,27 +233,14 @@ class World:
         return out
 
 
-LOGIC_SPEC = {
-    "kind": "function",
-    "name": "f1",
-    "object_type": "x",
-    "returns": "number",
-    "expr": "1",
-}
-
 #: A valid body per write route (by method and the path template after the project
 #: prefix, or the whole path outside it), so a route answers what it would to a real
 #: request -- not only the 400/422 of ``{}``. The bodies try escalation where they can.
 BODIES: dict[tuple[str, str], list[dict]] = {
     ("POST", "/sources"): [{"name": "docs2", "kind": "documents", "locator": "/nonexistent"}],
-    ("POST", "/runs"): [{"kind": k} for k in ("apply", "build", "export", "logic")],
+    ("POST", "/runs"): [{"kind": k} for k in ("apply", "build", "export")],
     ("POST", "/review/{item_id:path}/decision"): [{"decision": "acknowledge"}],
     ("POST", "/samples/load"): [{"set": "quickstart"}],
-    ("PUT", "/objects/types/{type_name}"): [{"key": "id"}],
-    ("POST", "/logic"): [{"spec": LOGIC_SPEC}],
-    ("POST", "/logic/{kind}/{name}/status"): [{"status": "retired"}, {"status": "active"}],
-    ("POST", "/actions/{name}/submit"): [{"key": "k"}],
-    ("POST", "/actions/runs/{run_id}/reject"): [{"note": "n"}],
     ("POST", "/agent/tokens"): [{"name": "t2"}],
     ("PATCH", ""): [{"name": "Beta 2"}],
     ("POST", "/members"): [{"email": "viewer@example.com", "role": "owner"}],

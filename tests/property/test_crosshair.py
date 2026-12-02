@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""CrossHair over the contract-style targets in ``crosshair_targets.py`` (invariants 1
-and 10). Slow (~40 s), so only with ``ONTOLOGY_CROSSHAIR=1``."""
+"""CrossHair over the contract-style targets in ``crosshair_targets.py`` (invariant 1). Slow (~40 s), so only with ``ONTOLOGY_CROSSHAIR=1``."""
 
 import os
 import subprocess

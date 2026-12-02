@@ -12,13 +12,6 @@ Categories, in this order:
   no Term (concepts new since the previous revision first);
 * ``aliases`` (``alias:<term id>|<alias>``): names of folded concepts the alias policy
   kept off a Term (instance-like names, column names);
-* ``objects`` (``ob:<class local>``): object types inferred from the latest snapshot (a
-  class backed by one table, its key and title columns, :mod:`ontology.objects`);
-  accepting verifies the key on the source and makes the type active at once (no apply
-  run), rejecting retires it;
-* ``logic`` (``lg:<candidate id>``): function / action / workflow definitions a ``logic``
-  run proposed from the documents (:mod:`ontology.logic.candidates`); accepting saves
-  the spec (or an edited one, ``spec``) as a draft definition at once, rejecting hides it;
 * ``stale_sources`` (``src:<source name>``): sources whose inputs changed since the last
   build (``web/freshness.py``); the action is a build, not a decision.
 * ``definitions`` (``df:<concept id>``), listed only when asked for
@@ -70,8 +63,6 @@ CATEGORIES: tuple[str, ...] = (
     "axioms",
     "unaligned",
     "aliases",
-    "objects",
-    "logic",
     "stale_sources",
     "definitions",
     "folds",
@@ -86,8 +77,6 @@ PREFIX_OF: dict[str, str] = {
     "axioms": "ax",
     "unaligned": "un",
     "aliases": "alias",
-    "objects": "ob",
-    "logic": "lg",
     "stale_sources": "src",
     "definitions": "df",
     "agent": "ag",
@@ -100,8 +89,6 @@ KIND_OF: dict[str, str] = {
     "axioms": "alignment",
     "unaligned": "concept",
     "aliases": "alias",
-    "objects": "object",
-    "logic": "logic",
     "definitions": "definition",
 }
 AXIOM_RELATIONS: tuple[str, ...] = ("related", "narrower", "broader")
@@ -177,7 +164,7 @@ class Inbox:
         self.decisions = DecisionStore(store)
         self.items: dict[str, dict[str, Any]] = {}
         self._decided: dict[tuple[str, str], Decision] = {
-            (d.kind, d.subject_key): d for d in self.decisions.list(actionable=True)
+            (d.kind, d.subject_key): d for d in self.decisions.list()
         }
         self._collect()
 
@@ -332,9 +319,6 @@ class Inbox:
                 cid = str(node["id"]).removeprefix("concept-")
                 if cid in self.concepts and ("definition", cid) not in self._decided:
                     self._add("definitions", cid, term=None, relation=None, suggested="accept")
-        for otype in scoped(self.store).object_types().list("proposed"):
-            self._add_object(otype)
-        self._add_logic()
         self._add_agent()
         for f in self.freshness:
             if f.get("stale"):
@@ -361,23 +345,6 @@ class Inbox:
             ):
                 continue
             self.items[item["id"]] = {**item, "decision": d.to_dict()}
-
-    def _add_object(self, otype: Any) -> None:
-        item_id = f"ob:{otype.class_local}"
-        decision = self._decided.get(("object", otype.class_local))
-        self.items[item_id] = {
-            "id": item_id,
-            "category": "objects",
-            "concept": None,
-            "term": None,
-            "relation": None,
-            "confidence": None,
-            "rationale": "",
-            "evidence": [],
-            "suggested_action": "accept" if otype.key else "reject",
-            "object_type": otype.to_dict(),
-            "decision": decision.to_dict() if decision else None,
-        }
 
     def _add_agent(self) -> None:
         """One item per agent proposal (pending, or decided with the decision shown)."""
@@ -608,16 +575,6 @@ class Inbox:
         except (KeyError, ValueError):  # a malformed or no longer valid record: leave it out
             logger.warning("review: could not restore a replaced decision")
 
-    def _add_logic(self) -> None:
-        from ontology.logic import candidates
-
-        view = scoped(self.store)
-        defs = {(d.kind, d.name): d for d in view.logic_defs().list()}
-        for c in view.logic_candidates().list():
-            self.items[f"lg:{c.id}"] = candidates.item(
-                c, self._decided.get(("logic", c.id)), defs.get((c.kind, c.name))
-            )
-
     def _add(
         self,
         category: str,
@@ -738,13 +695,11 @@ class Inbox:
         term_id: str | None,
         note: str,
         decided_by: str,
-        spec: Any = None,
         text: str | None = None,
         drafted: bool = False,
     ) -> Decision:
-        """Record a decision on *item_id*. A ``logic`` item takes effect at once (accept:
-        a draft definition from the candidate's spec, or from *spec* when given). A
-        ``definitions`` item takes *text* (*drafted*: a model wrote its first version)."""
+        """Record a decision on *item_id*. A ``definitions`` item takes *text* (*drafted*: a model
+        wrote its first version)."""
         category, subject = parse_item_id(item_id)
         if category == "stale_sources":
             raise ReviewError(
@@ -757,16 +712,9 @@ class Inbox:
         if category == "agent":
             return self._decide_agent(item, decision, relation, term_id, note, decided_by, text)
         kind = KIND_OF[category]
-        if kind == "logic":
-            return self._decide_logic(
-                item, subject, decision, relation, term_id, note, decided_by, spec
-            )
-        if spec is not None:
-            raise ReviewError(400, "invalid_request", "spec is for logic items")
         allowed = {
             "alignment": ("accept", "reject"),
             "alias": ("accept", "reject"),
-            "object": ("accept", "reject"),
             "definition": ("accept",),
         }.get(kind, ("acknowledge",))
         if (text is not None) != (kind == "definition"):
@@ -812,8 +760,6 @@ class Inbox:
             payload.update(term_id=subject.partition("|")[0], alias=item.get("alias", ""))
         if kind == "concept":
             payload["concept_name"] = (item["concept"] or {}).get("name", "")
-        if kind == "object":
-            payload["class"] = subject
         if kind == "definition":
             written = " ".join((text or "").split())
             if not DEFINITION_MIN_CHARS <= len(written) <= DEFINITION_MAX_CHARS:
@@ -832,50 +778,12 @@ class Inbox:
             Decision(kind, subject, decision, payload, note=note, decided_by=decided_by)
         )
 
-    def _decide_logic(
-        self,
-        item: dict[str, Any],
-        subject: str,
-        decision: str,
-        relation: str | None,
-        term_id: str | None,
-        note: str,
-        decided_by: str,
-        spec: Any,
-    ) -> Decision:
-        from ontology.logic import candidates
-        from ontology.objects.reader import ObjectError
-
-        if relation or term_id:
-            raise ReviewError(400, "invalid_request", "relation/term_id are for alignment items")
-        if decision not in ("accept", "reject"):
-            raise ReviewError(400, "invalid_decision", "a logic item takes accept or reject")
-        snapshot = {k: v for k, v in item.items() if k != "decision"}
-        try:
-            recorded, _ = candidates.decide(
-                scoped(self.store),
-                subject,
-                decision,
-                actor=decided_by,
-                spec=spec,
-                note=note,
-                payload={"item": snapshot},
-            )
-        except ObjectError as exc:
-            raise ReviewError(exc.status, exc.code, exc.message, **exc.extra) from exc
-        self._decided[("logic", subject)] = recorded
-        return recorded
-
     def undo(self, item_id: str, *, actor: str = "local") -> bool:
         category, subject = parse_item_id(item_id)
         if category == "stale_sources":
             raise ReviewError(400, "not_decidable", "a stale source takes no decision")
         if category == "agent":
             return self._undo_agent(subject)
-        if category == "logic":
-            from ontology.logic import candidates
-
-            return candidates.undo(scoped(self.store), subject, actor=actor)
         return self.decisions.delete(KIND_OF[category], subject)
 
 
@@ -895,29 +803,11 @@ def decide_item(
     term_id: str | None = None,
     note: str = "",
     decided_by: str = "local",
-    spec: Any = None,
     text: str | None = None,
     drafted: bool = False,
 ) -> Decision:
     """Decide *item_id* the same way from the web API and the CLI, and audit it once
-    (``logic.accept|reject`` for an ``lg:`` item, else ``review.decide``). An ``ob:`` item
-    takes effect at once (accept: the type is verified against its source and bound;
-    reject: retired) and is recorded only when that succeeds; an ``lg:`` item saves its
-    draft definition (see :meth:`Inbox.decide`)."""
-    if item_id.startswith("ob:"):
-        from ontology.objects import service as objects
-        from ontology.objects.reader import ObjectError
-
-        inbox.item(item_id)
-        if decision not in ("accept", "reject"):
-            raise ReviewError(400, "invalid_decision", "an objects item takes accept or reject")
-        if relation or term_id:
-            raise ReviewError(400, "invalid_request", "relation/term_id are for alignment items")
-        try:
-            otype = objects.decide(settings, scoped(inbox.store), item_id[3:], decision, decided_by)
-        except ObjectError as exc:
-            raise ReviewError(exc.status, exc.code, exc.message, **exc.extra) from exc
-        inbox.items[item_id]["object_type"] = otype.to_dict()
+    (``review.decide``)."""
     recorded = inbox.decide(
         item_id,
         decision=decision,
@@ -925,43 +815,21 @@ def decide_item(
         term_id=term_id,
         note=note,
         decided_by=decided_by,
-        spec=spec,
         text=text,
         drafted=drafted,
     )
-    if item_id.startswith("lg:"):
-        payload = recorded.payload
-        name = payload.get("def_name") or payload.get("name")
-        audit(
-            f"logic.{decision}",
-            target=f"{payload.get('kind')}:{name}"[:300],
-            detail={
-                "candidate": item_id[3:],
-                **(
-                    {"version": payload.get("version"), "edited": payload.get("edited")}
-                    if decision == "accept"
-                    else {}
-                ),
-            },
-        )
-    else:
-        audit(
-            "review.decide",
-            target=item_id[:300],
-            detail={"decision": decision, **({"relation": relation} if relation else {})},
-        )
+    audit(
+        "review.decide",
+        target=item_id[:300],
+        detail={"decision": decision, **({"relation": relation} if relation else {})},
+    )
     return recorded
 
 
 def undo_item(inbox: Inbox, item_id: str, *, audit: Audit, actor: str = "local") -> bool:
-    """Remove the decision on *item_id* (web API and CLI) and audit ``review.undo``; an
-    ``ob:`` item's type is a proposal again. False (nothing audited) when there was no
-    decision."""
+    """Remove the decision on *item_id* (web API and CLI) and audit ``review.undo``. False
+    (nothing audited) when there was no decision."""
     if not inbox.undo(item_id, actor=actor):
         return False
-    if item_id.startswith("ob:"):
-        from ontology.objects import service as objects
-
-        objects.undo(scoped(inbox.store), item_id[3:])
     audit("review.undo", target=item_id[:300])
     return True

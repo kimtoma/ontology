@@ -27,15 +27,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from ontology.playground.store import PlaygroundStore
-    from ontology.store.actions import ActionRuns
     from ontology.store.agent_proposals import AgentProposals
     from ontology.store.agent_tokens import AgentTokens
     from ontology.store.decisions import DecisionStore
     from ontology.store.evaluation import EvalStore
-    from ontology.store.logic import LogicDefs
-    from ontology.store.logic_candidates import LogicCandidates
-    from ontology.store.objects import ObjectEdits, ObjectTypes
-    from ontology.store.workflows import WorkflowRuns
 
 SourceKind = Literal["files", "database", "documents"]
 RunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
@@ -474,11 +469,10 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     (8, lambda conn: _migrate_v8(conn)),
     # Schema v9: accounts (:func:`_migrate_v9`; ``ontology/store/accounts.py``).
     (9, lambda conn: _migrate_v9(conn)),
-    # Schema v10: the actionable ontology (:func:`_migrate_v10`; ``ontology/objects/``,
-    # ``ontology/store/objects.py``).
+    # Schema v10: the actionable ontology tables (:func:`_migrate_v10`; no longer read or
+    # written, see docs/ARCHITECTURE.md "Unused tables").
     (10, lambda conn: _migrate_v10(conn)),
-    # Schema v11: what a `logic` run stores per candidate besides v10's columns
-    # (:func:`_migrate_v11`; ``ontology/store/logic_candidates.py``).
+    # Schema v11: more ``logic_candidates`` columns (:func:`_migrate_v11`).
     (11, lambda conn: _migrate_v11(conn)),
     # Schema v12: function pins of activated actions / workflows and the person an action
     # run was requested for (:func:`_migrate_v12`).
@@ -1786,8 +1780,8 @@ class Store:
 
     @contextmanager
     def session(self) -> Iterator[Store]:
-        """Reuse this thread's store connections for the ``with`` body (a workflow run
-        makes thousands of store calls; opening a connection per call dominated it).
+        """Reuse this thread's store connections for the ``with`` body (a job that makes
+        thousands of store calls; opening a connection per call dominates it).
 
         Only the connection is shared, never a transaction: every call still runs in its
         own transaction and commits (or rolls back) when it returns, exactly as outside a
@@ -2628,42 +2622,6 @@ class ProjectStore:
         from ontology.store.agent_tokens import AgentTokens
 
         return AgentTokens(self.store, project_id=self.id)
-
-    def object_types(self) -> ObjectTypes:
-        """The project's :class:`~ontology.store.objects.ObjectTypes`."""
-        from ontology.store.objects import ObjectTypes
-
-        return ObjectTypes(self.store, project_id=self.id)
-
-    def object_edits(self) -> ObjectEdits:
-        """The project's :class:`~ontology.store.objects.ObjectEdits`."""
-        from ontology.store.objects import ObjectEdits
-
-        return ObjectEdits(self.store, project_id=self.id)
-
-    def action_runs(self) -> ActionRuns:
-        """The project's :class:`~ontology.store.actions.ActionRuns`."""
-        from ontology.store.actions import ActionRuns
-
-        return ActionRuns(self.store, project_id=self.id)
-
-    def workflow_runs(self) -> WorkflowRuns:
-        """The project's :class:`~ontology.store.workflows.WorkflowRuns`."""
-        from ontology.store.workflows import WorkflowRuns
-
-        return WorkflowRuns(self.store, project_id=self.id)
-
-    def logic_defs(self) -> LogicDefs:
-        """The project's :class:`~ontology.store.logic.LogicDefs`."""
-        from ontology.store.logic import LogicDefs
-
-        return LogicDefs(self.store, project_id=self.id)
-
-    def logic_candidates(self) -> LogicCandidates:
-        """The project's :class:`~ontology.store.logic_candidates.LogicCandidates`."""
-        from ontology.store.logic_candidates import LogicCandidates
-
-        return LogicCandidates(self.store, project_id=self.id)
 
     def agent_proposals(self) -> AgentProposals:
         """The project's :class:`~ontology.store.agent_proposals.AgentProposals`."""

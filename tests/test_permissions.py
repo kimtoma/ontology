@@ -94,43 +94,26 @@ def test_role_table_is_cumulative():
         "project.read",
         "exports.read",
         "playground.ask",
-        "objects.read",
-        "logic.read",
-        "functions.call",
     ]
     assert set(role_permissions("reviewer")) - set(role_permissions("viewer")) == {
         "review.decide",
         "review.apply",
-        "action.approve",
     }
     assert set(role_permissions("editor")) - set(role_permissions("reviewer")) == {
         "sources.write",
         "runs.start",
         "agent.tokens",
         "playground.manage",
-        "logic.edit",
-        "action.run",
-        "workflow.run",
     }
     assert set(role_permissions("owner")) - set(role_permissions("editor")) == {
         "project.manage",
         "members.manage",
         "audit.read",
-        "objects.manage",
-        "logic.activate",
     }
     assert set(role_permissions("owner")) == set(PROJECT_PERMISSIONS)
     assert role_permissions(None) == role_permissions("god") == []
     assert not set(INSTALLATION_PERMISSIONS) & set(PROJECT_PERMISSIONS)
 
-
-LOGIC_SPEC = {
-    "kind": "function",
-    "name": "f1",
-    "object_type": "x",
-    "returns": "number",
-    "expr": "1",
-}
 
 #: (method, path, body, the permission the route needs). The archive pair runs last.
 ROUTES = [
@@ -184,43 +167,6 @@ ROUTES = [
     ("POST", f"{BETA}/review/ag:prop_x/decision", {"decision": "accept"}, "review.decide"),
     ("DELETE", f"{BETA}/review/ag:prop_x/decision", None, "review.decide"),
     ("POST", f"{BETA}/runs", {"kind": "apply"}, "review.apply"),
-    ("GET", f"{BETA}/objects/types", None, "objects.read"),
-    ("GET", f"{BETA}/objects/types/term-x", None, "objects.read"),
-    ("GET", f"{BETA}/objects/term-x", None, "objects.read"),
-    ("GET", f"{BETA}/objects/term-x/k1", None, "objects.read"),
-    ("GET", f"{BETA}/objects/term-x/k1/links/l1", None, "objects.read"),
-    ("PUT", f"{BETA}/objects/types/term-x", {"key": "id"}, "objects.manage"),
-    ("POST", f"{BETA}/review/ob:term-x/decision", {"decision": "accept"}, "objects.manage"),
-    ("DELETE", f"{BETA}/review/ob:term-x/decision", None, "objects.manage"),
-    ("GET", f"{BETA}/logic", None, "logic.read"),
-    ("GET", f"{BETA}/logic/function/f1", None, "logic.read"),
-    ("POST", f"{BETA}/logic/validate", {"spec": LOGIC_SPEC}, "logic.read"),
-    ("POST", f"{BETA}/logic", {"spec": LOGIC_SPEC}, "logic.edit"),
-    ("POST", f"{BETA}/logic/function/f1/status", {"status": "retired"}, "logic.edit"),
-    ("POST", f"{BETA}/logic/action/a1/status", {"status": "retired"}, "logic.activate"),
-    ("POST", f"{BETA}/logic/workflow/w1/status", {"status": "retired"}, "logic.activate"),
-    ("POST", f"{BETA}/logic/test", {"spec": LOGIC_SPEC, "keys": ["k"]}, "functions.call"),
-    ("POST", f"{BETA}/logic/functions/f1/test", {"keys": ["k"]}, "functions.call"),
-    ("POST", f"{BETA}/logic/functions/f1/call", {"key": "k"}, "functions.call"),
-    ("GET", f"{BETA}/logic/candidates", None, "logic.read"),
-    ("GET", f"{BETA}/logic/skill.zip", None, "logic.read"),
-    ("POST", f"{BETA}/review/lg:lc_x/decision", {"decision": "accept"}, "logic.edit"),
-    ("DELETE", f"{BETA}/review/lg:lc_x/decision", None, "logic.edit"),
-    ("POST", f"{BETA}/runs", {"kind": "logic"}, "logic.edit"),
-    # actions: the routes need objects.read; the runner checks each action's roles
-    ("GET", f"{BETA}/actions", None, "objects.read"),
-    ("GET", f"{BETA}/actions/runs", None, "objects.read"),
-    ("GET", f"{BETA}/actions/runs/act_x", None, "objects.read"),
-    ("POST", f"{BETA}/actions/a1/preview", {"key": "k"}, "objects.read"),
-    ("POST", f"{BETA}/actions/a1/submit", {"key": "k"}, "objects.read"),
-    ("POST", f"{BETA}/actions/runs/act_x/approve", None, "objects.read"),
-    ("POST", f"{BETA}/actions/runs/act_x/reject", {"note": "n"}, "objects.read"),
-    ("POST", f"{BETA}/actions/runs/act_x/revert", None, "objects.read"),
-    ("GET", f"{BETA}/workflows", None, "logic.read"),
-    ("GET", f"{BETA}/workflows/runs", None, "logic.read"),
-    ("GET", f"{BETA}/workflows/runs/wfr_x", None, "logic.read"),
-    ("POST", f"{BETA}/workflows/w1/run", None, "workflow.run"),
-    ("POST", f"{BETA}/workflows/runs/wfr_x/cancel", None, "workflow.run"),
     (
         "POST",
         f"{BETA}/sources",

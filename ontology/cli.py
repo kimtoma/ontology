@@ -772,10 +772,6 @@ def _inbox(settings, store, *, with_sources: bool = True):
     snaps = store.list_snapshots(2)
     models = [MergedOntology.from_dict(store.get_snapshot(s.revision).model) for s in snaps]
     rows = freshness(store, settings) if with_sources else []
-    if snaps:  # object type proposals, as the web inbox syncs them
-        from ontology.objects.binding import ensure_synced
-
-        ensure_synced(store, models[0], snaps[0].revision)
     return Inbox(store, models[0] if models else None, models[1] if len(models) > 1 else None, rows)
 
 
@@ -784,7 +780,7 @@ def review_list(
     category: str = typer.Option(
         None,
         "--category",
-        help="proposals | axioms | unaligned | aliases | objects | logic | stale_sources | "
+        help="proposals | axioms | unaligned | aliases | stale_sources | "
         "agent | folds (folds: only when asked for)",
     ),
     status: str = typer.Option("pending", "--status", help="pending | decided | all"),
@@ -905,9 +901,6 @@ def _decide(
     except ReviewError as exc:
         _fail(f"{exc.error}: {exc.detail}")
     rel = f" ({d.relation})" if d.relation else ""
-    if item_id.startswith(("ob:", "lg:")):  # takes effect at once, no apply run
-        typer.echo(f"{item_id}: {d.decision}{rel}")
-        return
     typer.echo(f"{item_id}: {d.decision}{rel}; run `uv run onto apply` to snapshot it")
 
 
@@ -915,16 +908,14 @@ def _decide(
 def review_accept(
     item_id: str = typer.Argument(
         ...,
-        help="al:<id>, ax:<id>, ob:<type>, lg:<candidate>, df:<concept id>, "
-        "ag:<agent proposal> or alias:<term id>|<alias>",
+        help="al:<id>, ax:<id>, df:<concept id>, ag:<agent proposal> or alias:<term id>|<alias>",
     ),
     relation: str = typer.Option(None, "--relation", help="same | related | narrower | broader"),
     term: str = typer.Option(None, "--term", help="Term id (default: the item's)."),
     note: str = typer.Option("", "--note"),
     text: str = typer.Option(None, "--text", help="df: items: the definition to save."),
 ) -> None:
-    """Accept an alignment proposal, an axiom, a rejected alias, an object type (bound at
-    once), a logic candidate (saved as a draft definition) or, with --text, the
+    """Accept an alignment proposal, an axiom, a rejected alias or, with --text, the
     definition of a concept that has none."""
     _decide(item_id, "accept", relation, term, note, text)
 
@@ -933,8 +924,7 @@ def review_accept(
 def review_reject(
     item_id: str = typer.Argument(
         ...,
-        help="al:<id>, ax:<id>, fold:<id>, ob:<type>, lg:<candidate>, ag:<agent proposal> or "
-        "alias:<term id>|<alias>",
+        help="al:<id>, ax:<id>, fold:<id>, ag:<agent proposal> or alias:<term id>|<alias>",
     ),
     note: str = typer.Option("", "--note"),
 ) -> None:
@@ -966,9 +956,6 @@ def review_undo(item_id: str = typer.Argument(...)) -> None:
         _fail(f"{exc.error}: {exc.detail}")
     if not removed:
         _fail(f"no decision on {item_id}")
-    if item_id.startswith(("ob:", "lg:")):
-        typer.echo(f"{item_id}: decision removed")
-        return
     typer.echo(f"{item_id}: decision removed; run `uv run onto apply` to snapshot it")
 
 

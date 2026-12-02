@@ -560,8 +560,6 @@ def _tailscale_hosts(raw: str) -> tuple[str, ...]:
 AUTH_MODES = ("off", "accounts")
 #: ONTOLOGY_ARCHIVED_PLAYGROUND values (the first is the default).
 ARCHIVED_PLAYGROUND_MODES = ("allow", "deny")
-#: ONTOLOGY_WORKFLOWS values (the first is the default).
-WORKFLOW_MODES = ("on", "off")
 #: Reserved for single sign-on (not read yet): ONTOLOGY_OIDC_ISSUER,
 #: ONTOLOGY_OIDC_CLIENT_ID, ONTOLOGY_OIDC_CLIENT_SECRET, ONTOLOGY_OIDC_SCOPES
 #: (see ``ontology/web/auth.py``, ``OIDCProvider``).
@@ -685,12 +683,6 @@ class Settings:
     #: Playground questions on archived projects (ONTOLOGY_ARCHIVED_PLAYGROUND):
     #: ``allow`` or ``deny``.
     archived_playground: str = "allow"
-    #: Workflow triggers (ONTOLOGY_WORKFLOWS): ``on`` (schedules and on_action
-    #: triggers fire) or ``off`` (only manual runs; paused runs still resume).
-    workflows: str = "on"
-    #: The zone workflow schedules are read in (ONTOLOGY_TZ, an IANA name such as
-    #: ``Asia/Seoul``; empty = the system's local time).
-    tz: str = ""
     #: Containers of docker-compose.yml that ``onto init`` started and ``onto up``
     #: starts again (ONTOLOGY_COMPOSE_SERVICES: ``db``, ``ollama``; empty = none).
     compose_services: tuple[str, ...] = ()
@@ -769,8 +761,6 @@ class Settings:
             archived_playground=_choice_env(
                 env, "ONTOLOGY_ARCHIVED_PLAYGROUND", ARCHIVED_PLAYGROUND_MODES
             ),
-            workflows=_choice_env(env, "ONTOLOGY_WORKFLOWS", WORKFLOW_MODES),
-            tz=env.get("ONTOLOGY_TZ", "").strip(),
             compose_services=tuple(
                 s
                 for s in _csv_env(env.get("ONTOLOGY_COMPOSE_SERVICES", ""))

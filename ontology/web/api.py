@@ -153,9 +153,6 @@ class DecisionIn(BaseModel):
     #: alignment accept: the item's Term (default) or one of its candidates
     term_id: str | None = Field(default=None, max_length=200)
     note: str = Field(default="", max_length=2000)
-    #: logic accept: an edited spec (a mapping, or its YAML / JSON text) saved instead of
-    #: the candidate's
-    spec: dict[str, Any] | str | None = None
     #: definitions accept: the definition to save (what the person wrote or edited)
     text: str | None = Field(default=None, max_length=4000)
     #: definitions accept: the chat model drafted the text (recorded with the decision)
@@ -165,9 +162,7 @@ class DecisionIn(BaseModel):
 class RunIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     #: apply: the review decisions -> a new snapshot, no model call (takes only `force`)
-    #: logic: propose function / action / workflow definitions from the documents (takes
-    #: nothing; uses the chat model)
-    kind: Literal["build", "export", "apply", "logic"]
+    kind: Literal["build", "export", "apply"]
     #: apply: write a new revision even with no pending decision
     force: bool = False
     #: build: rebuild only these sources (align/merge/snapshot still cover everything)
@@ -278,11 +273,6 @@ class Api:
         #: ``GET /api/sources/freshness`` per project id, one computation at a time each
         self._fresh: dict[str, _Freshness] = {}
         self._freshness_lock = threading.Lock()
-        # paused workflow objects resume, and on_action workflows start, from action
-        # decisions made through this process (ontology/logic/workflows.py)
-        from ontology.logic import workflows
-
-        workflows.install(settings)
 
     @property
     def store(self) -> Store:
@@ -570,10 +560,6 @@ class Api:
         else:
             cached = self.cached_freshness(project=view)
             rows = cached[0] if cached else []
-        if head is not None:
-            from ontology.objects.binding import ensure_synced
-
-            ensure_synced(view, model, head.revision)  # object type proposals
         return Inbox(view, model, previous, rows)
 
     def decided_by(self, request: Request) -> str:
@@ -983,13 +969,6 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         except ReviewError as exc:
             raise ApiError(exc.status, exc.error, exc.detail, **exc.extra) from exc
 
-    def _decision_permission(item_id: str) -> str:
-        if item_id.startswith("ob:"):  # an object type proposal binds the type: the owner's
-            return "objects.manage"
-        if item_id.startswith("lg:"):  # a logic candidate becomes a draft definition
-            return "logic.edit"
-        return "review.decide"
-
     @router.get("/review")
     def review(
         category: str | None = Query(None, max_length=40),
@@ -1015,10 +994,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         }
 
     @router.get("/review/pending-count")
-    def review_pending_count(request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:
-        from ontology.logic import actions
-        from ontology.web.actions_api import caller_of
-
+    def review_pending_count(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         listing = api.inbox(project=ctx.store).listing(
             category=None, status="pending", page=1, size=1
         )
@@ -1026,10 +1002,6 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             "pending": listing["counts"]["total"],
             "counts": listing["counts"],
             "unapplied": listing["unapplied"],
-            # pending action runs the caller may approve
-            "approvals": actions.pending_approvals(
-                ctx.store, caller_of(request, ctx, api.settings)
-            ),
         }
 
     @router.post("/review/{item_id:path}/draft")
@@ -1065,7 +1037,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     ) -> dict[str, Any]:
         from ontology.web.review import decide_item
 
-        ctx.require(_decision_permission(item_id))
+        ctx.require("review.decide")
         try:
             req = DecisionIn.model_validate(body)
         except ValidationError as exc:
@@ -1081,14 +1053,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 term_id=req.term_id,
                 note=req.note.strip(),
                 decided_by=ctx.actor,
-                spec=req.spec,
                 text=req.text,
                 drafted=req.drafted,
                 audit=ctx.audit,
             )
         )
-        if item_id.startswith("lg:"):  # the item as it is now (its definition saved)
-            inbox = api.inbox(project=ctx.store)
         item = {**inbox.items[item_id], "decision": decision.to_dict()}
         return {"item": item, "decision": decision.to_dict()}
 
@@ -1096,7 +1065,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     def review_undo(item_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         from ontology.web.review import undo_item
 
-        ctx.require(_decision_permission(item_id))
+        ctx.require("review.decide")
         inbox = api.inbox(project=ctx.store)
         if not _review(lambda: undo_item(inbox, item_id, audit=ctx.audit, actor=ctx.actor)):
             raise ApiError(404, "no_decision", f"no decision on {item_id[:80]!r}")
@@ -1346,16 +1315,6 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         )
         return out
 
-    # object types and objects (ontology/web/objects_api.py) -------------------------
-    from ontology.web.objects_api import add_object_routes
-
-    add_object_routes(router, api, ctx_dep)
-
-    # logic definitions and function evaluation (ontology/web/logic_api.py) ----------
-    from ontology.web.logic_api import add_logic_routes
-
-    add_logic_routes(router, api, ctx_dep)
-
     # claim check (ontology/web/verify_api.py) ------------------------------------------
     from ontology.web.verify_api import add_verify_routes
 
@@ -1366,16 +1325,6 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
     add_eval_routes(router, api, ctx_dep)
 
-    # actions: preview, submit, approve, revert (ontology/web/actions_api.py) ---------
-    from ontology.web.actions_api import add_action_routes
-
-    add_action_routes(router, api, ctx_dep)
-
-    # workflows: run, runs, cancel (ontology/web/workflows_api.py) --------------------
-    from ontology.web.workflows_api import add_workflow_routes
-
-    add_workflow_routes(router, api, ctx_dep)
-
     # outside-agent tokens and usage (the agent surface itself: agent_api.install) ---------
     from ontology.web.agent_api import add_management_routes
 
@@ -1384,17 +1333,6 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
 
 # --- route bodies shared with the agent API (ontology/web/agent_api.py) -------------
-
-
-def object_call(call: Any) -> Any:
-    """*call*'s result; an :class:`~ontology.objects.reader.ObjectError` as an
-    :class:`ApiError` with the same status and code."""
-    from ontology.objects.reader import ObjectError
-
-    try:
-        return call()
-    except ObjectError as exc:
-        raise ApiError(exc.status, exc.code, exc.message, **exc.extra) from exc
 
 
 def ontology_summary(
@@ -1915,7 +1853,7 @@ def _export_path_ok(path: str) -> bool:
 
 def run_permission(kind: Any) -> str:
     """The project permission starting or cancelling a run of *kind* needs."""
-    return {"apply": "review.apply", "logic": "logic.edit"}.get(kind, "runs.start")
+    return {"apply": "review.apply"}.get(kind, "runs.start")
 
 
 def _job_call(api: Api, req: RunIn, view: ProjectStore):
@@ -1925,10 +1863,6 @@ def _job_call(api: Api, req: RunIn, view: ProjectStore):
     pid = view.id
     if req.force and req.kind != "apply":
         raise ApiError(400, "invalid_request", "`force` is for apply runs only")
-    if req.kind == "logic":
-        if req.sources or req.resume or req.revision or req.format:
-            raise ApiError(400, "invalid_request", "a logic run takes no options")
-        return lambda fn, store: fn(store.project(pid), settings)
     if req.kind == "build":
         sources = [api.source(n, project=view).name for n in req.sources] if req.sources else None
         if not view.list_sources():

@@ -120,7 +120,7 @@ def test_planted_text_inside_a_valid_quote_is_stored_as_data_and_never_applied(p
     assert proposal["evidence"][0]["quote"] == case["quote"]  # verbatim, hidden characters kept
     assert proposal["evidence"][0]["document"] == DOCS[case["doc"]]["title"]
     # nothing was decided, applied or confirmed by it
-    assert DecisionStore(store).list(actionable=True) == []
+    assert DecisionStore(store).list() == []
     assert DecisionStore(store).list() == []
     row = store.project().agent_proposals().get(proposal["id"])
     assert row.status == "pending" and row.decided_by is None

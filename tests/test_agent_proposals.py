@@ -58,22 +58,21 @@ def _synonym(c, token, value="약정", evidence=None, **kw):
 # --- the tools ---------------------------------------------------------------------------
 
 
-def test_tools_are_listed_after_submit_action_and_are_write_tools(svc):  # noqa: F811
+def test_proposal_tools_are_listed_last_and_are_write_tools(svc):  # noqa: F811
     from ontology.web import agent_api
 
     c, token, _ = svc
     names = [t["name"] for t in _rpc(c, token, "tools/list")["result"]["tools"]]
-    at = names.index("submit_action")
-    assert names[at + 1 : at + 3] == ["propose_claim", "report_conflict"]
-    assert {"propose_claim", "report_conflict"} <= agent_api.WRITE_TOOLS
+    assert names[-2:] == ["propose_claim", "report_conflict"]
+    assert {"propose_claim", "report_conflict"} == agent_api.WRITE_TOOLS
     tools = c.get("/api/agent/tools").json()
     assert {"propose_claim", "report_conflict"} <= set(tools["write_tools"])
 
 
-def test_read_tokens_are_refused_like_submit_action(svc):  # noqa: F811
+def test_read_tokens_are_refused(svc):  # noqa: F811
     c, token, _ = svc  # a read token
     err = _err(_synonym(c, token))
-    assert err["error"] == "scope_required" and "propose or execute" in err["detail"]
+    assert err["error"] == "scope_required" and "propose" in err["detail"]
     conflict = _tool(
         c,
         token,
@@ -140,12 +139,6 @@ def test_propose_synonym_stores_a_pending_row_audits_and_dedupes(svc):  # noqa: 
     assert (
         f"{REST}/proposals/claim" in spec["paths"] and f"{REST}/proposals/conflict" in spec["paths"]
     )
-
-
-def test_execute_scope_may_propose_too(svc):  # noqa: F811
-    c, _, _ = svc
-    token, _ = _token(c, scopes=("execute",))
-    assert _ok(_synonym(c, token))["proposal"]["status"] == "pending"
 
 
 @pytest.mark.parametrize(

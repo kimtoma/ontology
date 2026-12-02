@@ -1141,3 +1141,17 @@ def test_onto_is_a_short_alias_of_the_ontology_command():
     ]
     assert scripts["onto"] == scripts["ontology"] == "ontology.cli:app"
     assert set(scripts) == {"ontology", "onto"}  # `ao` and `autoontology` are gone
+
+
+def test_executable_ontology_commands_are_gone():
+    """The object, logic, action, workflow and skill groups were removed with the layer."""
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    listed = set(re.findall(r"^│ ([a-z-]+)\s", result.output, re.M))
+    assert {"ontology", "review", "playground", "agent"} <= listed
+    assert not listed & {"object", "logic", "action", "workflow", "skill"}
+    for group in ("object", "logic", "action", "workflow", "skill"):
+        assert runner.invoke(app, [group, "--help"]).exit_code == 2, group
+    agent = runner.invoke(app, ["agent", "tokens", "create", "--help"])
+    assert "--scope" in agent.output and "--action" not in agent.output
+    assert "execute" not in agent.output

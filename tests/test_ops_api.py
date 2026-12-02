@@ -72,6 +72,46 @@ def test_review_lists_every_category_with_stable_ids(api):
     assert c.get(f"{API}/review", params={"status": "nope"}).status_code == 400
 
 
+def test_review_has_no_object_or_logic_items_and_ignores_their_old_decisions(api):
+    """The object type and logic categories are gone; decisions of those kinds an earlier
+    version stored stay in the table but surface nowhere."""
+    import json
+    import sqlite3
+
+    c = api["api"]
+    store = api["runs"].settings
+    from ontology.store.db import Store
+
+    db_path = Store.for_home(store.home).path
+    with sqlite3.connect(db_path) as conn:
+        project_id = conn.execute("SELECT id FROM projects").fetchone()[0]
+        for kind, subject in (("object", "term-t-customer"), ("logic", "lc_1")):
+            conn.execute(
+                "INSERT INTO review_decisions (kind, subject_key, decision, payload_json, "
+                "decided_at, project_id) VALUES (?, ?, 'accept', ?, 'x', ?)",
+                (
+                    kind,
+                    subject,
+                    json.dumps({"item": {"id": f"old:{subject}", "category": kind}}),
+                    project_id,
+                ),
+            )
+    for status in ("pending", "decided", "all"):
+        body = _items(c, status=status)
+        assert not any(i["category"] in ("objects", "logic") for i in body["items"])
+        assert not any(i["id"].startswith(("ob:", "lg:", "old:")) for i in body["items"])
+        assert "objects" not in body["counts"] and "logic" not in body["counts"]
+    for category in ("objects", "logic"):
+        assert c.get(f"{API}/review", params={"category": category}).status_code == 400
+    for item in ("ob:term-t-customer", "lg:lc_1"):
+        assert (
+            c.post(f"{API}/review/{item}/decision", json={"decision": "accept"}).status_code == 400
+        )
+    count = c.get(f"{API}/review/pending-count").json()
+    assert "approvals" not in count
+    assert count["pending"] == count["counts"]["total"] == _items(c)["total"]
+
+
 def test_review_pagination(api):
     c = api["api"]
     full = _items(c, size=100)

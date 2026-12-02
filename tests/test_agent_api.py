@@ -110,8 +110,7 @@ def test_unauthorized_without_a_valid_token_even_from_localhost(agent, header):
         ("POST", f"{REST}/sparql"),
         ("GET", f"{REST}/exports/1.zip"),
         ("GET", f"{REST}/openapi.json"),
-        ("GET", f"{REST}/functions"),
-        ("POST", f"{REST}/functions/f/call"),
+        ("POST", f"{REST}/proposals/claim"),
     ):
         for host in ("127.0.0.1:7800", "localhost"):
             resp = c.request(method, path, headers={**headers, "host": host}, json={})
@@ -200,17 +199,8 @@ def test_mcp_initialize_ping_and_tools_list(agent):
         "verify_claim",
         "sparql_query",
         "list_exports",
-        "list_object_types",
-        "search_objects",
-        "get_object",
-        "list_functions",
-        "call_function",
-        "list_actions",
-        "preview_action",
-        "submit_action",
         "propose_claim",
         "report_conflict",
-        "get_action_run",
     ]
     assert all(t["description"] and t["inputSchema"]["type"] == "object" for t in tools)
 
@@ -386,15 +376,6 @@ def test_openapi_lists_only_agent_routes(agent):
         f"{REST}/sparql",
         f"{REST}/exports",
         f"{REST}/exports/{{rev}}.zip",
-        f"{REST}/objects/types",
-        f"{REST}/objects/{{type}}",
-        f"{REST}/objects/{{type}}/{{key}}",
-        f"{REST}/functions",
-        f"{REST}/functions/{{name}}/call",
-        f"{REST}/actions",
-        f"{REST}/actions/{{name}}/preview",
-        f"{REST}/actions/{{name}}/submit",
-        f"{REST}/actions/runs/{{id}}",
         f"{REST}/proposals/claim",
         f"{REST}/proposals/conflict",
     }
@@ -596,9 +577,6 @@ def test_every_read_tool_answers_with_revision_and_basis(agent):
         ("get_concept", {"id": "term-t-c", "revision": 1}),
         ("sparql_query", {"query": "ASK { ?s a owl:Class }"}),
         ("list_exports", {}),
-        ("list_object_types", {}),
-        ("list_functions", {}),
-        ("list_actions", {}),
     ]
     for name, args in calls:
         data = _tool(c, t, name, args)["structuredContent"]
@@ -784,3 +762,101 @@ def test_an_older_revision_is_stale_for_sources_rebuilt_after_it(agent, monkeypa
     assert old["revision"] == 1 and old["stale"] is True and old["stale_sources"] == ["rebuilt"]
     latest = _tool(c, made["token"], "get_ontology_summary")["structuredContent"]["basis"]
     assert latest["revision"] == 2 and latest["stale"] is False and latest["stale_sources"] == []
+
+
+# --- the executable-ontology layer is gone --------------------------------------------------
+
+REMOVED_TOOLS = (
+    "list_object_types",
+    "search_objects",
+    "get_object",
+    "list_functions",
+    "call_function",
+    "list_actions",
+    "preview_action",
+    "submit_action",
+    "get_action_run",
+)
+
+
+def test_removed_agent_tools_are_not_listed_or_callable(agent):
+    c, _, made = agent
+    t = made["token"]
+    names = {x["name"] for x in _rpc(c, t, "tools/list")["result"]["tools"]}
+    assert not names & set(REMOVED_TOOLS)
+    assert {x["name"] for x in agent_api.TOOLS} == names
+    assert not set(REMOVED_TOOLS) & agent_api.WRITE_TOOLS
+    tools = c.get("/api/agent/tools").json()
+    assert not {x["name"] for x in tools["tools"]} & set(REMOVED_TOOLS)
+    assert tools["scopes"] == ["read", "propose"]
+    for name in REMOVED_TOOLS:
+        body = _rpc(c, t, "tools/call", {"name": name, "arguments": {}})
+        assert "error" in body or body["result"]["isError"], name
+    for path in (
+        "/objects/types",
+        "/objects/x",
+        "/objects/x/1",
+        "/functions",
+        "/actions",
+        "/actions/runs/act_1",
+    ):
+        assert c.get(f"{REST}{path}", headers=_auth(t)).status_code == 404, path
+    for path in ("/functions/f/call", "/actions/a/preview", "/actions/a/submit"):
+        assert c.post(f"{REST}{path}", headers=_auth(t), json={}).status_code in (404, 405), path
+
+
+def test_removed_project_routes_are_not_found(agent):
+    c, _, _ = agent
+    for path in (
+        "/api/objects/types",
+        "/api/objects/x",
+        "/api/logic",
+        "/api/logic/candidates",
+        "/api/logic/skill.zip",
+        "/api/actions",
+        "/api/actions/runs",
+        "/api/workflows",
+        "/api/workflows/runs",
+    ):
+        assert c.get(path).status_code == 404, path
+    assert c.post("/api/runs", json={"kind": "logic"}).status_code == 400
+
+
+def _legacy_token(settings, scopes: list[str]) -> str:
+    """A token whose stored scopes an earlier version wrote (``execute``, ``action:<name>``)."""
+    raw, record = AgentTokens(Store.for_home(settings.home)).create("legacy")
+    with sqlite3.connect(Path(settings.home) / "ontology.db") as conn:
+        conn.execute(
+            "UPDATE agent_tokens SET scopes = ? WHERE id = ?", (json.dumps(scopes), record.id)
+        )
+    return raw
+
+
+def test_legacy_execute_and_action_scopes_read_as_propose_and_read(agent):
+    c, settings, _ = agent
+    execute = _legacy_token(settings, ["read", "execute", "action:notify"])
+    only_action = _legacy_token(settings, ["read", "action:notify"])
+    unknown = _legacy_token(settings, ["bogus"])
+    listed = [t["scopes"] for t in c.get("/api/agent/tokens").json()["tokens"]]
+    assert sorted(listed, key=len) == [["read"], ["read"], ["read"], ["read", "propose"]]
+    store_tokens = AgentTokens(Store.for_home(settings.home))
+    assert store_tokens.lookup(execute).scopes == ("read", "propose")
+    assert store_tokens.lookup(only_action).scopes == ("read",)
+    assert store_tokens.lookup(unknown).scopes == ("read",)
+    for raw in (execute, only_action, unknown):  # every one still authenticates and reads
+        assert c.get(f"{REST}/revisions", headers=_auth(raw)).status_code == 200
+    args = {"kind": "synonym", "concept": "term-t-c", "value": "x", "evidence": []}
+    refused = _tool(c, only_action, "propose_claim", args)
+    assert refused["isError"] and "scope_required" in refused["content"][0]["text"]
+    allowed = _tool(c, execute, "propose_claim", args)  # past the scope check (bad evidence)
+    assert "scope_required" not in json.dumps(allowed)
+
+
+def test_new_tokens_refuse_the_retired_scopes(agent):
+    c, _, _ = agent
+    for scopes in (["execute"], ["action:notify"], ["propose", "execute"]):
+        resp = c.post("/api/agent/tokens", json={"name": "x", "scopes": scopes})
+        assert resp.status_code == 400 and resp.json()["error"] == "invalid_scope", scopes
+    assert c.post("/api/agent/tokens", json={"name": "x", "actions": ["a"]}).status_code == 400
+    made = c.post("/api/agent/tokens", json={"name": "p", "scopes": ["propose"]}).json()
+    assert made["record"]["scopes"] == ["read", "propose"]

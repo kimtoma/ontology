@@ -40,13 +40,9 @@ project) and puts the role on the context; ``ctx.actor`` is the user's email (wh
 permission of :data:`PROJECT_PERMISSIONS` (403 ``forbidden``, the body's ``permission``
 names it); installation-wide routes call :func:`require_installation` (admins only). The
 role table is :data:`PROJECT_PERMISSIONS`: viewer reads, downloads and asks the
-playground; reviewer also decides reviews and applies them and approves action runs;
-editor also changes sources, starts builds and exports, manages agent tokens, saves logic
-drafts, activates functions, runs actions and runs / cancels workflows; owner also manages the project and its
-members, reads its audit log, binds object types (key and title columns), activates
-actions and workflows and creates agent tokens with the ``execute`` scope. ``action.run``
-and ``action.approve`` are defaults: an action's ``permission.min_role`` and a run's
-approval role (enforced by :mod:`ontology.logic.actions`) decide per action.
+playground; reviewer also decides reviews and applies them; editor also changes sources,
+starts builds and exports and manages agent tokens; owner also manages the project and its
+members and reads its audit log.
 
 Archived projects: playground questions (:func:`playground_question`) stay allowed unless
 ``ONTOLOGY_ARCHIVED_PLAYGROUND=deny`` (then 409 ``project_archived`` too).
@@ -91,29 +87,15 @@ PROJECT_PERMISSIONS: dict[str, str] = {
     "project.read": "viewer",  # every GET of the project: sources, runs, ontology, review list
     "exports.read": "viewer",  # download exports
     "playground.ask": "viewer",  # chat / SQL / SPARQL, the index, reading conversations
-    "objects.read": "viewer",  # object types, objects (source rows + edits) and their links
-    "logic.read": "viewer",  # function / action / workflow definitions, their history, validate
-    "functions.call": "viewer",  # evaluate functions (computed values, call, test)
     "review.decide": "reviewer",  # decide and undo review items
     "review.apply": "reviewer",  # apply runs (decisions -> a new revision)
-    # approve / reject pending action runs: the default; each run's approval role decides
-    # (reviewer or owner, ontology/logic/actions.py)
-    "action.approve": "reviewer",
     "sources.write": "editor",  # add / delete sources, load samples
     "runs.start": "editor",  # build and export runs (and cancelling runs)
     "agent.tokens": "editor",  # list / create / rotate / revoke agent tokens, their usage
     "playground.manage": "editor",  # delete playground conversations (no per-user owner yet)
-    "logic.edit": "editor",  # save drafts; activate / retire functions
-    # submit / revert actions: the default; each action's permission.min_role decides
-    # (routes need objects.read, the action runner checks the role)
-    "action.run": "editor",
-    # run a workflow now and cancel its runs (the run acts as the workflow's activator)
-    "workflow.run": "editor",
     "project.manage": "owner",  # rename, archive, unarchive
     "members.manage": "owner",  # add / change / remove members
     "audit.read": "owner",  # the project's audit log
-    "objects.manage": "owner",  # accept / reject object type proposals, bind key and title
-    "logic.activate": "owner",  # activate / retire actions and workflows
 }
 
 #: Installation-wide permissions (no project): admins only.
