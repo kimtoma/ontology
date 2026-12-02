@@ -14,7 +14,7 @@ import { toast } from "sonner"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { ConceptOpener } from "@/components/playground/concept-opener"
-import { HistoryList } from "@/components/playground/history"
+import { HistoryList, HistorySkeleton } from "@/components/playground/history"
 import { Inspector } from "@/components/playground/inspector"
 import { ResizeHandle } from "@/components/playground/resize-handle"
 import { PlaygroundThread } from "@/components/playground/thread"
@@ -83,7 +83,9 @@ function TitleBar({ conversationId }: { conversationId: string | null }) {
   }
   return (
     <>
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* h-7 = the rename button's height: the line box is the same before and after the title
+          answers and the pencil appears (it was 20 px, then 28 px) */}
+      <div className="flex h-7 min-w-0 flex-1 items-center gap-2">
         {editing ? (
           <form onSubmit={rename} className="flex min-w-0 flex-1 items-center gap-1">
             <input value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus maxLength={200}
@@ -213,24 +215,36 @@ export default function PlaygroundPage() {
                         action={<Button asChild><Link to="/sources"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
           </div>
         ) : ontology.error ? <div className="p-6"><ErrorState error={ontology.error} onRetry={() => ontology.refetch()} /></div>
-          : !ontology.data ? <div className="p-6"><Skeleton className="h-64" /></div>
           : (
-            <div className="relative flex min-h-0 flex-1">
+            // The three panes are laid out from the first paint; while the snapshot answers
+            // their contents are placeholders of the same boxes, so no pane resizes or appears.
+            <div className="relative flex min-h-0 flex-1" data-loading={!ontology.data || undefined}>
               {history && (
                 <aside className={cn(pane, "left-0 border-r lg:w-(--pane) lg:max-w-[28%] lg:min-w-44 lg:shrink")} id="history-pane"
                        style={{ "--pane": `${historyWidth.width}px` } as CSSProperties}>
-                  <HistoryList activeId={conversationId} onSelect={pickConversation} onNew={() => pickConversation(null)} />
+                  {ontology.data
+                    ? <HistoryList activeId={conversationId} onSelect={pickConversation} onNew={() => pickConversation(null)} />
+                    : <div className="h-full p-1.5"><HistorySkeleton /></div>}
                   <ResizeHandle pane={historyWidth} edge="right" id="history-resize" label={t("playground.history.resize")} />
                 </aside>
               )}
               <section className="flex min-w-0 flex-1 flex-col lg:min-w-[22rem] lg:shrink-0" id="thread-pane">
-                <PlaygroundThread key={threadKey} conversationId={conversationId} onConversation={keptConversation} />
+                {ontology.data
+                  ? <PlaygroundThread key={threadKey} conversationId={conversationId} onConversation={keptConversation} />
+                  : (
+                    <div className="flex min-h-0 flex-1 flex-col" aria-hidden>
+                      <div className="min-h-0 flex-1" />
+                      <div className="h-[118px] shrink-0 border-t px-4 pt-3 pb-3">
+                        <Skeleton className="mx-auto h-[82px] w-full max-w-3xl rounded-2xl" />
+                      </div>
+                    </div>
+                  )}
               </section>
               {panel && (
                 <aside className={cn(pane, "right-0 w-[min(26rem,92vw)] border-l lg:w-(--pane) lg:max-w-[42%] lg:min-w-64 lg:shrink")} id="panel-pane"
                        style={{ "--pane": `${panelWidth.width}px` } as CSSProperties}>
                   <ResizeHandle pane={panelWidth} edge="left" id="panel-resize" label={t("playground.panel.resize")} />
-                  <Inspector conceptId={conceptId} onOpen={openConcept} />
+                  {ontology.data ? <Inspector conceptId={conceptId} onOpen={openConcept} /> : null}
                 </aside>
               )}
             </div>

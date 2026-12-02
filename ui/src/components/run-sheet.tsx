@@ -203,7 +203,7 @@ export function StepList({ steps, ended }: { steps: Step[]; ended: boolean }) {
                 <span key={s.name} data-step={s.name} title={`${humanStep(s.name)} (${s.name})`} className="max-w-full">
                   <StatusChip status={notRun ? "skipped" : s.status}
                               label={<>{label}{id && <code className="font-mono text-[10px] opacity-60" data-step-id={s.name}>{id}</code>}</>}
-                              className="max-w-full whitespace-normal" />
+                              className="max-w-full whitespace-normal tabular-nums" />
                 </span>
               )
             })}
@@ -261,7 +261,7 @@ function RunTimes({ live }: { live: Live }) {
   const total = runSeconds(live.run, live.steps, running ? now : undefined)
   const t = useT()
   return (
-    <p className="text-xs text-muted-foreground" id="live-total">
+    <p className="text-xs text-muted-foreground tabular-nums" id="live-total">
       {t("runSheet.started", { date: fmtTime(live.run.started_at) })}
       {total != null && t(running ? "runSheet.runningFor" : "runSheet.took", { time: fmtSeconds(total) })}
     </p>
@@ -327,7 +327,7 @@ function RunSheetBody({ runId }: { runId: string }) {
         {live && (
           <>
             <StepList steps={live.steps} ended={live.ended || !["pending", "running"].includes(live.status)} />
-            <p id="live-progress" className="text-xs text-muted-foreground" role="status" aria-live="polite">
+            <p id="live-progress" className="text-xs text-muted-foreground tabular-nums" role="status" aria-live="polite">
               {progressText(live.progress)}
             </p>
             <span id="live-status" className="sr-only" data-status={live.status} data-ended={live.ended}

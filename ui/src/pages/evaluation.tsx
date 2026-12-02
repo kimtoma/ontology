@@ -82,9 +82,47 @@ function Metric({ id, label, tip, value, delta }: {
   )
 }
 
+/** The run card's body while the runs / the selected run load: the accuracy block, the four
+    metric cells (2 columns on a phone, 4 from sm) and the started line, at the loaded heights
+    (label text-label-12, value text-heading-40 / text-heading-20), so the card keeps its size and
+    the results and items sections under it do not jump when the numbers arrive. */
+function RunBodySkeleton() {
+  return (
+    <div className="space-y-4" aria-hidden data-loading>
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
+        <div className="grid gap-1"><Skeleton className="h-4 w-20" /><Skeleton className="h-12 w-28" /></div>
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => <div key={i} className="grid gap-0.5"><Skeleton className="h-4 w-16" /><Skeleton className="h-[26px] w-14" /></div>)}
+        </div>
+      </div>
+      <Skeleton className="h-5 w-72 max-w-full" />
+    </div>
+  )
+}
+
+/** The results section while they load: heading and filter chips, a table head and one row
+    per claim of the set (about 3 rem each). */
+function ResultsSkeleton({ rows }: { rows: number }) {
+  const t = useT()
+  return (
+    <section id="eval-results-loading" data-loading aria-busy className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-heading-16">{t("eval.results")}</h2>
+        <div className="flex flex-wrap gap-1.5">{FILTERS.map((f) => <Skeleton key={f} className="h-8 w-20" />)}</div>
+      </div>
+      <div className="overflow-hidden rounded-lg border" aria-hidden>
+        <Skeleton className="h-10 rounded-none" />
+        {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-12 rounded-none border-t bg-transparent" />)}
+      </div>
+    </section>
+  )
+}
+
 /** The selected run: status, progress, the scores and how they moved since the previous run. */
-function RunCard({ detail, latest, canRun, runDisabled, running, onRun, onCancel, cancelling }: {
+function RunCard({ detail, loading, latest, canRun, runDisabled, running, onRun, onCancel, cancelling }: {
   detail: EvalRunDetail | undefined
+  /** the runs (or the selected run) have not answered: the body is a placeholder of the same size */
+  loading: boolean
   latest: boolean
   canRun: boolean
   runDisabled: string | null
@@ -99,7 +137,8 @@ function RunCard({ detail, latest, canRun, runDisabled, running, onRun, onCancel
   const prev = detail?.previous_metrics ?? null
   const live = run?.status === "running"
   const runButton = canRun && (
-    <Button id="btn-eval-run" onClick={onRun} disabled={!!runDisabled || running} title={runDisabled ?? undefined}>
+    <Button id="btn-eval-run" onClick={onRun} disabled={!!runDisabled || running} title={runDisabled ?? undefined}
+            className="min-w-36">
       {running ? <Loader2 className="animate-spin" aria-hidden /> : <ClipboardCheck aria-hidden />}
       {running ? t("eval.run.starting") : t("eval.run")}
     </Button>
@@ -120,7 +159,7 @@ function RunCard({ detail, latest, canRun, runDisabled, running, onRun, onCancel
             {runButton}
           </div>
         </div>
-        {!run ? (
+        {loading ? <RunBodySkeleton /> : !run ? (
           <div>
             <p className="text-copy-14 font-medium">{t("eval.noRuns.title")}</p>
             <p className="text-copy-14 text-gray-900">{t("eval.noRuns.hint")}</p>
@@ -135,7 +174,7 @@ function RunCard({ detail, latest, canRun, runDisabled, running, onRun, onCancel
                   <div className="h-full rounded-full bg-blue-700 transition-[width]"
                        style={{ width: `${run.total ? Math.round((run.done / run.total) * 100) : 0}%` }} />
                 </div>
-                <p className="mt-1.5 text-copy-13 text-gray-900">{t("eval.progress", { done: run.done, total: run.total })}</p>
+                <p className="mt-1.5 text-copy-13 text-gray-900 tabular-nums">{t("eval.progress", { done: run.done, total: run.total })}</p>
               </div>
             )}
             {hasMetrics(m) && (
@@ -228,7 +267,7 @@ function Results({ detail }: { detail: EvalRunDetail }) {
         <div role="group" aria-label={t("eval.filter")} className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <Button key={f} size="sm" variant={filter === f ? "default" : "outline"} aria-pressed={filter === f}
-                    data-filter={f} onClick={() => setFilter(f)}>
+                    data-filter={f} onClick={() => setFilter(f)} className="tabular-nums">
               {t(`eval.filter.${f}` as MessageKey, { n: counts[f] })}
             </Button>
           ))}
@@ -521,6 +560,8 @@ export default function EvaluationPage() {
     onError: (e) => toast.error(t("eval.cancel.failed"), { description: errorMessage(e) }),
   })
 
+  const runsLoading = !runs.data
+  const detailLoading = !!selected && !detail.data && !detail.error
   const anyRunning = list.some((r) => r.status === "running")
   const itemCount = items.data?.count ?? 0
   const runDisabled = notBuilt ? t("eval.run.disabled.notBuilt")
@@ -537,13 +578,16 @@ export default function EvaluationPage() {
                       action={<Button asChild variant="outline"><ProjectLink to="/sources">{t("eval.notBuilt.link")}</ProjectLink></Button>} />
         )}
         {runs.error ? <ErrorState error={runs.error} onRetry={() => runs.refetch()} />
-          : !runs.data ? <Skeleton className="h-40" />
           : (
             <>
-              <RunCard detail={detail.data} latest={selected === list[0]?.id} canRun={writable} runDisabled={runDisabled}
+              {/* the same card and results frame while the runs load, then while the selected
+                  run's detail loads: only their contents are placeholders */}
+              <RunCard detail={detail.data} loading={runsLoading || detailLoading} latest={selected === list[0]?.id}
+                       canRun={writable} runDisabled={runDisabled}
                        running={start.isPending} onRun={() => start.mutate()} onCancel={(id) => cancel.mutate(id)}
                        cancelling={cancel.isPending} />
-              {detail.data && <Results key={detail.data.run.id} detail={detail.data} />}
+              {runsLoading || detailLoading ? <ResultsSkeleton rows={Math.min(itemCount || 5, 12)} />
+                : detail.data && <Results key={detail.data.run.id} detail={detail.data} />}
               {list.length > 1 && <History runs={list} selected={selected} onSelect={setPicked} />}
             </>
           )}

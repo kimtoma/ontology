@@ -12,6 +12,10 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/ui/brand/favicon-16.png" />
     <link rel="icon" sizes="16x16 32x32 48x48" href="/ui/brand/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/ui/brand/apple-touch-icon.png" />
+    <!-- the latin Geist subset is on every page's critical path: fetch it with the HTML, before
+         the CSS that declares it (Vite hashes and rewrites this href) -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin
+          href="/ui/assets/geist-latin-wght-normal-BgDaEnEv.woff2" />
     <link rel="manifest" href="/ui/manifest.webmanifest" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A0A0A" />
@@ -30,9 +34,9 @@
     <meta name="twitter:title" content="Ontology" />
     <meta name="twitter:description" content="회사의 지식을, 바로 실행으로 — DB 테이블과 HWP·PDF·스캔 문서를 하나의 버전 관리 온톨로지로" />
     <meta name="twitter:image" content="/ui/brand/og.png" />
-    <script type="module" crossorigin src="/ui/assets/index-3eET8twJ.js"></script>
-    <link rel="modulepreload" crossorigin href="/ui/assets/labels-K2X8TSda.js">
-    <link rel="stylesheet" crossorigin href="/ui/assets/index-DM-eBxhk.css">
+    <script type="module" crossorigin src="/ui/assets/index-BtaaF4mD.js"></script>
+    <link rel="modulepreload" crossorigin href="/ui/assets/labels-Bz4B7-qn.js">
+    <link rel="stylesheet" crossorigin href="/ui/assets/index-BkBuMK4K.css">
   </head>
   <body>
     <div id="root"></div>

@@ -140,6 +140,17 @@ function Row({ c, active, onSelect, onDeleted }: {
   )
 }
 
+/** A section title (px-2 pt-3 pb-1 + a text-xs line) and two rows (py-1.5 + a text-sm and a
+    text-xs line = 52 px each), like the loaded list. */
+export function HistorySkeleton() {
+  return (
+    <div aria-hidden data-history-loading>
+      <Skeleton className="mx-2 mt-3 mb-1 h-4 w-20" />
+      <div className="grid gap-0.5"><Skeleton className="h-[52px]" /><Skeleton className="h-[52px]" /></div>
+    </div>
+  )
+}
+
 export function HistoryList({ activeId, onSelect, onNew }: {
   activeId: string | null
   onSelect: (id: string) => void
@@ -169,7 +180,7 @@ export function HistoryList({ activeId, onSelect, onNew }: {
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-        {list.isLoading ? <div className="grid gap-2 p-2"><Skeleton className="h-8" /><Skeleton className="h-8" /></div>
+        {list.isLoading ? <HistorySkeleton />
           : !list.data?.length ? <p className="p-3 text-xs leading-relaxed text-muted-foreground">{t("playground.history.empty")}</p>
           : (
             <>

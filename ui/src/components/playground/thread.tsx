@@ -17,6 +17,20 @@ import { api, errorMessage, type ElementChip, type RetrievedElement, type SseEve
 import { turnsOf, type Turn } from "@/lib/playground-turns"
 import { cn } from "@/lib/utils"
 
+/** The suggestion chips while they load: the same section (title line, chip rows) so the start
+    card keeps its height when the examples arrive. At most four examples exist (the service
+    caps them); on a phone each wraps to about two lines. */
+function SuggestionSkeleton() {
+  return (
+    <section className="grid gap-2" aria-hidden data-suggest-loading>
+      <Skeleton className="h-4 w-32" />
+      <div className="flex flex-wrap gap-2">
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full rounded-md sm:h-[34px] sm:w-[calc(50%-4px)]" />)}
+      </div>
+    </section>
+  )
+}
+
 function Suggestion({ children, onClick }: { children: string; onClick: () => void }) {
   return (
     <Button type="button" size="sm" variant="outline" onClick={onClick} data-suggestion
@@ -153,6 +167,7 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
                 <h2 className="text-lg font-semibold">{t("playground.start.title")}</h2>
                 <p className="text-sm text-muted-foreground">{t("playground.start.hint")}</p>
               </div>
+              {tips.isPending && <SuggestionSkeleton />}
               {!!tips.data?.chat.examples.length && (
                 <section className="grid gap-2" aria-labelledby="suggest-chat" data-suggest="chat">
                   <h3 className="text-xs font-medium text-muted-foreground" id="suggest-chat">{t("playground.suggest.chat")}</h3>
@@ -207,7 +222,11 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
               <textarea ref={box} id="chat-input" value={input} onChange={(e) => setInput(e.target.value)}
                         rows={1} maxLength={2000} placeholder={tips.data?.chat.placeholder || t("playground.composer.ask")}
                         aria-label={t("playground.composer.label")}
-                        className={cn("field-sizing-content max-h-64 min-h-11 w-full resize-none rounded-2xl bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:text-copy-14")}
+                        className={cn("field-sizing-content max-h-64 min-h-11 w-full resize-none rounded-2xl bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:text-copy-14",
+                                      // field-sizing sizes an empty box to its placeholder, and the service's
+                                      // placeholder (longer than the default) wraps to a second line on a phone:
+                                      // an empty box is one fixed line instead, typing grows it as before
+                                      !input && "h-11 overflow-hidden")}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" || e.nativeEvent.isComposing) return
                           if (!e.shiftKey) {

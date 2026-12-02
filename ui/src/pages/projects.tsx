@@ -31,7 +31,7 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div className="grid min-w-0 gap-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="truncate text-sm">{children}</span>
+      <span className="truncate text-sm tabular-nums">{children}</span>
     </div>
   )
 }

@@ -493,7 +493,7 @@ function SettingsBody() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {phase.kind === "restarting" && (
-            <p className="flex items-center gap-2 text-sm" role="status" id="settings-restarting">
+            <p className="flex items-center gap-2 text-sm tabular-nums" role="status" id="settings-restarting">
               <Loader2 className="animate-spin" aria-hidden /> {t("settings.restarting", { time: fmtSeconds(Math.round(phase.elapsed)) })}
             </p>
           )}
