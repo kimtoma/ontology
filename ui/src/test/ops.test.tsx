@@ -443,22 +443,22 @@ describe("Revision changes, paging, labels", () => {
 })
 
 describe("Navigation", () => {
-  it("has exactly seven flat entries: Overview, Sources, Concepts, Review, Ask, Connect, Settings", () => {
+  it("has exactly eight flat entries: Overview, Sources, Ontology, Graph, Review, Playground, Connect, Settings", () => {
     expect(NAV.map((n) => [n.id, n.path])).toEqual([
-      ["overview", "/"], ["sources", "/sources"], ["ontology", "/ontology"], ["review", "/review"],
+      ["overview", "/"], ["sources", "/sources"], ["ontology", "/ontology"], ["graph", "/graph"], ["review", "/review"],
       ["playground", "/playground"], ["connect", "/connect"], ["settings", "/settings"],
     ])
-    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Sources", "Concepts", "Review", "Ask", "Connect", "Settings"])
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Sources", "Ontology", "Graph", "Review", "Playground", "Connect", "Settings"])
     setLang("ko", false)
-    expect(NAV.map((n) => n.label)).toEqual(["개요", "소스", "개념", "검토", "질문", "연결", "설정"])
+    expect(NAV.map((n) => n.label)).toEqual(["개요", "소스", "온톨로지", "그래프", "검토", "플레이그라운드", "연결", "설정"])
   })
 
-  it("renders those seven entries flat in the sidebar, with no tab bar", async () => {
+  it("renders those eight entries flat in the sidebar, with no tab bar", async () => {
     mockFetch(dashboardRoutes())
     renderPage(<Routes><Route element={<AppShell />}><Route index element={<p>x</p>} /></Route></Routes>)
     await screen.findByText("4", { selector: "#review-badge" })
     const nav = [...document.querySelectorAll("[data-nav]")].map((e) => e.getAttribute("data-nav"))
-    expect(nav).toEqual(["overview", "sources", "ontology", "review", "playground", "connect", "settings"])
+    expect(nav).toEqual(["overview", "sources", "ontology", "graph", "review", "playground", "connect", "settings"])
     expect(document.querySelectorAll("[data-sidebar=group]")).toHaveLength(1)
     expect(document.querySelector("[role=tablist]")).toBeNull()
   })

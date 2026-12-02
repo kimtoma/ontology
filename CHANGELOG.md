@@ -7,22 +7,31 @@ behaviour).
 
 ## Unreleased
 
-### Removed
+### Changed
 
-The web UI is down to seven pages: Overview, Sources, Concepts, Review, Ask, Connect and
-Settings (a flat sidebar). The backend, API routes, CLI, migrations and agent tools of the
-removed features are unchanged in this release.
+The web UI is down to eight pages in a flat sidebar: Overview, Sources, Ontology, Graph,
+Review, Playground, Connect and Settings. The **Status** page is not in the sidebar: the
+header status badge opens it for everyone and Settings has a **Service status** entry
+(breadcrumb Settings > Status). The backend, API routes, CLI, migrations and agent tools of
+the removed features are unchanged in this release.
+
+- The sidebar entries are renamed: **Concepts** is **Ontology** (`/ontology`) and **Ask** is
+  **Playground** (`/playground`), in English and Korean (온톨로지, 플레이그라운드).
+- The **Graph** page (Explore, Mind map and the 3D map, with the "Show in graph" link on a
+  concept's sheet) and its libraries (three.js, force-graph, cytoscape, d3-force) are back
+  as they were.
+
+### Removed
 
 - The **Objects** and **Logic** pages (object types, functions, actions, workflows, the
   action and workflow run sheets) and the Review categories and tabs for object types, logic
   proposals and approvals, with the approvals counts of the Overview and the sidebar badge.
 - The **Build** page: a build starts from the Sources page (**Build the ontology**, with
   the run sheet) and from the Overview notices.
-- The **Status** page (the header keeps its status badge), the **Graph** page (2D, 3D and mind
-  map) and its libraries (three.js, force-graph, cytoscape, d3-force), and the **Exports** page.
-  Connect has one **Download latest revision** button that downloads the latest export as a zip.
+- The **Exports** page. Connect has one **Download latest revision** button that downloads
+  the latest export as a zip.
 - The **Check a claim** page and the Overview's "Check a claim" button (the trust bar stays).
-- On **Ask** (the Playground): the SQL and SPARQL modes, the router, the checks (A/B) panel,
+- On the **Playground**: the SQL and SPARQL modes, the router, the checks (A/B) panel,
   the graph tab of the side panel and the scope line. Chat, answers with their sources, the
   history and sharing stay.
 - On the **Overview**: the ontology and change card, the completeness card and the activity
@@ -30,9 +39,8 @@ removed features are unchanged in this release.
 - On **Connect**: the skill export card, the tools list and the agent explainer; the token
   form no longer offers the execute scope or an action allow-list (`onto agent tokens create`
   still does).
-- The sidebar entries are renamed: Ontology is **Concepts**, Playground is **Ask**.
-- The old routes `/build`, `/status`, `/exports`, `/verify` and `/graph` redirect to Sources,
-  Sources, Connect, Ask and Concepts; `/objects` and `/logic` show "Page not found".
+- The old routes `/build`, `/exports` and `/verify` redirect to Sources, Connect and
+  Playground; `/objects` and `/logic` show "Page not found".
 
 ## 0.5.0 - 2026-12-02
 

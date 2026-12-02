@@ -26,6 +26,9 @@ export const keys = {
   get conceptAll() { return [...scope(), "concept"] as const },
   concept: (id: string) => [...scope(), "concept", id] as const,
   get exports() { return [...scope(), "exports"] as const },
+  get graph() { return [...scope(), "graph"] as const },
+  graphNeighborhood: (id: string, depth: number, rels: string) => [...scope(), "graph", "neighborhood", id, depth, rels] as const,
+  graphTree: (group: string) => [...scope(), "graph", "tree", group] as const,
   get samples() { return [...scope(), "samples"] as const },
   get review() { return [...scope(), "review"] as const },
   reviewPage: (p: object) => [...scope(), "review", p] as const,
@@ -49,7 +52,7 @@ export const REVIEW_POLL_MS = 30_000
 
 /** Everything a finished run (build, export, apply) may have changed. */
 export function invalidateAfterRun(qc: QueryClient) {
-  for (const key of [keys.runs, keys.sources, keys.exports, keys.ontology, keys.conceptsAll,
+  for (const key of [keys.runs, keys.sources, keys.exports, keys.ontology, keys.graph, keys.conceptsAll,
                      keys.conceptAll, keys.review, keys.pendingCount, keys.revisions, keys.diffAll, keys.freshness,
                      keys.projects]) {
     qc.invalidateQueries({ queryKey: key })

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   BookOpen, CheckCircle2, CircleDashed, Download, ExternalLink, FlaskConical, HelpCircle, Loader2,
-  PackageOpen, Play, Plus,
+  Network, PackageOpen, Play, Plus,
 } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import type { QueryClient } from "@tanstack/react-query"
@@ -115,7 +115,7 @@ function useRunEvents(runId: string | undefined) {
     }
     const end = () => {
       es.close()
-      for (const key of [keys.runs, keys.sources, keys.ontology, keys.exports]) {
+      for (const key of [keys.runs, keys.sources, keys.ontology, keys.exports, keys.graph]) {
         qc.invalidateQueries({ queryKey: key })
       }
     }
@@ -292,6 +292,7 @@ export default function HomePage() {
             {ontologyValue && <Counts ontology={ontologyValue} />}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" asChild><Link to="/ontology"><BookOpen aria-hidden /> {t("nav.ontology")}</Link></Button>
+              <Button variant="outline" asChild><Link to="/graph"><Network aria-hidden /> {t("nav.graph")}</Link></Button>
               <Button variant="outline" asChild><Link to="/playground"><FlaskConical aria-hidden /> {t("nav.playground")}</Link></Button>
             </div>
           </div>

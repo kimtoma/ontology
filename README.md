@@ -20,11 +20,11 @@ checklist, the 10-minute path, how to prepare your own files, and a troubleshoot
 
 ![Overview page](docs/screenshots/overview.png)
 
-The web UI's sidebar is flat: the **project switcher** at the top, then seven pages:
+The web UI's sidebar is flat: the **project switcher** at the top, then eight pages:
 **Overview** (what needs doing, what waits for a person, how far the concepts can be trusted,
 the freshness of each source), **Sources** (register data and documents, start a build),
-**Concepts** (the unified concept list), **Review** (confirm what the models proposed),
-**Ask** (questions answered from the ontology, with sources), **Connect** (outside agents over
+**Ontology** (the unified concept list), **Graph** (explore the ontology as a network), **Review** (confirm what the models proposed),
+**Playground** (questions answered from the ontology, with sources), **Connect** (outside agents over
 MCP and REST, tokens, a download of the latest export) and **Settings**. With [accounts](#accounts) on, Settings and
 **Users** are shown to admins only. Before the first build, the Overview is the
 five-step **Get started** checklist; afterwards the checklist stays under
@@ -102,7 +102,7 @@ The [guide](docs/GUIDE.md#3-before-you-start) has a checklist with "how to check
   time per provider, builds with the time of every step, exports and opens the web UI.
   `--resume` continues an interrupted build, `--replace` replaces sources of the same name
   that hold other data, and `--no-open` keeps the browser closed. Then look at
-  **Concepts → Ask**.
+  **Ontology → Graph → Playground**.
 
 <details>
 <summary>Manual steps (what init/demo do)</summary>
@@ -410,7 +410,7 @@ re-reads the images already stored so they get a description.
                                              |
                                    merge -> snapshot (revision N)
                                              |
-                  web UI: Concepts, Ask                export -> exports/rNNNN/
+                  web UI: Ontology, Graph, Playground     export -> exports/rNNNN/
                                                            (TTL, JSON-LD, GraphML, Ossie, OKF)
 ```
 
@@ -1037,7 +1037,7 @@ from its `.prev-*` backup when the service starts, or by the next export.
 
 ### Playground
 
-The web UI's **Ask** page is the chat only: a conversation thread, answers with their
+The web UI's **Playground** page is the chat only: a conversation thread, answers with their
 sources, a history of conversations and sharing a conversation. SQL, SPARQL and the index
 are available from the CLI and the HTTP API.
 
@@ -1490,6 +1490,7 @@ with reduced motion). Geometry, colours and usage rules are in
 link-preview tags (`og:url`, `og:image`, `twitter:image`) into absolute URLs.
 
 ![Get started checklist](docs/screenshots/home.png)
+![Graph page](docs/screenshots/graph.png)
 
 ## Credits and licences
 

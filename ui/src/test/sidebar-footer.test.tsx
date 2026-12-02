@@ -104,6 +104,7 @@ describe("sidebar footer controls", () => {
     expect(within(header()).queryByRole("button", { name: "Change theme" })).toBeNull()
     expect(header().querySelector("#lang-toggle, #user-menu")).toBeNull()
     expect(header().querySelector("#status-badge")).not.toBeNull()
+    expect(header().querySelector("#status-badge")).toHaveAttribute("href", "/p/main/status")
 
     expect(footer()).toContainElement(account)
     expect(account.id).toBe("user-menu")

@@ -4,10 +4,9 @@
     their job. null = not an old route. */
 export function legacyTarget(pathname: string, search: string): string | null {
   const params = new URLSearchParams(search)
-  if (pathname === "/runs" || pathname === "/build" || pathname === "/status") return "/sources"
+  if (pathname === "/runs" || pathname === "/build") return "/sources"
   if (pathname === "/exports") return "/connect"
   if (pathname === "/verify") return "/playground"
-  if (pathname === "/graph") return "/ontology"
   if (pathname === "/concepts") {
     const concept = params.get("concept")
     if (concept && !/^(term|concept)-/.test(concept)) params.set("concept", `concept-${concept}`)

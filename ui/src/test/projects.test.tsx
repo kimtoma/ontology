@@ -214,10 +214,22 @@ describe("routing", () => {
     expect(await screen.findByText(/There is no project "ghost"/)).toBeInTheDocument()
   })
 
+  it.each(["/p/main/status", "/p/main/graph"])("serves %s as a page of its own", async (path) => {
+    mockFetch(routes([MAIN, OLD]))
+    renderApp(path)
+    await waitFor(() => expect(document.querySelector("main")).not.toBeNull())
+    expect(where()).toBe(path)
+  })
+
+  it("hangs the status page under Settings in the breadcrumb", async () => {
+    mockFetch(routes([MAIN, OLD]))
+    renderApp("/p/main/status")
+    expect(await screen.findByText("Settings", { selector: "#crumb-parent" })).toBeInTheDocument()
+  })
+
   it.each([
-    ["/p/main/build", "/p/main/sources"], ["/p/main/status", "/p/main/sources"],
+    ["/p/main/build", "/p/main/sources"],
     ["/p/main/exports", "/p/main/connect"], ["/p/main/verify", "/p/main/playground"],
-    ["/p/main/graph", "/p/main/ontology"],
   ])("sends the removed page %s to %s", async (from, to) => {
     mockFetch(routes([MAIN, OLD]))
     renderApp(from)

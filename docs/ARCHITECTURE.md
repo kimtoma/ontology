@@ -985,11 +985,12 @@ and served under `/ui/`; every non-asset `/ui/*` path gets `index.html`. `ui/src
 is the only client of `/api`.
 
 - **Navigation** (`components/nav.ts`): the project switcher
-  (`components/project-switcher.tsx`), then seven flat entries: Overview (`/`), Sources,
-  Concepts (`/ontology`), Review, Ask (`/playground`), Connect, Settings; every project page
+  (`components/project-switcher.tsx`), then eight flat entries: Overview (`/`), Sources,
+  Ontology (`/ontology`), Graph (`/graph`), Review, Playground (`/playground`), Connect, Settings; every project page
   lives under `/ui/p/<slug>/...`. The earlier pages redirect (`lib/routes.ts::legacyTarget`):
-  `/build` and `/status` to Sources, `/exports` to Connect, `/verify` to Ask, `/graph` to
-  Concepts; the objects and logic pages are gone (their backend, CLI and agent tools are not). An entry with a `permission` is shown only to callers who
+  `/build` to Sources, `/exports` to Connect, `/verify` to Playground; `/status` is a page
+  of its own, outside the sidebar (the header status badge and Settings → Service status link it);
+  the objects and logic pages are gone (their backend, CLI and agent tools are not). An entry with a `permission` is shown only to callers who
   have it (with accounts on, Settings and Users are admin-only); Members and Audit log are
   reached from the project switcher and the projects page. The Review entry carries the
   pending count (`GET /api/review/pending-count`, polled every 30 s and refreshed after a
@@ -1006,9 +1007,13 @@ is the only client of `/api`.
   (`components/run-sheet.tsx`); **Connect** (`pages/connect.tsx`) has the tokens, the
   endpoints with copy-ready client settings, the usage and one download button: the zip of
   the latest export (`/api/exports/<dir>.zip`; an export run first when the latest revision
-  has none). **Ask** (`pages/playground.tsx`, `components/playground/`) is the chat thread
+  has none). **Playground** (`pages/playground.tsx`, `components/playground/`) is the chat thread
   with its sources, the conversation history and sharing; SQL, SPARQL and the index stay
-  behind the API and CLI.
+  behind the API and CLI. **Graph** (`pages/graph.tsx`, `components/graph/`) is lazy-loaded
+  with three.js, force-graph, cytoscape and d3-force (Explore, Mind map and the 3D map over
+  `/api/ontology/graph`, `/graph/neighborhood` and `/graph/tree`). **Status**
+  (`pages/status.tsx`, route `/status`, not in the sidebar) shows `GET /api/status`; the header
+  status badge links it for everyone and Settings has a **Service status** entry.
 - **Review** (`pages/review.tsx`, `components/review-card.tsx`, `hooks/use-review.ts`):
   one category per tab, 20 items per page, category/status/page in the URL. A decision
   patches the cached item in place (badge and Undo stay where the card was) and refreshes
@@ -1044,7 +1049,7 @@ Two languages, English and Korean, with no extra dependency on either side.
   (`i18n.remedy`), and `source rm` translates the known notices of `structured/remove.py`
   in the CLI (`i18n.notice`). Tables pad by display width (Hangul is double-width).
 - **Web UI** (`ui/src/i18n/`): `en.ts` is the key set (it spreads `en.explore.ts`, the
-  Concepts and Ask strings, and `en.ops.ts`, the Overview, Review
+  Ontology, Graph, Status and Playground strings, and `en.ops.ts`, the Overview, Review
   and apply strings) and `ko.ts` is typed as
   `Record<keyof typeof en, string>`, so a missing key fails `tsc`. The current language lives
   in `core.ts`, so pure helpers (label tables, the file classifier, durations) translate

@@ -447,13 +447,13 @@ Then build: `uv run onto build`, or **Build the ontology** on the Sources page. 
 The sidebar starts with the **project switcher**: the project you are looking at. Click it
 to switch to another project, start a **New project** or open **All projects** (with
 accounts on, only admins create projects, and owners also find the project's **Members**
-and **Audit log** here). Below it are seven pages, flat, each for
-the current project: **Overview**, **Sources**, **Concepts**, **Review** (with the number of
-items waiting), **Ask**, **Connect** (outside agents) and **Settings**. With accounts on (chapter 9), Settings and
+and **Audit log** here). Below it are eight pages, flat, each for
+the current project: **Overview**, **Sources**, **Ontology**, **Graph**, **Review** (with the number of
+items waiting), **Playground**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
 **Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
 and Korean.
 
-### Concepts page
+### Ontology page
 
 One searchable list of every concept. Each row has an **origin** badge:
 
@@ -473,7 +473,47 @@ origin and kind.
 
 ![Ontology page](screenshots/ontology.png)
 
-### Ask
+### Graph
+
+Three views, switched at the top left. **Explore** (the default) puts one concept in the middle
+and shows only its neighbours: the most connected Term, or the concept a "Show in graph" link
+points to. **Depth** 1-3 reaches neighbours of neighbours; a concept with more than 25
+neighbours shows the 25 best connected and a **+N more** node that opens the rest. The
+**Relations** chips choose which links to follow (document relations, related, broader /
+narrower, foreign keys, *same* matches, evidence to the source documents); with only
+broader / narrower on, the hierarchy is drawn top-down. Click a node for its card
+(definition, synonyms, tables, the linked concepts per relation and the evidence documents);
+double-click it, or press **Explore from here**, to move the center. **Back**, **Forward**
+and **Start over** walk the visited concepts. Clicking a legend entry dims that kind (it
+stays in place, faint) and lists it as a filter you can remove. **Find node** searches names
+and synonyms. The address bar keeps the view, so a link opens the same picture
+(`?focus=`, `?depth=`, `?rel=`, `?f=`). On a very large ontology, where the server sends only
+the 1,500 best-connected nodes, Explore asks for each neighbourhood separately, so nothing
+near the center is missing.
+
+![Graph page, Explore view](screenshots/graph.png)
+
+**Mind map** lays the whole ontology out as a tree from left to right. **Group by** picks
+the tree: *source → kind → concept* (the default), *Term → linked concepts → documents*
+(each Term with the concepts linked to it, alignment links first, and the documents that
+ground each one), or *broader → narrower* (the is-a hierarchy, then the concepts in none).
+Every branch shows how many concepts it holds; click it to open or close it, or use
+**Expand all** and **Collapse all**. Two levels are open at first, and a branch with more
+than 25 children shows 25 and a **+N more** item. The indented tree at the left is the same
+tree: opening a branch there opens it on the map, and its filter box finds a concept and
+opens its branch. Clicking a concept opens its card; **Explore from here** switches to
+Explore around it. **Find node** opens the branch of the concept you pick. The legend dims
+kinds here too. On a phone the tree opens from the tree button at the top (`?view=mindmap`,
+`?group=source|term|isa`).
+
+**3D map** shows the whole ontology at once as a 3D network (a 2D view is used when the
+browser has no 3D support). Under **View**, the **Layer** switch shows everything, only the
+tables' Terms (Structured), only the document concepts (Documents) or only what was matched
+(Aligned); **Evidence** adds the source documents as nodes. Clicking a node opens its card
+with **Neighbours only** and **Explore from here**. Moving dots on a link mean an accepted
+*same* match.
+
+### Playground
 
 One conversation with one input box at the foot of the page. Type a question and press
 Enter: the answer is written from the ontology (concepts, relations, rules, evidence) and
@@ -636,7 +676,7 @@ large ontology, estimate). With nothing pending (a decision undone meanwhile) it
 revision and says "Nothing to apply". The Overview's notice disappears once the new revision is written.
 `uv run onto apply` does the same from a terminal.
 
-On the **Concepts** page, the revision menu opens any earlier revision, and **Changed in
+On the **Ontology** page, the revision menu opens any earlier revision, and **Changed in
 r{n}** lists what that revision added, changed, removed and merged. A concept's sheet says
 whether a person accepted or rejected it, who and when, or that it is still a proposal.
 
@@ -667,11 +707,11 @@ work with it down.
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
 | Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
 | Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
-| Concepts | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
-| Graph (terminal only) | `uv run onto ontology graph [--layer L] [--out graph.json]` |
-| Ask, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
+| Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
+| Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
+| Playground, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
 | Exports (Connect has a download button) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
-| Status (terminal only; the header shows a status badge) | `uv run onto status`, `doctor`, `provider status` |
+| Status (header badge, Settings → Service status) | `uv run onto status`, `doctor`, `provider status` |
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
 | Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose\|execute] [--action NAME]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage`, `skill export [-o F]` |
 | Objects (terminal only) | `uv run onto object types [--status S]`, `object bind <type> [--key K] [--title T]`, `object list <type> [-q TEXT] [--filter col=value]`, `object get <type> <key>` (a type by table, label, `term-…` or `ot_…`) |
@@ -733,9 +773,9 @@ all: not in the project switcher, not on the Projects page.
 
 | Role | Can |
 |---|---|
-| **Viewer** | Read everything in the project (Overview, Review list, Sources, Concepts, Objects and logic through the CLI), download exports and the agent skill, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, see computed values |
+| **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph, Objects and logic through the CLI), download exports and the agent skill, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, see computed values |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them, approve action runs that need a reviewer |
-| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Ask**, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
+| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, run actions (unless an action asks for a higher role), write drafts and activate functions, run workflows, extract logic from documents |
 | **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, accept object types, activate actions and workflows, approve runs that need an owner, create *execute* agent tokens |
 | **Admin** | Owner of every project, plus create projects, change **Settings** and restart, invite and manage users, read the whole audit log |
 

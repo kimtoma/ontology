@@ -5,7 +5,7 @@ built and exported once).
 
 Run with: ONTOLOGY_INTEGRATION=1 uv run pytest -m integration tests/test_ui_smoke.py
 (browsers: ``uv run playwright install chromium``). With ``ONTOLOGY_SCREENSHOTS=1`` the
-last test also rewrites ``docs/screenshots/{home,overview,review,ontology}.png``
+last test also rewrites ``docs/screenshots/{home,overview,review,ontology,graph}.png``
 and ``home-building.png`` (it starts one rebuild and shoots the checklist while it runs and shows its progress),
 with their Korean ``*.ko.png`` versions at 1280 px. ``home-start.png`` shows the checklist
 before any data, so ``test_screenshot_home_start`` runs only against a service with no
@@ -31,10 +31,13 @@ pytestmark = pytest.mark.integration
 #: A project API path in the browser: `/api/projects/<slug>/...` (or the `/api/...` alias).
 API = r".*/api(?:/projects/[a-z][a-z0-9-]+)?"
 
+#: Headless Chromium has no GPU: software WebGL (SwiftShader through ANGLE) for the 3D map.
+GL_ARGS = ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader"]
 VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
 ROUTES = (
     "sources",
     "ontology",
+    "graph",
     "review",
     "playground",
     "connect",
@@ -69,6 +72,7 @@ OVERFLOWING = """() => {
   }
   return bad.slice(0, 10);
 }"""
+STATS = "window.__ontologyGraphStats"
 SCREENSHOTS = Path(__file__).resolve().parents[1] / "docs" / "screenshots"
 
 
@@ -95,7 +99,7 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(args=GL_ARGS)
         yield browser
         browser.close()
 
@@ -151,6 +155,17 @@ def test_shell_and_sources(live, browser, name):
     page.locator("#connect-endpoints").wait_for()
     page.locator("#btn-download-latest").wait_for()
     assert_fits(page, f"connect at {name}")
+
+    # the header status badge (everyone) opens the status page, which is not in the sidebar
+    assert page.locator("a[data-nav=status]").count() == 0
+    page.click("#status-badge")
+    checks = page.locator("#status-table [data-check]")
+    checks.first.wait_for()
+    names = checks.evaluate_all("cs => cs.map(c => c.dataset.check)")
+    assert {"backend", "postgres", "kordoc"} <= set(names), names
+    assert page.locator("#status-meta").get_by_text("Chat").is_visible()
+    assert page.get_by_role("combobox").count() == 0  # read-only: no provider switching
+    assert_fits(page, f"status at {name}")
 
     # the add dialog: kind selector and the kordoc hint
     page.goto(f"{url}/ui/sources")
@@ -637,7 +652,8 @@ def test_concept_detail_shows_evidence(live, browser):
     page.locator("#drawer .quote").first.wait_for()
     assert f"concept={target['id']}" in page.url
     assert page.locator("#drawer [data-section=evidence]").get_by_text("Evidence").count() >= 1
-    assert page.locator("#concept-graph-link").count() == 0  # the graph page is gone
+    link = page.locator("#concept-graph-link")
+    assert link.get_attribute("href") == f"/ui/graph?focus={quote(target['id'], safe='')}"
     # an aligned Term shows its merged concepts and columns
     aligned = [i for i in items if i["origin"] == "aligned"]
     if aligned:
@@ -648,15 +664,176 @@ def test_concept_detail_shows_evidence(live, browser):
     page.close()
 
 
+def test_graph_explore_and_3d_map(live, browser):
+    url, _, _ = live
+    graph = httpx.get(f"{url}/api/ontology/graph").json()
+    if len(graph["nodes"]) < 60:
+        pytest.skip("needs the hanbit + hanbit-docs data (>= 60 graph nodes)")
+    page = new_page(browser, VIEWPORTS["desktop"])
+
+    # Explore (default): a center and its neighbours, drawn by Cytoscape
+    page.goto(f"{url}/ui/graph")
+    page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
+    assert page.get_attribute("#graph-page", "data-view") == "explore"
+    page.locator("#graph-canvas canvas").first.wait_for()
+    stats = page.evaluate(STATS)
+    assert stats["view"] == "explore" and stats["depth"] == 1 and stats["center"], stats
+    assert "evidence" not in stats["rels"], stats
+    page.locator(f"#graph-detail[data-node='{stats['center']}']").wait_for()  # its card is open
+    for key in ("document", "aligned"):
+        assert page.locator(f"#graph-legend [data-legend={key}]").count() == 1
+
+    page.click("#graph-depth [data-depth='2']")
+    page.wait_for_function(f"{STATS}.depth === 2 && {STATS}.nodes >= {stats['nodes']}")
+    assert "depth=2" in page.url
+    page.click("#graph-rels [data-rel=evidence]")
+    page.wait_for_function(f"{STATS}.rels.includes('evidence')")
+    assert "rel=" in page.url
+    page.click("#graph-legend [data-legend=document]")  # dims, never hides
+    page.wait_for_function(f"{STATS}.dimmed > 0")
+    assert page.get_attribute("#graph-legend [data-legend=document]", "aria-pressed") == "false"
+    assert "f=document" in page.url
+    page.locator("[data-filter=document] button").click()
+    page.wait_for_function(f"{STATS}.dimmed === 0")
+
+    # recenter from the card, then back
+    first = page.locator("#graph-detail [data-section^=neighbours-] button").first
+    first.click()
+    page.click("#graph-explore-here")
+    page.wait_for_function(f"{STATS}.center !== {stats['center']!r}")
+    page.click("#graph-back")
+    page.wait_for_function(f"{STATS}.center === {stats['center']!r}")
+
+    term = next(n for n in graph["nodes"] if n["origin"] == "aligned")
+    page.goto(f"{url}/ui/graph?focus={term['id']}")
+    page.wait_for_function(f"{STATS} && {STATS}.center === {term['id']!r}", timeout=30000)
+    detail = page.locator("#graph-detail")
+    detail.wait_for(timeout=30000)
+    assert term["label"] in detail.inner_text()
+    assert detail.get_attribute("data-origin") == "aligned"
+    detail.locator("[data-section=evidence]").wait_for()  # the concept detail loaded
+    assert page.evaluate(NO_HSCROLL)
+
+    # the toolbar keeps search and the three views on one row
+    search_box = page.locator("#graph-search-open").bounding_box()
+    views_box = page.locator("#graph-views").bounding_box()
+    assert (
+        abs(search_box["y"] + search_box["height"] / 2 - views_box["y"] - views_box["height"] / 2)
+        < 4
+    )
+
+    # Mind map: the server's tree, branches that open and close, the indented tree in step
+    page.goto(f"{url}/ui/graph?view=mindmap")
+    page.wait_for_function(
+        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
+    )
+    page.locator("#graph-canvas canvas").first.wait_for()
+    mind = page.evaluate(STATS)
+    assert mind["group"] == "source" and mind["open"] >= 2, mind
+    closed = page.locator("#graph-tree [data-tree-toggle][aria-expanded=false]").first
+    branch = closed.get_attribute("data-tree-toggle")
+    closed.click()
+    page.wait_for_function(f"{STATS}.nodes > {mind['nodes']}")
+    toggle = page.locator(f"#graph-tree [data-tree-toggle='{branch}']")
+    assert toggle.get_attribute("aria-expanded") == "true"
+    page.locator("#graph-tree [data-ref]").first.click()  # a concept opens its card
+    page.locator("#graph-detail").wait_for()
+    page.wait_for_function(f"{STATS}.selected >= 1")
+    page.click("#graph-collapse-all")
+    page.wait_for_function(f"{STATS}.open === 1")
+    page.click("#graph-expand-all")
+    page.wait_for_function(f"{STATS}.open > {mind['open']}")
+    page.click("#graph-mind-groups [data-group=term]")
+    page.wait_for_function(f"{STATS}.group === 'term' && {STATS}.nodes > 1", timeout=30000)
+    assert "group=term" in page.url
+    page.click("#graph-mind-groups [data-group=isa]")
+    page.wait_for_function(f"{STATS}.group === 'isa' && {STATS}.nodes > 1", timeout=30000)
+    page.locator("#graph-tree [data-ref]").first.click()
+    ref = page.locator("#graph-detail").get_attribute("data-node")
+    page.click("#graph-explore-here")  # switches to Explore around it
+    page.wait_for_function(f"{STATS}.view === 'explore' && {STATS}.center === {ref!r}")
+    assert page.evaluate(NO_HSCROLL)
+
+    # 3D map: the whole graph, unchanged
+    page.goto(f"{url}/ui/graph?view=3d")
+    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
+    assert page.get_attribute("#graph-page", "data-renderer") == "3d"  # WebGL, not the fallback
+    canvas = page.locator("#graph-canvas canvas")
+    canvas.first.wait_for()
+    assert canvas.first.bounding_box()["width"] >= 1000  # full-bleed under the header
+    stats = page.evaluate(STATS)
+    assert stats["nodes"] >= 60 and stats["links"] >= 40, stats
+    assert stats["origins"].get("document", 0) >= 1 and stats["origins"].get("aligned", 0) >= 1
+    assert stats["rings"] == stats["origins"]["aligned"], stats  # aligned Terms are ringed
+
+    page.click("#layer-structured")
+    page.wait_for_function(f"{STATS}.layers.join() === 'structured'")
+    structured = page.evaluate(STATS)
+    assert structured["nodes"] < stats["nodes"], structured
+    page.click("#layer-aligned")
+    page.wait_for_function(f"{STATS}.layers.join() === 'aligned'")
+    assert page.evaluate(STATS)["origins"].get("aligned", 0) >= 1
+    page.click("#layer-all")
+    page.wait_for_function(f"{STATS}.nodes === {stats['nodes']}")
+    page.click("#layer-evidence")  # adds the source documents
+    page.wait_for_function(f"{STATS}.nodes > {stats['nodes']}")
+    assert "evidence=1" in page.url
+
+    # an old link with ?renderer=2d still opens the 3D map's 2D fallback
+    page.goto(f"{url}/ui/graph?renderer=2d&layer=documents")
+    page.wait_for_function(f"{STATS} && {STATS}.renderer === '2d'", timeout=30000)
+    assert page.evaluate(STATS)["layers"] == ["documents"]
+    assert page.locator("#graph-2d-badge").is_visible()
+    assert page.evaluate(NO_HSCROLL)
+    assert page.errors == []
+    page.close()
+
+
+def test_graph_mobile_sheets(live, browser):
+    url, _, _ = live
+    page = new_page(browser, VIEWPORTS["mobile"])
+    page.goto(f"{url}/ui/graph")
+    page.wait_for_function(f"{STATS} && {STATS}.nodes > 0", timeout=30000)
+    page.click("#graph-controls-open")
+    page.locator("[data-slot=sheet-content] #graph-controls #graph-depth").wait_for()  # Explore
+    assert page.evaluate(NO_HSCROLL)
+    page.goto(f"{url}/ui/graph?view=mindmap")  # the tree is a drawer
+    page.wait_for_function(
+        f"{STATS} && {STATS}.view === 'mindmap' && {STATS}.nodes > 1", timeout=30000
+    )
+    page.click("#graph-tree-open")
+    page.locator("[data-slot=sheet-content] #graph-tree").wait_for()
+    assert page.evaluate(NO_HSCROLL)
+    page.goto(f"{url}/ui/graph?view=3d")
+    page.wait_for_function(f"{STATS} && {STATS}.view === '3d' && {STATS}.nodes > 0", timeout=30000)
+    page.click("#graph-controls-open")
+    page.locator("[data-slot=sheet-content] #graph-controls #graph-layers").wait_for()
+    assert page.evaluate(NO_HSCROLL)
+    assert page.errors == []
+    page.close()
+
+
 def test_sources_page_starts_a_build(live, browser):
     url, _, _ = live
     page = new_page(browser, VIEWPORTS["desktop"])
     page.goto(f"{url}/ui/sources")
     page.locator("#btn-build").wait_for()
-    for gone in ("build", "status", "exports", "verify", "graph"):
+    for gone in ("build", "exports", "verify"):
         page.goto(f"{url}/ui/{gone}")  # old links land on the page that took over
         page.locator("main h1").first.wait_for()
         assert not page.url.rstrip("/").endswith(f"/{gone}"), page.url
+    page.close()
+
+
+def test_status_is_linked_from_settings(service, browser):
+    url = service
+    page = new_page(browser, VIEWPORTS["desktop"])
+    page.goto(f"{url}/ui/settings")
+    page.locator("#settings-status-link").click()
+    page.locator("#status-table [data-check]").first.wait_for()
+    assert page.url.rstrip("/").endswith("/status"), page.url
+    assert page.locator("#crumb-parent").inner_text() == "Settings"
+    assert page.errors == []
     page.close()
 
 
@@ -847,6 +1024,8 @@ def test_korean_pages_have_no_english_ui_labels(live, browser):
         "review": "#review-tabs",
         "sources": "#sources-table",
         "ontology": "#concept-list [data-concept]",
+        "graph": "#graph-page",
+        "status": "main h1",
         "playground": "main h1",
         "connect": "#connect-endpoints",
     }
@@ -898,6 +1077,7 @@ def test_screenshots(live, browser):
         "overview": ("/ui/", "#ops-trust-bar"),
         "review": ("/ui/review", "#review-list [data-review-item]"),
         "ontology": ("/ui/ontology", "#concept-list [data-concept]"),
+        "graph": ("/ui/graph", "#graph-detail[data-node]"),  # Explore, its center's card open
     }
     for (name, (path, ready)), lang in [
         (shot, lang) for lang in ("en", "ko") for shot in shots.items()
@@ -906,6 +1086,12 @@ def test_screenshots(live, browser):
         page.locator(ready).first.wait_for(timeout=30000)
         if name == "overview":  # the source freshness check answers last
             page.locator("#ops-freshness [data-source]").first.wait_for(timeout=60000)
+        if name == "graph":
+            page.wait_for_function(
+                f"{STATS} && {STATS}.view === 'explore' && {STATS}.nodes > 0", timeout=30000
+            )
+            page.locator("#graph-canvas canvas").first.wait_for()
+            page.wait_for_timeout(3000)  # the force layout has settled
         page.wait_for_timeout(500)
         _shoot(page, name, lang)
 

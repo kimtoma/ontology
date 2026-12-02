@@ -23,7 +23,7 @@ export const enProjects = {
   "projects.unarchive.aria": "Unarchive {name}",
   "projects.archive.defaultHint": "The default project cannot be archived",
   "projects.archive.title": "Archive {name}?",
-  "projects.archive.body": "The project becomes read-only: its data stays, but sources, builds, decisions and exports cannot change until you unarchive it. Ask keeps working.",
+  "projects.archive.body": "The project becomes read-only: its data stays, but sources, builds, decisions and exports cannot change until you unarchive it. Playground keeps working.",
   "projects.unarchive.title": "Unarchive {name}?",
   "projects.unarchive.body": "The project can be changed again.",
   "projects.archived.done": "Archived {name}",

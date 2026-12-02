@@ -4,6 +4,7 @@ import { Toaster } from "sonner"
 
 import OntologyPage from "@/pages/ontology"
 import SourcesPage from "@/pages/sources"
+import StatusPage from "@/pages/status"
 import FORMATS from "@/test/fixtures/formats.json"
 import { mockFetch, renderPage, renderRouted } from "@/test/utils"
 
@@ -267,6 +268,22 @@ describe("Ontology page", () => {
     expect(await within(sheet).findByText("“계약은 담당자가 작성한다”")).toBeInTheDocument()
     expect(within(sheet).getByText("public.contracts")).toBeInTheDocument()
     expect(within(sheet).getByText("Same as")).toBeInTheDocument()
-    expect(within(sheet).queryByRole("link", { name: /graph/i })).toBeNull()
+    expect(within(sheet).getByRole("link", { name: /Show in graph/ })).toHaveAttribute("href", "/graph?focus=term-c")
+  })
+})
+
+describe("Status page", () => {
+  it("is read-only: checks, providers and the kordoc hint", async () => {
+    mockFetch({ "GET /status": STATUS })
+    renderPage(<StatusPage />)
+    const table = await screen.findByRole("table")
+    expect(table.querySelector("[data-check=postgres][data-status=error]")).not.toBeNull()
+    expect(within(table).getByText("docker compose up -d")).toBeInTheDocument()
+    expect(table.querySelector("[data-check=kordoc][data-status=warn]")).not.toBeNull()
+    expect(within(document.getElementById("status-meta")!).getByText("ollama · openai/qwen3:8b")).toBeInTheDocument()
+    expect(table.querySelector("[data-check=ocr][data-status=warn]")).not.toBeNull()
+    expect(screen.getByText("off (OCR text only)")).toBeInTheDocument()
+    expect(document.getElementById("provider-card")).not.toBeNull()
+    expect(screen.queryByRole("combobox")).toBeNull()
   })
 })

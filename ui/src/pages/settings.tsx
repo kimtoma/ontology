@@ -4,7 +4,7 @@
    service and the engine restart (a detached helper; this page waits for the new service). */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, Lock, Rocket, RotateCcw, Save, Zap } from "lucide-react"
+import { Activity, Loader2, Lock, Rocket, RotateCcw, Save, Zap } from "lucide-react"
 import { useId, useMemo, useState, type ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
 import { toast } from "sonner"
@@ -414,6 +414,15 @@ function SettingsBody() {
           {t("settings.running", { chat: s.running.chat_provider, model: s.running.chat_model || "-",
                                    embed: s.running.embed_provider, embedModel: s.running.embed_model || "-" })}
         </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4" id="settings-status">
+          <div className="grid gap-1">
+            <p className="text-sm font-medium">{t("settings.status.title")}</p>
+            <p className="text-xs text-muted-foreground">{t("settings.status.hint")}</p>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/status" id="settings-status-link"><Activity aria-hidden /> {t("settings.status.open")}</Link>
+          </Button>
+        </div>
         {pending && (
           <div className="grid gap-2 rounded-lg border border-amber-400 bg-amber-100 p-4 text-sm" id="settings-pending" role="status">
             <p className="font-medium">{t("settings.pending.title")}</p>

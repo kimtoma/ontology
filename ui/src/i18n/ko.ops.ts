@@ -207,6 +207,9 @@ export const koOps: Record<keyof typeof enOps, string> = {
 
   "settings.setup": "설치 안내",
   "settings.setup.hint": "처음 설정 체크리스트: 모델, 소스, 빌드, 살펴보기, 내보내기.",
+  "settings.status.title": "서비스 상태",
+  "settings.status.hint": "서비스, 백엔드, Postgres, 모델, kordoc의 상태입니다.",
+  "settings.status.open": "상태 보기",
 
   // trust levels and the Overview trust card
   "trust.confirmed": "사람이 확정",

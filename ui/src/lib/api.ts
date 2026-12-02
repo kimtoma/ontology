@@ -497,6 +497,95 @@ export interface OntologyDiff {
   counts_delta: Record<string, number>
 }
 
+/* --- graph -------------------------------------------------------------------------------- */
+
+export type GraphLayer = "structured" | "documents" | "aligned" | "evidence"
+export interface GraphNodeJson {
+  id: string
+  label: string
+  /** class (Term or document class), concept (folded into a Term), individual, document */
+  type: "class" | "concept" | "individual" | "document"
+  source: string
+  /** term | entity | metric | attribute | process | rule | other | document */
+  kind: string
+  origin: Origin
+  layer: GraphLayer
+  synonyms?: string[]
+  definition?: string
+  attributes?: string[]
+  tables?: string[]
+  concept_ids?: string[]
+  folded_into?: string
+  enriched_by?: string
+  individual_type?: string
+  evidence_count?: number
+  metric?: boolean
+  path?: string
+  /** neighbourhood responses: concept links in the whole graph */
+  degree?: number
+}
+export interface GraphEdgeJson {
+  id: string
+  source: string
+  target: string
+  /** semantic_fk | document | subclass_of | related | aligned_same | evidence */
+  type: string
+  label: string
+  title?: string
+  layer: GraphLayer
+  confidence?: number | null
+  /** alignment links: same | broader | narrower | related */
+  relation?: string
+  /** evidence links: evidence rows behind the link */
+  count?: number
+}
+export interface GraphJson {
+  name?: string
+  layer: string
+  revision?: number
+  nodes: GraphNodeJson[]
+  edges: GraphEdgeJson[]
+  counts: { nodes: number; edges: number; total_nodes?: number; origins?: Record<string, number> }
+  truncated?: boolean
+  max_nodes?: number
+  warnings: string[]
+  structured_sources: string[]
+  documents_sources: string[]
+}
+
+/** `/ontology/graph/neighborhood`: the exact neighbourhood of one node. */
+export interface GraphNeighborhoodJson extends GraphJson {
+  center: string
+  depth: number
+  rels: string[]
+  limit: number
+}
+
+export type MindGroup = "source" | "term" | "isa"
+/** One node of the mind map hierarchy (`/ontology/graph/tree`). */
+export interface MindTreeNode {
+  /** unique in the tree */
+  id: string
+  label: string
+  /** distinct concepts below it */
+  count: number
+  children?: MindTreeNode[]
+  /** children left out by the server's per-branch cap */
+  hidden?: number
+  /** a concept: its graph node and the fields the colours and the legend need */
+  ref?: string
+  type?: GraphNodeJson["type"]
+  kind?: string
+  origin?: Origin
+  source?: string
+  /** term grouping: the relation chip that links it to its Term */
+  rel?: string
+  /** a grouping branch */
+  group?: "root" | "source" | "kind" | "unlinked" | "flat"
+  key?: string
+}
+export interface MindTreeJson { group: MindGroup; revision: number; tree: MindTreeNode }
+
 /* --- exports ------------------------------------------------------------------------------ */
 
 export interface ExportFile { name: string; bytes: number }
@@ -993,6 +1082,14 @@ export const api = {
   trust: () => request<TrustSummary>("/ontology/trust"),
   concept: (id: string, revision?: number | null) =>
     request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`),
+  /** The whole unified graph with the evidence layer; the page filters layers client-side. */
+  graph: () => request<GraphJson>("/ontology/graph?layer=all&evidence=true"),
+  /** Explore when the whole graph was truncated: every node near *id*, uncapped. */
+  graphNeighborhood: (id: string, depth: number, rels: readonly string[]) =>
+    request<GraphNeighborhoodJson>(`/ontology/graph/neighborhood?${new URLSearchParams({
+      id, depth: String(depth), rel: rels.join(","),
+    })}`),
+  graphTree: (group: MindGroup) => request<MindTreeJson>(`/ontology/graph/tree?group=${group}`),
   exports: () => request<{ exports: ExportEntry[] }>("/exports").then((r) => r.exports),
   /** The whole revision folder as one zip (exactly the listed files). */
   exportZipUrl: (dir: string) => `${projectApiBase()}/exports/${enc(dir)}.zip`,

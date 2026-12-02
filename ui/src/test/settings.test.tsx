@@ -277,6 +277,12 @@ describe("Settings page", () => {
     expect(await screen.findByRole("link", { name: /Setup guide/ })).toHaveAttribute("href", "/setup")
   })
 
+  it("links the service status page", async () => {
+    mockFetch({ "GET /settings": settings() })
+    renderPage(<SettingsPage />)
+    expect(await screen.findByRole("link", { name: /Open status/ })).toHaveAttribute("href", "/status")
+  })
+
   it("has a nav entry after Connect", () => {
     const paths = NAV.map((n) => n.path)
     expect(paths.slice(-2)).toEqual(["/connect", "/settings"])

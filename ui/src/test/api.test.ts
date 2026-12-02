@@ -76,14 +76,14 @@ describe("legacy routes", () => {
   it("send old links to the new pages", () => {
     expect(legacyTarget("/runs", "?run=x")).toBe("/sources")
     expect(legacyTarget("/build", "")).toBe("/sources")
-    expect(legacyTarget("/status", "")).toBe("/sources")
+    expect(legacyTarget("/status", "")).toBeNull()  // a real page again, reached from Settings and the header badge
     expect(legacyTarget("/exports", "")).toBe("/connect")
     expect(legacyTarget("/verify", "")).toBe("/playground")
     expect(legacyTarget("/settings", "")).toBeNull()  // a real page now
     expect(legacyTarget("/concepts", "?concept=abc")).toBe("/ontology?concept=concept-abc")
     expect(legacyTarget("/concepts", "?concept=term-a&q=x")).toBe("/ontology?concept=term-a&q=x")
     expect(legacyTarget("/concepts", "")).toBe("/ontology")
-    expect(legacyTarget("/graph", "")).toBe("/ontology")
+    expect(legacyTarget("/graph", "")).toBeNull()  // a real page again
     expect(legacyTarget("/objects", "")).toBeNull()
     expect(legacyTarget("/logic", "")).toBeNull()
   })

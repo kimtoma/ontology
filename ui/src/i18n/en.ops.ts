@@ -216,6 +216,9 @@ export const enOps = {
   // Settings, setup
   "settings.setup": "Setup guide",
   "settings.setup.hint": "The first-run checklist: models, sources, build, explore, export.",
+  "settings.status.title": "Service status",
+  "settings.status.hint": "Health of the service, its backend, Postgres, the models and kordoc.",
+  "settings.status.open": "Open status",
 
   // trust levels and the Overview trust card
   "trust.confirmed": "Confirmed by a person",

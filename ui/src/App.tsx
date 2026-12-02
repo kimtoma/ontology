@@ -18,13 +18,16 @@ import OntologyPage from "@/pages/ontology"
 import ReviewPage from "@/pages/review"
 import SourcesPage from "@/pages/sources"
 import SettingsPage from "@/pages/settings"
+import StatusPage from "@/pages/status"
 import { pagePathname, projectPath, pathnameProject } from "@/lib/project"
 import { legacyTarget } from "@/lib/routes"
 import { useT } from "@/i18n"
 
+// three.js and the force-graph libraries only load with this page
+const GraphPage = lazy(() => import("@/pages/graph"))
 const PlaygroundPage = lazy(() => import("@/pages/playground"))
 
-/** `/p/<slug>/runs` -> `/p/<slug>/sources` (and /build, /status, /exports, /verify, /graph, /concepts), see legacyTarget. */
+/** `/p/<slug>/runs` -> `/p/<slug>/sources` (and /build, /exports, /verify, /concepts), see legacyTarget. */
 function LegacyRedirect() {
   const { pathname, search } = useLocation()
   const target = legacyTarget(pagePathname(pathname), search)
@@ -69,17 +72,17 @@ export default function App() {
             <Route path="review" element={<ReviewPage />} />
             <Route path="sources" element={<SourcesPage />} />
             <Route path="ontology" element={<OntologyPage />} />
+            <Route path="graph" element={lazyPage(GraphPage)} />
             <Route path="playground" element={lazyPage(PlaygroundPage)} />
             <Route path="connect" element={<ConnectPage />} />
+            <Route path="status" element={<StatusPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="audit" element={<ProjectAuditPage />} />
             <Route path="runs" element={<LegacyRedirect />} />
             <Route path="concepts" element={<LegacyRedirect />} />
             <Route path="build" element={<LegacyRedirect />} />
-            <Route path="status" element={<LegacyRedirect />} />
             <Route path="exports" element={<LegacyRedirect />} />
             <Route path="verify" element={<LegacyRedirect />} />
-            <Route path="graph" element={<LegacyRedirect />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<EmptyState title={t("shell.pageMissing")} hint={t("shell.pageMissing.hint")} />} />
           </Route>

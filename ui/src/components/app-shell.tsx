@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/sidebar"
 import { isCurrent, NAV, OTHER_PAGES, useNav } from "@/components/nav"
 import { UserMenu } from "@/components/user-menu"
-import { useAccounts, useMe } from "@/lib/auth"
+import { allows, useAccounts, useMe } from "@/lib/auth"
 import { usePendingCount, useStatus } from "@/hooks/queries"
 import { pagePathname, projectName, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
@@ -37,15 +37,15 @@ function StatusBadge() {
     ok: "bg-success", warn: "bg-warning", error: "bg-destructive", pending: "bg-muted-foreground",
   }
   return (
-    <div id="status-badge" role="status" data-status={tone}
+    <Link to="/status" id="status-badge" data-status={tone}
           title={t("shell.status.title")}
           aria-label={t("shell.status.aria", { label })}
           className="inline-flex h-8 items-center gap-2 rounded-full border border-gray-400 px-3 text-label-12 font-medium
-                     outline-none">
+                     outline-none hover:bg-gray-100 focus-visible:focus-ring">
       <span className={cn("size-2 rounded-full", dot[tone])} aria-hidden />
       <span>{label}</span>
       {data?.providers && <span className="hidden text-muted-foreground sm:inline">· {data.providers.chat_provider}</span>}
-    </div>
+    </Link>
   )
 }
 
@@ -184,6 +184,10 @@ function Crumbs() {
   const onProjects = pathname.startsWith("/projects")
   const unscoped = onProjects || pathname.startsWith("/users")
   const name = projectName(scope?.project, scope?.slug)
+  const me = useMe()
+  // the status page hangs under Settings, which only owners may open
+  const parent = pathname.startsWith("/status") ? NAV.find((n) => n.id === "settings") : undefined
+  const parentOpen = !!parent && (!parent.permission || allows(me, parent.permission, scope?.slug, scope?.project?.permissions))
   return (
     <Breadcrumb>
       <BreadcrumbList>
@@ -201,6 +205,16 @@ function Crumbs() {
             <BreadcrumbSeparator className="hidden md:inline-flex" />
           </>
         )}
+        {parent && (
+          <>
+            <BreadcrumbItem className="hidden sm:inline-flex">
+              {parentOpen
+                ? <Link to={parent.path} className="hover:text-foreground" id="crumb-parent">{parent.label}</Link>
+                : <span id="crumb-parent">{parent.label}</span>}
+            </BreadcrumbItem>
+            <BreadcrumbSeparator className="hidden sm:inline-flex" />
+          </>
+        )}
         <BreadcrumbItem>
           <BreadcrumbPage>{onProjects ? t("projects.title") : item?.label ?? t("shell.notFound")}</BreadcrumbPage>
         </BreadcrumbItem>
@@ -212,8 +226,8 @@ function Crumbs() {
 export function AppShell() {
   const pathname = pagePathname(useLocation().pathname)
   const slug = useProject()?.slug
-  // the playground's panes fill the area under the header
-  const fullBleed = pathname.startsWith("/playground")
+  // the graph canvas and the playground's panes fill the area under the header
+  const fullBleed = pathname.startsWith("/graph") || pathname.startsWith("/playground")
   const wide = typeof window === "undefined" || window.innerWidth >= 1024
   // the language switch remounts the tree: keep the user's collapsed/expanded choice (sidebar cookie)
   const saved = typeof document === "undefined" ? undefined
