@@ -7,7 +7,6 @@ export const enConnect = {
   "connect.scope.read.hint": "Search and read the ontology. Changes nothing.",
   "connect.scope.propose": "Propose",
   "connect.scope.propose.hint": "Also suggest synonyms and definitions; each waits for a person in Review.",
-  "connect.scope.execute": "Execute",
   "connect.download": "Download the files",
   "connect.download.hint": "The exported files of the latest revision (Turtle, JSON-LD, Ossie, OKF) as one zip.",
   "connect.download.button": "Download latest revision",

@@ -42,8 +42,8 @@ export function snippet(id: SnippetId, ep: Endpoints, token: string, query = "co
   return `curl -H "${auth}" "${ep.rest}/concepts?q=${query}&limit=5"`
 }
 
-/** The broadest scope of a token: read, propose or execute (older services: read). */
+/** The broadest scope of a token: read or propose (older services: read). */
 export function tokenScope(token: Pick<AgentToken, "scopes">): TokenScope {
   const scopes = token.scopes ?? []
-  return scopes.includes("execute") ? "execute" : scopes.includes("propose") ? "propose" : "read"
+  return scopes.includes("propose") ? "propose" : "read"
 }

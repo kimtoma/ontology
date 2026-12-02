@@ -22,7 +22,7 @@ import { useRunEnd } from "@/hooks/use-run-events"
 import { useBuildChanged, useReviewActions } from "@/hooks/use-review"
 import { useNow } from "@/hooks/use-now"
 import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
-import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest, waitingTotal } from "@/lib/api"
+import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
 import { RUN_LABEL } from "@/lib/labels"
 import { ago, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
@@ -138,9 +138,8 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
                          retry: retryServerErrors, refetchInterval: POLL })
   const { decide, undo, busyId, announcement } = useReviewActions()
   const counts = pending.data?.counts
-  const total = waitingTotal(counts)
-  // the first five items of the categories this UI shows (the service may list others)
-  const items = (top.data?.items ?? []).filter((i) => WAITING_CATEGORIES.includes(i.category)).slice(0, 5)
+  const total = counts?.total ?? 0
+  const items = (top.data?.items ?? []).slice(0, 5)
   return (
     <OpsCard id="ops-review" title={t("overview.confirm")} className={className}
              action={<Button size="sm" variant="ghost" asChild><Link to="/review" id="btn-open-review">{t("overview.confirm.open")} <ArrowRight aria-hidden /></Link></Button>}>

@@ -82,7 +82,7 @@ export const NETWORK_HINT = "Cannot reach the Ontology service (uv run onto up)"
 
 /** files / database = structured sources; documents = unstructured. */
 export type SourceKind = "files" | "database" | "documents"
-export type RunKind = "build" | "export" | "apply" | "logic"
+export type RunKind = "build" | "export" | "apply"
 export type RunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled" | "skipped"
 
 export interface RunRef {
@@ -289,22 +289,20 @@ export interface AgentToken {
   created_at: string
   last_used_at: string | null
   revoked_at: string | null
-  /** read (always) | propose | execute | action:<name> (the allowed actions); older services: absent */
+  /** read (always) | propose; older services: absent */
   scopes?: string[]
 }
 
 /** `POST /api/agent/tokens` and `.../rotate`: the raw token, shown only once. */
 export interface AgentTokenIssued { token: string; record: AgentToken; note: string }
 
-export type TokenScope = "read" | "propose" | "execute"
+export type TokenScope = "read" | "propose"
 export interface AgentTokenIn {
   name: string
   revision_pin?: number | null
   expires_days?: 30 | 90 | null
-  /** read (default) | propose | execute (owners only) */
+  /** read (default) | propose */
   scopes?: TokenScope[]
-  /** an allow-list of actions (empty: every action the scope allows) */
-  actions?: string[]
 }
 
 export interface AgentUsage {
@@ -343,11 +341,6 @@ export const REVIEW_CATEGORIES: ReviewCategory[] = [
 export const WAITING_CATEGORIES: ReviewCategory[] = [
   "proposals", "axioms", "unaligned", "aliases", "stale_sources", "agent",
 ]
-/** What waits for a person in the categories the UI shows. The service total also counts
-    categories this UI has no page for (object types, logic), so the badge and the Overview
-    sum the visible ones. */
-export const waitingTotal = (counts: Partial<Record<ReviewCategory, number>> | undefined): number =>
-  WAITING_CATEGORIES.reduce((n, c) => n + (counts?.[c] ?? 0), 0)
 
 export type DecisionKind = "alignment" | "alias" | "concept" | "definition" | "agent"
 export type DecisionValue = "accept" | "reject" | "acknowledge"

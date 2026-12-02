@@ -93,7 +93,6 @@ type Confirm = { kind: "rotate" | "revoke"; token: AgentToken } | null
 const SCOPE_TONE: Record<TokenScope, string> = {
   read: "border-border bg-muted text-muted-foreground",
   propose: "border-blue-400 bg-blue-100 text-blue-900",
-  execute: "border-amber-400 bg-amber-100 text-amber-900",
 }
 
 function ScopeBadges({ token }: { token: AgentToken }) {

@@ -40,7 +40,7 @@ const DECISION = (decision: "accept" | "reject"): Decision => ({
 function routes(items: ReviewItem[], over: Record<string, unknown> = {}) {
   return {
     "GET /review": listing(items),
-    "GET /review/pending-count": { pending: items.length, counts: COUNTS(items.length), unapplied: 0, approvals: 0 },
+    "GET /review/pending-count": { pending: items.length, counts: COUNTS(items.length), unapplied: 0 },
     ...over,
   }
 }

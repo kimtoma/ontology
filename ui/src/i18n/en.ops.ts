@@ -234,7 +234,6 @@ export const enOps = {
   "overview.trust.hint": "How the {n} concepts in this revision are backed.",
   "overview.trust.none": "No concepts yet.",
   "overview.trust.bar": "Concepts by trust level",
-  "run.logic": "Extract logic",
   "step.validate": "Validate",
   "step.store": "Store",
 } as const

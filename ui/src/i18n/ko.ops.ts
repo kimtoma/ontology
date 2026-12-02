@@ -225,7 +225,6 @@ export const koOps: Record<keyof typeof enOps, string> = {
   "overview.trust.hint": "이 리비전의 개념 {n}개를 무엇이 뒷받침하는지 보여 줍니다.",
   "overview.trust.none": "아직 개념이 없습니다.",
   "overview.trust.bar": "신뢰 수준별 개념 수",
-  "run.logic": "로직 추출",
   "step.validate": "검증",
   "step.store": "저장",
 }

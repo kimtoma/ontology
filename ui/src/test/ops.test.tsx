@@ -474,19 +474,6 @@ describe("Navigation", () => {
     expect(screen.getByRole("link", { name: /Review\s*\(4 to review\)/ })).toHaveAttribute("href", "/review")
     expect(document.querySelector("a[data-nav=home]")).toBeNull()
   })
-
-  it("counts only the categories the UI shows, not object types or logic of the service total", async () => {
-    const counts = { ...COUNTS(2), objects: 5, logic: 7, total: 99 }  // visible: 2 + 1 + 1 = 4
-    mockFetch(dashboardRoutes({ "GET /review/pending-count": { pending: 99, counts, unapplied: 0 } }))
-    renderPage(<Routes><Route element={<AppShell />}><Route index element={<IndexPage />} /></Route></Routes>)
-    const badge = await screen.findByText("4", { selector: "#review-badge" })
-    expect(badge).toHaveAttribute("data-count", "4")
-    expect(screen.getByRole("link", { name: /Review\s*\(4 to review\)/ })).toBeInTheDocument()
-    const card = await screen.findByRole("region", { name: "Needs your confirmation" })
-    // two listed items, four waiting: "2 more", not 97
-    await waitFor(() => expect(card).toHaveTextContent(/2 more/))
-    expect(card.querySelector("[data-category=objects]")).toBeNull()
-  })
 })
 
 describe("Ontology page: revisions and changes", () => {

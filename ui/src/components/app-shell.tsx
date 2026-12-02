@@ -24,7 +24,6 @@ import { usePendingCount, useStatus } from "@/hooks/queries"
 import { pagePathname, projectName, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 import { LANG_NAMES, useLang, useT } from "@/i18n"
-import { waitingTotal } from "@/lib/api"
 
 /** Rough rendered width of a label: CJK glyphs are about 1.7 Latin ones wide. */
 const visualWidth = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) >= 0x2e80 ? 1.7 : 1), 0)
@@ -109,7 +108,7 @@ function SidebarUserArea() {
 function ReviewBadge({ sr = false }: { sr?: boolean }) {
   const t = useT()
   const { data } = usePendingCount()
-  const n = waitingTotal(data?.counts)
+  const n = data?.counts?.total ?? 0
   if (!n) return null
   // the visible badge sits outside the link; the link itself carries the count for readers
   if (sr) {

@@ -20,8 +20,6 @@ export type InstallationPermission = (typeof INSTALLATION_PERMISSIONS)[number]
 export type ProjectPermission =
   | "project.read" | "exports.read" | "playground.ask" | "playground.manage" | "review.decide" | "review.apply"
   | "sources.write" | "runs.start" | "agent.tokens" | "project.manage" | "members.manage" | "audit.read"
-  | "objects.read" | "objects.manage" | "logic.read" | "functions.call" | "logic.edit" | "logic.activate"
-  | "action.run" | "action.approve" | "workflow.run"
 
 export interface User {
   id: string
@@ -262,9 +260,6 @@ export const AUDIT_ACTIONS = [
   "token.create", "token.rotate", "token.revoke", "run.start", "run.cancel", "review.decide", "review.undo",
   "source.add", "source.delete", "samples.load", "settings.update", "settings.restart",
   "project.create", "project.rename", "project.archive", "project.unarchive",
-  "object.bind", "logic.save", "logic.status", "logic.accept", "logic.reject",
-  "action.submit", "action.approve", "action.reject", "action.apply", "action.revert", "action.fail",
-  "workflow.run", "workflow.finish", "workflow.cancel", "skill.export",
 ]
 
 export const AUDIT_PAGE_SIZE = 50

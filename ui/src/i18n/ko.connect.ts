@@ -9,7 +9,6 @@ export const koConnect: Record<keyof typeof enConnect, string> = {
   "connect.scope.read.hint": "온톨로지를 검색·조회합니다. 아무것도 바꾸지 않습니다.",
   "connect.scope.propose": "제안",
   "connect.scope.propose.hint": "동의어와 정의도 제안합니다. 제안은 검토에서 사람을 기다립니다.",
-  "connect.scope.execute": "실행",
   "connect.download": "파일 내려받기",
   "connect.download.hint": "최신 판의 내보낸 파일(Turtle, JSON-LD, Ossie, OKF)을 zip 하나로 받습니다.",
   "connect.download.button": "최신 판 내려받기",
