@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
+import { toast } from "sonner"
 
 import { setLang } from "@/i18n/core"
 
@@ -10,6 +11,10 @@ afterEach(() => {
   setLang("en", false)
   try { localStorage.clear() } catch { /* jsdom without storage */ }
   window.history.replaceState(null, "", "/")
+  // sonner keeps toasts in a module store and replays them to the next <Toaster>; the sidebar
+  // remembers its collapsed state in a cookie: neither may leak into the next test
+  toast.dismiss()
+  document.cookie = "sidebar_state=; path=/; max-age=0"
 })
 
 // jsdom lacks these; Radix/sonner touch them
