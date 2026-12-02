@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { BookOpen, ChevronLeft, ChevronRight, GitCompare, Hammer, History, Search } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { ProjectLink as Link } from "@/components/project-link"
@@ -65,6 +65,21 @@ function Summary({ o }: { o: OntologySummary }) {
   )
 }
 
+/** The summary's frame while it loads: the badge row (22 px badges), the six stat tiles in the
+    same responsive grid (each py-2 + text-xs label + text-heading-20 value + border = 60 px) and
+    the sources line, so the revision bar and the search form below it keep their place. */
+function SummarySkeleton() {
+  return (
+    <div className="mb-6 grid gap-3" id="ontology-summary" data-loading aria-busy aria-hidden>
+      <div className="flex flex-wrap items-center gap-2"><Skeleton className="h-[22px] w-24 rounded-full" /><Skeleton className="h-[22px] w-32 rounded-full" /><Skeleton className="h-4 w-40" /></div>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-[60px] rounded-lg" />)}
+      </dl>
+      <Skeleton className="h-4 w-2/3" />
+    </div>
+  )
+}
+
 export default function OntologyPage() {
   const t = useT()
   const [params, setParams] = useSearchParams()
@@ -115,6 +130,15 @@ export default function OntologyPage() {
     retry: retryServerErrors,
     enabled: !changed,
   })
+  // While a new search answers, the old list stays (keepPreviousData) in a box that holds the
+  // height it had, so nothing below it moves until the answer replaces it.
+  const listBox = useRef<HTMLDivElement>(null)
+  const [held, setHeld] = useState<number | null>(null)
+  const searching = concepts.isPlaceholderData
+  useEffect(() => {
+    if (!searching) setHeld(null)
+    else if (listBox.current) setHeld((h) => h ?? listBox.current!.offsetHeight)
+  }, [searching])
   const noSnapshot = isNoSnapshot(ontology.error) || isNoSnapshot(concepts.error)
   // a stale ?page past the end (the list shrank after a rebuild): go to the last page
   const lastPage = concepts.data && !concepts.isPlaceholderData ? Math.max(1, concepts.data.pages) : null
@@ -134,7 +158,7 @@ export default function OntologyPage() {
         <>
           {ontology.error ? <ErrorState error={ontology.error} onRetry={() => ontology.refetch()} />
             : ontology.data ? <Summary o={ontology.data} />
-            : <Skeleton className="mb-6 h-28" />}
+            : <SummarySkeleton />}
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center" id="revision-bar">
             <Select value={String(shown ?? "")} onValueChange={(v) => update({ revision: Number(v) === latest ? null : v, page: null, concept: null })}>
               <SelectTrigger aria-label={t("ontology.revision.select")} id="revision-select" className="w-full sm:w-72">
@@ -197,9 +221,12 @@ export default function OntologyPage() {
 
           {concepts.error ? <ErrorState error={concepts.error} onRetry={() => concepts.refetch()} />
             : !concepts.data ? (
-              <div className="grid gap-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div>
+              <div aria-hidden aria-busy>
+                <Skeleton className="mb-3 h-5 w-40" />
+                <div className="grid gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[5.75rem] rounded-xl" />)}</div>
+              </div>
             ) : (
-              <>
+              <div ref={listBox} id="concept-results" aria-busy={searching} style={held ? { minHeight: held } : undefined}>
                 <p id="concept-summary" className="mb-3 text-sm text-muted-foreground" aria-live="polite">
                   {tn("ontology.count", concepts.data.total)}
                   {query.q ? ` ${t("ontology.matching", { q: query.q })}` : ""}
@@ -254,7 +281,7 @@ export default function OntologyPage() {
                     </Button>
                   </nav>
                 )}
-              </>
+              </div>
             )}
           </>
           )}

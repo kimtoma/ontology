@@ -116,6 +116,7 @@ export const enExplore = {
   "graph.neighboursOnly": "Neighbours only",
   "graph.showAll": "Show all",
   "graph.nodeDetail": "Node detail",
+  "graph.detail.empty": "Select a node to see its definition, evidence and neighbours here.",
   "graph.sheet.title": "Graph view",
   "graph.sheet.description": "Layers, colours, legend",
   "graph.search.description": "Find a node by name or synonym and go to it",

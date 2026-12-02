@@ -118,6 +118,7 @@ export const koExplore: Record<keyof typeof enExplore, string> = {
   "graph.neighboursOnly": "이웃만 보기",
   "graph.showAll": "모두 보기",
   "graph.nodeDetail": "노드 상세",
+  "graph.detail.empty": "노드를 선택하면 정의, 근거, 이웃이 여기에 표시됩니다.",
   "graph.sheet.title": "그래프 보기",
   "graph.sheet.description": "레이어, 색상, 범례",
   "graph.search.description": "이름이나 동의어로 노드를 찾아 이동합니다",

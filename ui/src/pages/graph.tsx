@@ -987,7 +987,11 @@ export default function GraphPage() {
 
   // Explore and the mind map keep a left column (controls, tree) beside the canvas
   const desktopPanel = !isMobile && view !== "3d"
-  const detailOpen = !isMobile && !!detail
+  // Explore / mind map reserve both side columns from the first render: the controls column on
+  // the left (a skeleton until the data answers) and the detail column on the right (a hint
+  // until a node is selected). The canvas box therefore never changes size when data arrives,
+  // a node is selected, or the view switches between the two.
+  const detailOpen = !isMobile && (desktopPanel || !!detail)
   const placeholder = <div className="grid h-full place-items-center"><Skeleton className="size-48 rounded-full" /></div>
 
   return (
@@ -997,8 +1001,7 @@ export default function GraphPage() {
       <h1 className="sr-only">{t("graph.title")}</h1>
       {/* Explore keeps its left column off the canvas so a fit never hides nodes under it */}
       <div ref={canvasRef} id="graph-canvas"
-           className={cn("absolute inset-0", desktopPanel && ready && "left-[18.5rem]",
-                         desktopPanel && ready && selected && "right-[calc(min(24rem,calc(100%-17rem))+0.75rem)]")}>
+           className={cn("absolute inset-0", desktopPanel && "left-[18.5rem] right-[calc(min(24rem,calc(100%-17rem))+0.75rem)]")}>
         {isNoSnapshot(q.error) ? (
           <div className="p-6">
             <EmptyState icon={Hammer} title={t("ontology.empty.title")} hint={t("graph.empty.hint")}
@@ -1069,13 +1072,15 @@ export default function GraphPage() {
           )}
         </div>
         {!desktopPanel && <div className={cn("contents", isMobile && "[&>#graph-badges]:pr-12")}>{badges}</div>}
-        {desktopPanel && ready && (
+        {desktopPanel && (ready ? (
           <div className={cn("pointer-events-auto w-full rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur",
                              view === "mindmap" ? "flex min-h-0 flex-1 flex-col" : "max-h-full min-h-0 overflow-y-auto")}
                id="graph-panel">
             {controls}
           </div>
-        )}
+        ) : (
+          <Skeleton className="pointer-events-auto h-64 w-full shrink-0" id="graph-panel-loading" aria-hidden />
+        ))}
       </div>
       {desktopPanel && (
         <div className={cn("pointer-events-none absolute top-0 left-[18.5rem] flex flex-wrap items-start gap-2 p-3",
@@ -1127,10 +1132,12 @@ export default function GraphPage() {
         </div>
       )}
       {/* desktop: detail panel at the right */}
-      {!isMobile && detail && (
-        <aside aria-label={t("graph.nodeDetail")}
+      {!isMobile && (detail || desktopPanel) && (
+        <aside aria-label={t("graph.nodeDetail")} id="graph-detail-column"
                className="absolute top-3 right-3 bottom-3 flex w-[min(24rem,calc(100%-17rem))] flex-col rounded-lg border bg-background/95 shadow-sm backdrop-blur">
-          <ScrollArea className="min-h-0 flex-1"><div className="p-4">{detail}</div></ScrollArea>
+          {detail
+            ? <ScrollArea className="min-h-0 flex-1"><div className="p-4">{detail}</div></ScrollArea>
+            : <p className="p-4 text-sm text-muted-foreground text-pretty" id="graph-detail-empty">{t("graph.detail.empty")}</p>}
         </aside>
       )}
 

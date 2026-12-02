@@ -293,7 +293,9 @@ export function ConceptSheet({ conceptId, onClose, onOpen, revision }: {
         <SheetHeader className="border-b pr-12">
           <SheetTitle className="break-words">{c?.name ?? t("concept.title")}</SheetTitle>
           <SheetDescription asChild>
-            <div className="flex flex-wrap items-center gap-1.5">
+            {/* min-h = one badge row (22 px): the row is reserved while the concept loads, so the
+                graph button below it does not move down when the badges arrive */}
+            <div className="flex min-h-[22px] flex-wrap items-center gap-1.5">
               {c && (
                 <>
                   <OriginBadge origin={c.origin} />
