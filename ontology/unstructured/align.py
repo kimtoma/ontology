@@ -139,6 +139,10 @@ def concept_text(c: ConceptInfo) -> str:
     return f"{head}: {c.definition}"
 
 
+#: ``ontology_src_`` and, for a project other than the default, its slug up to ``__``.
+_DB_PREFIX = re.compile(r"ontology_src_(?:[a-z0-9_]*?__)?")
+
+
 def term_text(
     t: TermInfo,
     *,
@@ -156,7 +160,11 @@ def term_text(
         judged = _judged_term(candidate_payload(t), auto_added, auto_descriptions)
         description, synonyms = judged["description"], judged["synonyms"]
     columns = ", ".join(a.get("name") or "" for a in t.attributes if a.get("name"))
-    return f"{t.name}: {description} | synonyms: {', '.join(synonyms)} | columns: {columns}"
+    text = f"{t.name}: {description} | synonyms: {', '.join(synonyms)} | columns: {columns}"
+    # The engine names a Term after its catalog database, which carries the project slug.
+    # The slug is no meaning: left in, it moves a near-floor cosine across the floor and the
+    # same build gives different candidates (and a different review inbox) per project.
+    return _DB_PREFIX.sub("ontology_src_", text)
 
 
 def text_sha256(text: str) -> str:

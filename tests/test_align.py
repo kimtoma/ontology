@@ -1679,3 +1679,20 @@ def test_a_connection_error_still_stops_the_judge_step(env, monkeypatch):
         _align(settings, store, FakeClient(), Down(), [])
     src = store.get_source("hanbit-docs")
     assert not [a for a in AlignmentStore(store).list(src.id) if a.relation == "same"]
+
+
+def test_retrieval_text_is_independent_of_the_project_database_name():
+    """The engine names a Term after its catalog database (``ontology_src_<slug>__<name>``).
+    The slug shifts a near-floor cosine across the similarity floor, so the same sample
+    build gave different candidates per project; the retrieval text names no slug."""
+
+    def text(db):
+        t = al.TermInfo(
+            "t", f"Contract ({db}.public.contracts)", f"Table {db}.public.contracts", ["계약서"]
+        )
+        return al.term_text(t), al.term_text(t, auto_added={})
+
+    default = text("ontology_src_quick")
+    assert text("ontology_src_guide__quick") == default
+    assert text("ontology_src_guide_d__quick") == default
+    assert "guide" not in default[0]
