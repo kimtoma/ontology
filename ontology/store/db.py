@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ontology.store.agent_proposals import AgentProposals
     from ontology.store.agent_tokens import AgentTokens
     from ontology.store.decisions import DecisionStore
+    from ontology.store.evaluation import EvalStore
     from ontology.store.logic import LogicDefs
     from ontology.store.logic_candidates import LogicCandidates
     from ontology.store.objects import ObjectEdits, ObjectTypes
@@ -537,6 +538,54 @@ MIGRATIONS: list[tuple[int, Migration]] = [
             ON agent_proposals (project_id, fingerprint) WHERE status = 'pending';
         CREATE INDEX IF NOT EXISTS agent_proposals_project_idx
             ON agent_proposals (project_id, status, concept_id)
+        """,
+    ),
+    # Schema v18: the evaluation set of a project and its batch runs
+    # (``ontology/store/evaluation.py``): labelled claims, runs of the claim check over all of
+    # them, and the per-claim results (the claim text is copied, so deleting an item keeps
+    # old runs readable).
+    (
+        18,
+        """
+        CREATE TABLE IF NOT EXISTS eval_items (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects (id),
+            claim TEXT NOT NULL,
+            expected TEXT NOT NULL CHECK (expected IN ('supported', 'contradicted', 'not_found')),
+            note TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE (project_id, claim)
+        );
+        CREATE TABLE IF NOT EXISTS eval_runs (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects (id),
+            revision INTEGER NOT NULL,
+            status TEXT NOT NULL
+                CHECK (status IN ('running', 'succeeded', 'failed', 'cancelled')),
+            started_by TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            error TEXT,
+            metrics_json TEXT NOT NULL DEFAULT '{}',
+            done INTEGER NOT NULL DEFAULT 0,
+            total INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS eval_runs_project_idx
+            ON eval_runs (project_id, started_at);
+        CREATE TABLE IF NOT EXISTS eval_results (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES eval_runs (id),
+            item_id TEXT NOT NULL,
+            claim TEXT NOT NULL,
+            expected TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            citations_json TEXT NOT NULL DEFAULT '[]',
+            fabricated INTEGER NOT NULL DEFAULT 0,
+            ms INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (run_id, item_id)
+        )
         """,
     ),
 ]
@@ -2621,6 +2670,12 @@ class ProjectStore:
         from ontology.store.agent_proposals import AgentProposals
 
         return AgentProposals(self.store, project_id=self.id)
+
+    def evaluation(self) -> EvalStore:
+        """The project's :class:`~ontology.store.evaluation.EvalStore`."""
+        from ontology.store.evaluation import EvalStore
+
+        return EvalStore(self.store, project_id=self.id)
 
     def playground(self) -> PlaygroundStore:
         """The project's :class:`~ontology.playground.store.PlaygroundStore`."""

@@ -3146,6 +3146,249 @@ def skill_export(
     typer.echo(msg("ops.saved", path=target, bytes=len(resp.content)))
 
 
+# --- evaluation ---------------------------------------------------------------------
+
+eval_app = typer.Typer(help=msg("help.eval"), no_args_is_help=True)
+
+#: Seconds between polls of `eval run --wait` (tests shorten it).
+EVAL_POLL_S = 1.0
+
+
+def _eval_call(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+    """A call through the running service (it owns the runs), in this process when the
+    service is down (only reads and item changes: a run needs the service)."""
+    kw = {"json": payload} if payload is not None else {}
+    try:
+        try:
+            return _service().call(method, path, **kw)
+        except ServiceDown:
+            return _local().call(method, path, **kw)
+    except CallError as exc:
+        _call_error(exc)
+
+
+def _eval_seg(value: str, prefix: str, what: str) -> str:
+    if not re.fullmatch(prefix + r"_[0-9a-f]{1,32}", value):
+        _error(f"invalid_{what}_id", f"invalid {what} id {value[:80]!r}", 2)
+    return value
+
+
+def _pct(value: Any) -> str:
+    return f"{float(value or 0):.1%}"
+
+
+def _eval_metrics_line(run: dict[str, Any]) -> str:
+    m = run.get("metrics") or {}
+    return msg(
+        "ops.eval_metrics",
+        status=run["status"],
+        accuracy=_pct(m.get("accuracy")),
+        correct=m.get("correct", 0),
+        total=m.get("total", 0),
+        precision=_pct(m.get("supported_precision")),
+        recall=_pct(m.get("supported_recall")),
+        fabricated=m.get("fabricated_citations", 0),
+        errors=m.get("errors", 0),
+    )
+
+
+def _eval_import_text(body: dict[str, Any]) -> str:
+    return msg(
+        "ops.eval_added",
+        added=body["added"],
+        skipped=body["skipped"],
+        invalid=len(body["invalid"]),
+        count=body["count"],
+    )
+
+
+@eval_app.command("items", help=msg("help.eval.items"))
+def eval_items(as_json: bool = _JSON) -> None:
+    body = _eval_call("GET", "/eval/items")
+    if as_json:
+        _json(body)
+        return
+    if not body["items"]:
+        typer.echo(msg("ops.eval_none"))
+        return
+    rows = [
+        (i["id"], i["expected"], _short(i["claim"], 70), _short(i["note"], 30))
+        for i in body["items"]
+    ]
+    typer.echo(base._table(("ID", "EXPECTED", "CLAIM", "NOTE"), rows))
+
+
+@eval_app.command("add", help=msg("help.eval.add"))
+def eval_add(
+    claim: str = typer.Argument(..., help=msg("help.eval.claim")),
+    expect: str = typer.Option(..., "--expect", help=msg("help.eval.expect")),
+    note: str = typer.Option("", "--note", help=msg("help.eval.note")),
+    as_json: bool = _JSON,
+) -> None:
+    from ontology.ontology.evaluation import EXPECTED
+
+    if expect not in EXPECTED:
+        _error("invalid_expected", msg("ops.eval_bad_expected"), 2)
+    item = _eval_call("POST", "/eval/items", {"claim": claim, "expected": expect, "note": note})
+    if as_json:
+        _json(item)
+        return
+    typer.echo(msg("ops.eval_item", id=item["id"], expected=item["expected"]))
+
+
+def _read_eval_file(path: Path) -> list[Any]:
+    try:
+        if path.suffix.lower() == ".csv":
+            import csv
+
+            with path.open(newline="", encoding="utf-8-sig") as fh:
+                return list(csv.DictReader(fh))
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError) as exc:  # UnicodeDecodeError is a ValueError
+        _error("bad_file", msg("ops.eval_bad_file", path=path, reason=type(exc).__name__), 2)
+    if isinstance(data, dict):
+        data = data.get("items")
+    if not isinstance(data, list):
+        _error("bad_file", msg("ops.eval_bad_file", path=path, reason="not a list"), 2)
+    return data
+
+
+@eval_app.command("import", help=msg("help.eval.import"))
+def eval_import(
+    file: Path = typer.Argument(..., help=msg("help.eval.file")),
+    as_json: bool = _JSON,
+) -> None:
+    entries = _read_eval_file(file.expanduser())
+    total: dict[str, Any] = {"added": 0, "skipped": 0, "invalid": [], "count": 0}
+    for start in range(0, len(entries), 500):
+        part = _eval_call("POST", "/eval/items/import", {"items": entries[start : start + 500]})
+        total["added"] += part["added"]
+        total["skipped"] += part["skipped"]
+        total["invalid"] += [{**x, "index": x["index"] + start} for x in part["invalid"]]
+        total["count"] = part["count"]
+    if not entries:
+        total["count"] = _eval_call("GET", "/eval/items")["count"]
+    if as_json:
+        _json(total)
+        return
+    typer.echo(_eval_import_text(total))
+    for bad in total["invalid"][:10]:
+        typer.echo(f"  #{bad['index']}: {bad['detail']}", err=True)
+
+
+@eval_app.command("remove", help=msg("help.eval.remove"))
+def eval_remove(
+    item_id: str = typer.Argument(..., help=msg("help.eval.item_id")),
+    as_json: bool = _JSON,
+) -> None:
+    seg = _eval_seg(item_id, "evi", "item")
+    body = _eval_call("DELETE", f"/eval/items/{seg}")
+    if as_json:
+        _json(body)
+        return
+    typer.echo(msg("ops.eval_removed", id=item_id))
+
+
+@eval_app.command("sample", help=msg("help.eval.sample"))
+def eval_sample(as_json: bool = _JSON) -> None:
+    body = _eval_call("POST", "/eval/sample")
+    if as_json:
+        _json(body)
+        return
+    typer.echo(_eval_import_text(body))
+
+
+def _print_eval_run(detail: dict[str, Any]) -> None:
+    run = detail["run"]
+    typer.echo(_eval_metrics_line(run))
+    if run.get("error"):
+        typer.echo(msg("ops.eval_error", error=run["error"]), err=True)
+    if detail.get("previous_run_id"):
+        typer.echo(
+            msg("ops.eval_changed", changed=detail["changed"], previous=detail["previous_run_id"])
+        )
+
+
+@eval_app.command("run", help=msg("help.eval.run"))
+def eval_run(
+    wait: bool = typer.Option(False, "--wait", help=msg("help.eval.wait")),
+    as_json: bool = _JSON,
+) -> None:
+    started = _guard(lambda: _service().call("POST", "/eval/runs"))
+    run = started["run"]
+    if not as_json:
+        typer.echo(
+            msg("ops.eval_started", id=run["id"], revision=run["revision"], total=run["total"])
+        )
+    if not wait:
+        if as_json:
+            _json(started)
+        return
+    last = -1
+    while True:
+        detail = _guard(lambda: _service().call("GET", f"/eval/runs/{run['id']}"))
+        now = detail["run"]
+        if not as_json and now["done"] != last:
+            last = now["done"]
+            typer.echo(msg("ops.eval_progress", done=now["done"], total=now["total"]))
+        if now["status"] != "running":
+            break
+        time.sleep(EVAL_POLL_S)
+    if as_json:
+        _json(detail)
+    else:
+        _print_eval_run(detail)
+    if now["status"] != "succeeded":
+        raise typer.Exit(code=1)
+
+
+@eval_app.command("runs", help=msg("help.eval.runs"))
+def eval_runs(as_json: bool = _JSON) -> None:
+    body = _eval_call("GET", "/eval/runs")
+    if as_json:
+        _json(body)
+        return
+    if not body["runs"]:
+        typer.echo(msg("ops.eval_no_runs"))
+        return
+    rows = [
+        (
+            r["id"],
+            f"r{r['revision']}",
+            r["status"],
+            f"{r['done']}/{r['total']}",
+            _pct((r.get("metrics") or {}).get("accuracy")) if r["status"] != "running" else "-",
+            (r["started_at"] or "-")[:19],
+        )
+        for r in body["runs"]
+    ]
+    typer.echo(base._table(("ID", "REVISION", "STATUS", "DONE", "ACCURACY", "STARTED"), rows))
+
+
+@eval_app.command("show", help=msg("help.eval.show"))
+def eval_show(
+    run_id: str = typer.Argument(..., help=msg("help.eval.run_id")),
+    as_json: bool = _JSON,
+) -> None:
+    detail = _eval_call("GET", f"/eval/runs/{_eval_seg(run_id, 'evr', 'run')}")
+    if as_json:
+        _json(detail)
+        return
+    _print_eval_run(detail)
+    rows = [
+        (
+            "ok" if r["correct"] else "BAD",
+            r["expected"],
+            r["verdict"],
+            ("changed from " + r["previous_verdict"]) if r["changed"] else "",
+            _short(r["claim"], 60),
+        )
+        for r in detail["results"]
+    ]
+    if rows:
+        typer.echo(base._table(("", "EXPECTED", "VERDICT", "CHANGE", "CLAIM"), rows))
+
+
 def register(app: typer.Typer, source_app: typer.Typer) -> None:
     """Add the parity commands to the CLI (called at the end of :mod:`ontology.cli`)."""
     app.add_typer(ontology_app, name="ontology")
@@ -3163,6 +3406,7 @@ def register(app: typer.Typer, source_app: typer.Typer) -> None:
     app.add_typer(action_app, name="action")
     app.add_typer(workflow_app, name="workflow")
     app.add_typer(skill_app, name="skill")
+    app.add_typer(eval_app, name="eval")
     app.command("audit", help=msg("help.audit"))(audit_cmd)
     source_app.command("freshness", help=msg("help.sources.freshness"))(sources_freshness)
     # `sources freshness` (the UI's page name) is `source freshness`

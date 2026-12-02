@@ -1,0 +1,297 @@
+# SPDX-License-Identifier: MIT
+"""Batch evaluation of the claim check: a project's evaluation set (labelled claims) and
+runs of the whole set against the latest revision.
+
+A run is a person's action (it counts against no agent token). It runs in a background
+thread of the service: the items one after the other through
+:func:`ontology.web.verify_api.verify_claim` (each makes at most one model call; the LLM
+response cache applies), ``done`` counting up per item. One run per project at a time. A
+``running`` row left by a restarted service is closed as failed (``interrupted``) the
+next time the project's runs are read or started. Scoring: :mod:`ontology.ontology.evaluation`.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+from ontology.ontology import evaluation as core
+from ontology.store.evaluation import DuplicateClaim, RunInProgress
+
+logger = logging.getLogger("ontology.eval")
+
+MAX_IMPORT = 500
+#: A run stops as failed after this many items in a row whose check could not run at all
+#: (a provider that is down would otherwise burn through the whole set).
+MAX_CONSECUTIVE_ERRORS = 5
+
+
+class _Jobs:
+    """The runs this process works on: ``run id -> (cancel event, thread)``."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.live: dict[str, tuple[threading.Event, threading.Thread | None]] = {}
+
+    def ids(self) -> set[str]:
+        with self.lock:
+            return set(self.live)
+
+
+def jobs_of(api: Any) -> _Jobs:
+    found = getattr(api, "_eval_jobs", None)
+    if found is None:
+        found = api._eval_jobs = _Jobs()
+    return found
+
+
+def wait_runs(api: Any, timeout: float = 30.0) -> bool:
+    """Wait until no evaluation run of *api* is working (tests, the CLI in-process)."""
+    jobs, end = jobs_of(api), time.monotonic() + timeout
+    while jobs.ids():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _row(item: dict[str, Any], found: dict[str, Any] | None, model: Any, ms: int) -> dict[str, Any]:
+    base = {"item_id": item["id"], "claim": item["claim"], "expected": item["expected"], "ms": ms}
+    if found is None:
+        return {
+            **base,
+            "verdict": "error",
+            "reason": "check_failed",
+            "citations": [],
+            "fabricated": 0,
+        }
+    cites = found.get("citations") or []
+    bad = core.fabricated(cites, model) if model is not None else []
+    return {
+        **base,
+        "verdict": found["verdict"],
+        "reason": (found.get("reason") or "")[:60],
+        "citations": cites,
+        "fabricated": len(bad),
+        "model_called": found.get("model_called", False),
+    }
+
+
+def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.Event) -> None:
+    """The body of a run (blocking). Never raises: the run ends succeeded, failed or
+    cancelled."""
+    from ontology.web.verify_api import llm_of, make_judge, verify_claim
+
+    store = view.evaluation()
+    rows: list[dict[str, Any]] = []
+    try:
+        items = store.list_items()
+        try:
+            _, model = api.snapshot(revision, project=view)
+        except Exception:  # fabricated-citation check unavailable: the run still scores
+            model = None
+        judge = make_judge(llm_of(api))
+        streak = 0
+        for item in items:
+            if cancel.is_set():
+                store.finish_run(run_id, "cancelled", metrics=core.score(rows))
+                return
+            started = time.monotonic()
+            found: dict[str, Any] | None
+            try:
+                found = verify_claim(api, view, item["claim"], revision=revision, judge=judge)
+                # a provider failure comes back as a not_found with this reason
+                streak = streak + 1 if found.get("reason") == "model_error" else 0
+            except Exception as exc:  # the check could not run: scored as an error
+                logger.warning("evaluation item failed (%s)", type(exc).__name__)
+                found, streak = None, streak + 1
+            row = _row(item, found, model, int((time.monotonic() - started) * 1000))
+            rows.append(row)
+            store.record_result(run_id, row)
+            if streak >= MAX_CONSECUTIVE_ERRORS:
+                store.finish_run(
+                    run_id,
+                    "failed",
+                    metrics=core.score(rows),
+                    error=f"{streak} claim checks in a row could not run",
+                )
+                return
+        metrics = core.score(rows)
+        metrics["passed"] = core.passed(metrics)
+        store.finish_run(run_id, "succeeded", metrics=metrics)
+    except Exception as exc:  # pragma: no cover - defensive: never leave a run 'running'
+        logger.exception("evaluation run failed")
+        store.finish_run(run_id, "failed", metrics=core.score(rows), error=type(exc).__name__)
+    finally:
+        jobs = jobs_of(api)
+        with jobs.lock:
+            jobs.live.pop(run_id, None)
+
+
+def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
+    from fastapi import Depends
+
+    from ontology.web.api import ApiError
+    from ontology.web.projects import ProjectContext
+
+    Ctx = Depends(ctx_dep)  # noqa: N806 - a dependency marker shared by the handlers
+    jobs = jobs_of(api)
+
+    def store_of(ctx: ProjectContext) -> Any:
+        return ctx.store.evaluation()
+
+    def swept(ctx: ProjectContext) -> Any:
+        """The project's eval store after closing runs no job of this process works on."""
+        store = store_of(ctx)
+        store.sweep(jobs.ids())
+        return store
+
+    def import_into(ctx: ProjectContext, raw: list[Any]) -> dict[str, Any]:
+        good: list[dict[str, str]] = []
+        invalid: list[dict[str, Any]] = []
+        for i, entry in enumerate(raw):
+            try:
+                good.append(core.clean_item(entry))
+            except ValueError as exc:
+                invalid.append({"index": i, "detail": str(exc)})
+        store = store_of(ctx)
+        made = store.import_items(good, ctx.actor)
+        return {
+            "added": made["added"],
+            "skipped": made["skipped"],
+            "invalid": invalid,
+            "count": len(store.list_items()),
+        }
+
+    @router.get("/eval/items")
+    def list_items(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.ask")
+        items = store_of(ctx).list_items()
+        return {"items": items, "count": len(items)}
+
+    @router.post("/eval/items", status_code=201)
+    def add_item(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        try:
+            item = core.clean_item(body)
+        except ValueError as exc:
+            raise ApiError(400, "invalid_item", str(exc)) from exc
+        try:
+            made = store_of(ctx).add_item(item["claim"], item["expected"], item["note"], ctx.actor)
+        except DuplicateClaim as exc:
+            raise ApiError(409, "duplicate_claim", "this claim is already in the set") from exc
+        ctx.audit("eval.item.add", target=made["id"], detail={"expected": made["expected"]})
+        return made
+
+    @router.post("/eval/items/import")
+    def import_items(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        raw = body.get("items")
+        if not isinstance(raw, list):
+            raise ApiError(400, "invalid_request", "items must be a list")
+        if len(raw) > MAX_IMPORT:
+            raise ApiError(400, "too_many_items", f"at most {MAX_IMPORT} items per call")
+        out = import_into(ctx, raw)
+        ctx.audit(
+            "eval.item.import",
+            detail={
+                "added": out["added"],
+                "skipped": out["skipped"],
+                "invalid": len(out["invalid"]),
+            },
+        )
+        return out
+
+    @router.delete("/eval/items/{item_id}")
+    def delete_item(item_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        if not store_of(ctx).delete_item(item_id):
+            raise ApiError(404, "unknown_item", f"no item {item_id[:80]!r}")
+        ctx.audit("eval.item.delete", target=item_id[:80])
+        return {"deleted": item_id}
+
+    @router.post("/eval/sample")
+    def load_sample(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """The 40 labelled claims of the hanbit sample (duplicates skipped)."""
+        ctx.require("playground.manage")
+        out = import_into(ctx, core.load_claims())
+        ctx.audit("eval.item.import", detail={"source": "sample", "added": out["added"]})
+        return out
+
+    @router.post("/eval/runs", status_code=202)
+    def start_run(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        store = swept(ctx)
+        revision = ctx.store.latest_revision()
+        if revision is None:
+            raise ApiError(400, "not_built", "build the project first: there is no revision")
+        total = len(store.list_items())
+        if total == 0:
+            raise ApiError(400, "no_items", "the evaluation set is empty")
+        try:
+            run = store.start_run(revision, total, ctx.actor)
+        except RunInProgress as exc:
+            raise ApiError(
+                409, "run_in_progress", "an evaluation run is already running", run_id=exc.run_id
+            ) from exc
+        cancel = threading.Event()
+        thread = threading.Thread(
+            target=execute,
+            args=(api, ctx.store, run["id"], revision, cancel),
+            name=f"eval-{run['id']}",
+            daemon=True,
+        )
+        with jobs.lock:
+            jobs.live[run["id"]] = (cancel, thread)
+        thread.start()
+        ctx.audit("eval.run.start", target=run["id"], detail={"revision": revision, "total": total})
+        return {"run": run}
+
+    @router.get("/eval/runs")
+    def list_runs(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.ask")
+        return {"runs": swept(ctx).list_runs()}
+
+    @router.get("/eval/runs/{run_id}")
+    def get_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.ask")
+        store = swept(ctx)
+        run = store.get_run(run_id)
+        if run is None:
+            raise ApiError(404, "unknown_run", f"no run {run_id[:80]!r}")
+        results = store.results(run_id)
+        prev = store.previous_succeeded(run)
+        before = {r["item_id"]: r["verdict"] for r in store.results(prev["id"])} if prev else {}
+        changed = 0
+        for r in results:
+            r["correct"] = r["verdict"] == r["expected"]
+            r["previous_verdict"] = before.get(r["item_id"])
+            r["changed"] = (
+                r["previous_verdict"] is not None and r["previous_verdict"] != r["verdict"]
+            )
+            changed += r["changed"]
+        return {
+            "run": run,
+            "results": results,
+            "previous_run_id": prev["id"] if prev else None,
+            "previous_metrics": prev["metrics"] if prev else None,
+            "changed": changed,
+        }
+
+    @router.post("/eval/runs/{run_id}/cancel")
+    def cancel_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        ctx.require("playground.manage")
+        store = swept(ctx)
+        run = store.get_run(run_id)
+        if run is None:
+            raise ApiError(404, "unknown_run", f"no run {run_id[:80]!r}")
+        if run["status"] != "running":
+            raise ApiError(409, "not_running", f"the run is {run['status']}")
+        with jobs.lock:
+            live = jobs.live.get(run_id)
+        if live is not None:
+            live[0].set()
+        ctx.audit("eval.run.cancel", target=run_id)
+        return {"run": store.get_run(run_id)}

@@ -9,7 +9,7 @@ hanbit sample project (`uv run onto demo --set hanbit`): every claim whose retri
 evidence makes one real model call (served from the LLM response cache on a repeat). Never
 point it at an installation you do not own. Nothing is written to the project.
 
-The claims are ``tests/fixtures/verify_eval_hanbit.json`` (``claim``, ``expected``, ``note``;
+The claims are ``ontology/samples_data/verify_eval_hanbit.json`` (``claim``, ``expected``, ``note``;
 expected is supported, contradicted or not_found). It prints accuracy, the precision and
 recall of ``supported`` and the number of fabricated citations (a cited quote or document
 hash that is not in the project's served snapshot), and exits 1 when the precision of
@@ -25,50 +25,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "verify_eval_hanbit.json"
-MIN_PRECISION = 0.9
-EXPECTED = ("supported", "contradicted", "not_found")
+from ontology.ontology.evaluation import (
+    MIN_PRECISION,
+    SAMPLE_PATH,
+    fabricated,
+    load_claims,
+    passed,
+    score,
+)
 
-
-def load_claims(path: Path = FIXTURE) -> list[dict[str, str]]:
-    claims = json.loads(path.read_text("utf-8"))
-    for c in claims:
-        if c.get("expected") not in EXPECTED or not str(c.get("claim", "")).strip():
-            raise ValueError(f"bad claim entry: {str(c)[:120]}")
-    return claims
-
-
-def fabricated(citations: list[dict[str, Any]], model: Any) -> list[dict[str, Any]]:
-    """The citations whose quote is not a stored evidence quote (compared as the check
-    shows it: whitespace collapsed, at most 600 characters) or whose document hash is not
-    one of the snapshot's documents."""
-    quotes: dict[str, set[str]] = {}
-    for ev in model.evidence.values():
-        doc = model.documents.get(ev.document)
-        quotes.setdefault(" ".join(ev.quote.split())[:600], set()).add(doc.sha256 if doc else "")
-    return [c for c in citations if c.get("sha256") not in quotes.get(c.get("quote"), set())]
-
-
-def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Metrics of *rows* (each: expected, verdict, fabricated count)."""
-    total = len(rows)
-    correct = sum(1 for r in rows if r["verdict"] == r["expected"])
-    said = [r for r in rows if r["verdict"] == "supported"]
-    right = [r for r in said if r["expected"] == "supported"]
-    wanted = [r for r in rows if r["expected"] == "supported"]
-    return {
-        "total": total,
-        "accuracy": correct / total if total else 0.0,
-        "supported_said": len(said),
-        "supported_precision": len(right) / len(said) if said else 0.0,
-        "supported_recall": len(right) / len(wanted) if wanted else 0.0,
-        "fabricated_citations": sum(r["fabricated"] for r in rows),
-        "model_calls": sum(1 for r in rows if r.get("model_called")),
-    }
-
-
-def passed(metrics: dict[str, Any]) -> bool:
-    return metrics["supported_precision"] >= MIN_PRECISION and metrics["fabricated_citations"] == 0
+FIXTURE = SAMPLE_PATH
 
 
 def run(project: str, claims: list[dict[str, str]]) -> list[dict[str, Any]]:

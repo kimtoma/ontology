@@ -604,13 +604,13 @@ def test_unknown_agent_items_are_404(api):  # noqa: F811
 def test_migration_v17_keeps_rows_and_is_idempotent(tmp_path, monkeypatch):
     from ontology.store import db
 
-    assert db.MIGRATIONS[-1][0] == 17
+    assert db.MIGRATIONS[-1][0] >= 17
     store = Store(tmp_path / "ontology.db")
     store.migrate()
     with sqlite3.connect(store.path) as conn:
         conn.execute("DROP TABLE agent_proposals")
-        conn.execute("DELETE FROM schema_version WHERE version = 17")
-    assert store.migrate() == 17 and store.migrate() == 17
+        conn.execute("DELETE FROM schema_version WHERE version >= 17")
+    assert store.migrate() == db.MIGRATIONS[-1][0] == store.migrate()
     with sqlite3.connect(store.path) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_proposals)")}
     assert {

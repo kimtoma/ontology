@@ -17,7 +17,7 @@ from ontology.ontology import model as merged
 from ontology.ontology.verify import MAX_STATEMENT_CHARS
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURE = ROOT / "tests" / "fixtures" / "verify_eval_hanbit.json"
+FIXTURE = ROOT / "ontology" / "samples_data" / "verify_eval_hanbit.json"
 
 
 @pytest.fixture(scope="module")

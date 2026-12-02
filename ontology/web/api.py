@@ -1332,6 +1332,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
     add_verify_routes(router, api, ctx_dep)
 
+    # batch evaluation of the claim check (ontology/web/eval_api.py) --------------------
+    from ontology.web.eval_api import add_eval_routes
+
+    add_eval_routes(router, api, ctx_dep)
+
     # actions: preview, submit, approve, revert (ontology/web/actions_api.py) ---------
     from ontology.web.actions_api import add_action_routes
 
