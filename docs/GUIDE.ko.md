@@ -297,7 +297,9 @@ Postgres를 그 포트에 띄우고, 직접 운영하는 Postgres가 로그인�
 빌드 단계 줄은 영어로 나옵니다. 끝나면 단계별 시간 표, `빌드 합계`, 내보낸 폴더
 (`exports/default/r0001`), 웹 UI 주소(http://127.0.0.1:7800/ui/)를 출력합니다. 주소는
 `uv run onto ui`로 열 수 있습니다. 나중에 `uv run onto demo --set hanbit`을 실행하면 회사 전체
-샘플(표 11개, 12가지 형식의 문서 15개, 이미지 6장)을 빌드합니다.
+샘플(표 11개, 12가지 형식의 문서 15개, 이미지 6장)을 빌드합니다. `uv run onto demo --fast`는 quickstart
+샘플을 녹화된 모델 답으로 약 9분 대신 약 100초에 빌드합니다(**샘플 데이터로 바로 해 보기** 카드와 같으며,
+녹화에 없는 호출은 내 제공자로 갑니다).
 
 **멈추고 다시 시작하기.** `uv run onto down`은 서비스 두 개를 멈추고,
 `uv run onto down --containers`(또는 `uv run onto stop --containers`)는 `init`이 띄운 Postgres와
@@ -305,12 +307,15 @@ Ollama 컨테이너까지 멈춥니다. 데이터는 Docker 볼륨에 그대로 
 시작할 때는 `uv run onto up` 하나면 됩니다.
 
 웹 UI의 **시작하기** 페이지가 진행 상황을 함께 보여 줍니다. 서비스가 막 뜨면 1단계(모델 연결)가
-완료되고 2단계가 데이터를 기다립니다.
+완료되고 2단계가 데이터를 기다립니다. 맨 위의 **샘플 데이터로 바로 해 보기** 카드가 한 번에
+시작하는 길입니다.
 
 ![데이터를 넣기 전의 시작하기 페이지](screenshots/home-start.ko.png)
 
-빌드하는 동안 3단계에 경과 시간과 진행 상황이 표시됩니다(아래는 hanbit 샘플을 다시 빌드하며
-매칭 단계를 진행 중인 화면입니다). 샘플 세트의 첫 빌드라면 내 제공자 기준 예상 시간도 함께 나옵니다.
+빌드하는 동안 3단계에 경과 시간과 진행 상황이 표시됩니다. **샘플 데이터로 바로 해 보기**로 시작한
+빌드는 일곱 단계(표 불러오기, 표 이해하기, 문서 읽기, 개념 뽑기, 합치기, 표와 연결하기, 판 저장)와
+지난 시간을 보여 주는 카드를 띄우며, 아래는 30초가 지난 모습입니다. 일반 빌드로 샘플 세트를 처음
+빌드한다면 체크리스트에 내 제공자 기준 예상 시간이 나옵니다.
 
 ![빌드 중인 시작하기 페이지](screenshots/home-building.ko.png)
 
@@ -520,7 +525,10 @@ Markdown, TXT, HTML. 제목이 분명할수록 좋습니다. 리더가 제목을
 **목록 만들기**는 페이지 아래쪽에서 합니다. 주장(최대 500자)을 쓰고, 기대하는 답을 고르고, 원하면
 메모를 적은 뒤 **추가**를 누릅니다. **JSON·CSV 가져오기**는 `{"claim": "...", "expected": "supported", "note": "..."}`의
 JSON 목록, 또는 첫 줄이 `claim,expected,note`인 CSV 파일을 받습니다. 중복은 건너뛰고 잘못된 줄은
-알려 줍니다. 한빛 샘플 프로젝트라면 **한빛 샘플 불러오기(40건)** 한 번으로 목록이 채워집니다.
+알려 줍니다. 한빛 샘플 프로젝트라면 **한빛 샘플 불러오기(40건)** 한 번으로 목록이 채워집니다(quickstart 샘플을 등록한
+프로젝트에서는 그 세트의 20건이 들어옵니다).
+
+![평가 페이지](screenshots/eval.ko.png)
 
 **실행**은 **평가 실행**으로 합니다(빌드된 온톨로지와 주장이 하나 이상 필요하고, 한 번에 하나만
 돕니다). 맨 위 카드에 진행률이, 끝나면 점수가 나오고, 아래 표에는 주장마다 기대한 답, 검증이 낸 답,
@@ -541,7 +549,7 @@ JSON 목록, 또는 첫 줄이 `claim,expected,note`인 CSV 파일을 받습니�
 
 읽기는 플레이그라운드를 읽을 수 있는 모두에게 열려 있고, 추가·가져오기·삭제·실행은 **편집자** 역할이
 필요합니다. 터미널에서는 `uv run onto eval add "..." --expect supported`, `eval import set.csv`,
-`eval sample`, `eval run --wait`, `eval runs`, `eval show <run-id>`를 씁니다.
+`eval sample [--set S]`, `eval run --wait`, `eval runs`, `eval show <run-id>`를 씁니다.
 
 ### 내보내기
 
@@ -684,12 +692,12 @@ quickstart 샘플에서 1초 미만입니다(큰 온톨로지에서는 약 1분,
 |---|---|
 | 개요 | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | 검토 | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
-| 소스 | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
+| 소스 | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>`, `samples try [<set>]` *(서비스, 샘플 데이터로 바로 해 보기 카드)*, `demo --fast` |
 | 빌드(소스 페이지) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(서비스)*, `runs logs <id>`, `runs logs <id> --follow` *(서비스)*, `runs cancel <id>` *(서비스)* |
 | 온톨로지 | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
 | 그래프 | `uv run onto ontology graph [--layer L] [--out graph.json]` |
 | 플레이그라운드, SQL, SPARQL *(서비스, 페이지는 대화만)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq`(`--examples`는 예제 질의 목록), `playground index --rebuild` |
-| 평가 *(실행은 서비스 필요)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
+| 평가 *(실행은 서비스 필요)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample [--set S]`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
 | 내보내기(연결 페이지에 내려받기 버튼) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
 | 상태(헤더 배지, 설정 → 서비스 상태) | `uv run onto status`, `doctor`, `provider status` |
 | 설정 | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(서비스)* |
@@ -1134,13 +1142,13 @@ steps:
 | 로그인 화면에 **이메일로 로그인 링크 받기**가 없음 | 설치에 메일 발송(`ONTOLOGY_SMTP_*`)이 설정되지 않음 | 비밀번호로 로그인하거나 관리자에게 링크를 받음 |
 | 프로젝트가 보이지 않음, 또는 "아직 참여한 프로젝트가 없습니다" | 그 프로젝트의 멤버가 아님 | 소유자나 관리자에게 멤버로 추가해 달라고 요청(**멤버**) |
 | 버튼이 흐리게 꺼져 있음, 또는 "현재 역할(...)로는 할 수 없습니다" / "권한이 없습니다 (...)" | 이 프로젝트에서 내 역할로는 할 수 없는 동작(9장 역할) | 프로젝트 소유자에게 더 높은 역할 요청 |
-| 액션 실행이나 승인 때 "실행 조건을 만족하지 않습니다: ..." (`precondition_failed`) | 지금 개체가 액션의 실행 조건에 맞지 않음(예: 그사이 청구서가 완납됨) | 대개 맞는 동작입니다. 개체 페이지에서 값을 확인하세요. 승인 때 걸리면 실행이 **실패**가 되며, 조건이 맞게 되면 다시 제출합니다 |
+| 액션 실행이나 승인 때 "실행 조건을 만족하지 않습니다: ..." (`precondition_failed`) | 지금 개체가 액션의 실행 조건에 맞지 않음(예: 그사이 청구서가 완납됨) | 대개 맞는 동작입니다. `onto object get <유형> <키>`로 개체의 값을 확인하세요. 승인 때 걸리면 실행이 **실패**가 되며, 조건이 맞게 되면 다시 제출합니다 |
 | "액션이 실행되는 동안 개체가 바뀌었습니다. 다시 시도하세요." (`object_busy`) | 같은 순간 다른 사람이나 워크플로가 같은 개체를 바꿈 | 다시 실행 |
 | 후보 목록과 함께 `ambiguous_object_type` | 이름이 개체 유형 두 개에 해당함(같은 라벨의 표 두 개) | 표 이름(`invoices`, `public.invoices`)이나 `term-…`으로 지정 |
 | 정의에 이유와 함께 **깨짐** 표시 | 빌드나 원천이 바뀌어 정의가 쓰는 컬럼·링크·개체 유형이 사라졌거나, 쓰는 펑션·액션이 더는 활성이 아님 | 컬럼이 돌아오면 저절로 회복됩니다. 아니면 정의를 고쳐 `onto logic apply -f`로 저장한 뒤 `onto logic activate` |
-| 개체 유형에 **깨짐** 표시 | 표나 키·제목 컬럼이 최신 빌드나 원천에서 사라짐 | 표를 되살려 다시 빌드하거나 **키·제목 설정**으로 다른 키 선택 |
-| 워크플로 실행이 "..., who activated workflow ..., is no longer an owner of the project: an owner must activate it again"(또는 "is not an active user")로 실패 | 계정 사용 중, 워크플로를 활성화한 소유자가 비활성화되었거나 소유자 역할을 잃음. 워크플로는 활성화한 사람의 역할로 동작 | 소유자가 로직 페이지에서 **중지** 후 **활성화**하거나 `onto logic activate workflow <name>` 실행(이미 활성인 워크플로라면 그 소유자가 새 활성화한 사람으로 기록됨) |
-| 정해진 시간에 워크플로가 실행되지 않음 | `ONTOLOGY_WORKFLOWS=off`(`onto workflow list`에 표시), 서비스가 6시간 넘게 꺼져 있었음, 워크플로가 활성이 아님, 시간대가 예상과 다름 | `.env`에 `ONTOLOGY_WORKFLOWS=on`(또는 줄 삭제)과 `ONTOLOGY_TZ=Asia/Seoul` 설정 후 `uv run onto down && uv run onto up`. 그동안은 **지금 실행** 또는 `onto workflow run <name>` |
+| 개체 유형에 **깨짐** 표시 | 표나 키·제목 컬럼이 최신 빌드나 원천에서 사라짐 | 표를 되살려 다시 빌드하거나 `onto object bind <유형> --key K --title T`로 다른 키 선택 |
+| 워크플로 실행이 "..., who activated workflow ..., is no longer an owner of the project: an owner must activate it again"(또는 "is not an active user")로 실패 | 계정 사용 중, 워크플로를 활성화한 소유자가 비활성화되었거나 소유자 역할을 잃음. 워크플로는 활성화한 사람의 역할로 동작 | 소유자가 `onto logic retire workflow <name>` 후 `onto logic activate workflow <name>`을 실행하거나 그냥 다시 활성화(이미 활성인 워크플로라면 그 소유자가 새 활성화한 사람으로 기록됨) |
+| 정해진 시간에 워크플로가 실행되지 않음 | `ONTOLOGY_WORKFLOWS=off`(`onto workflow list`에 표시), 서비스가 6시간 넘게 꺼져 있었음, 워크플로가 활성이 아님, 시간대가 예상과 다름 | `.env`에 `ONTOLOGY_WORKFLOWS=on`(또는 줄 삭제)과 `ONTOLOGY_TZ=Asia/Seoul` 설정 후 `uv run onto down && uv run onto up`. 그동안은 `onto workflow run <name>` |
 
 ## 13. 자주 묻는 질문
 

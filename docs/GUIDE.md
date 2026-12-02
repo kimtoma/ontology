@@ -314,7 +314,10 @@ exports. While it builds it prints one line per step:
 At the end it prints a table of every step with its time, `build total`, the export folder
 (`exports/default/r0001`) and the address of the web UI (http://127.0.0.1:7800/ui/). Open
 it with `uv run onto ui`. Later, `uv run onto demo --set hanbit` builds the full sample
-company (11 tables, 15 documents in 12 formats and 6 images).
+company (11 tables, 15 documents in 12 formats and 6 images). `uv run onto demo --fast`
+builds the quickstart sample from recorded model answers in about 100 seconds instead of
+about 9 minutes (the same as the **Try with sample data** card; a call without a recording
+goes to your provider).
 
 **Stopping and starting again.** `uv run onto down` stops the two services;
 `uv run onto down --containers` (or `uv run onto stop --containers`) also stops the
@@ -322,13 +325,16 @@ Postgres and Ollama containers that `init` started. Your data stays in their Doc
 volumes. `uv run onto up` starts everything again, for example after a restart.
 
 The **Get started** page follows along. Right after the services start, step 1 (models)
-is done and step 2 waits for data:
+is done and step 2 waits for data. The **Try with sample data** card at the top is the
+one-click way in:
 
 ![Get started before any data](screenshots/home-start.png)
 
-While a build runs, step 3 shows how long it has been running and its progress (here a
-rebuild of the hanbit sample, in its matching step). On the first build of a sample
-set it also shows the expected time for your provider:
+While a build runs, step 3 shows how long it has been running and its progress. A build
+started with **Try with sample data** shows a card with seven stages (loading tables,
+understanding tables, reading documents, picking out concepts, merging, linking to tables,
+saving the version) and the time so far, as here 30 seconds in. On the first normal build of
+a sample set the checklist shows the expected time for your provider instead:
 
 ![Get started during the build](screenshots/home-building.png)
 
@@ -568,7 +574,10 @@ latest revision.
 expected answer, add a note if you like, then **Add**. **Import JSON or CSV** takes a JSON
 list of `{"claim": "...", "expected": "supported", "note": "..."}` or a CSV file whose first
 row is `claim,expected,note`; duplicates are skipped and invalid rows are named. For the hanbit
-sample project, **Load the hanbit sample (40 claims)** fills the list in one click.
+sample project, **Load the hanbit sample (40 claims)** fills the list in one click (in a project
+that registered the quickstart sample it loads that set's 20 claims instead).
+
+![Evaluation page](screenshots/eval.png)
 
 **Run it** with **Run evaluation** (needs a built ontology and at least one claim; one run at
 a time). The card at the top shows progress, then the scores; the table below lists every
@@ -591,7 +600,7 @@ the quickest way to see what a new build or a model change did.
 
 Reading and running are open to everyone who may use the Playground for reading; adding,
 importing, deleting and running need the **Editor** role. From a terminal:
-`uv run onto eval add "..." --expect supported`, `eval import set.csv`, `eval sample`,
+`uv run onto eval add "..." --expect supported`, `eval import set.csv`, `eval sample [--set S]`,
 `eval run --wait`, `eval runs`, `eval show <run-id>`.
 
 ### Exports
@@ -755,12 +764,12 @@ work with it down.
 |---|---|
 | Overview | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
-| Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>` |
+| Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
 | Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
 | Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
 | Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
 | Playground, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
-| Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
+| Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample [--set S]`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
 | Exports (Connect has a download button) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
 | Status (header badge, Settings → Service status) | `uv run onto status`, `doctor`, `provider status` |
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
@@ -1246,13 +1255,13 @@ same).
 | No **Email me a sign-in link** on the sign-in page | The installation has no outgoing mail (`ONTOLOGY_SMTP_*`) | Sign in with the password, or get a link from an administrator |
 | A project is missing, or "You are not in any project yet" | You are not a member of it | Ask its owner or an administrator to add you (**Members**) |
 | A button is greyed out, or "Your role (...) cannot do this" / "You do not have permission (...)" | Your role in this project does not include that action (chapter 9, Roles) | Ask a project owner for a higher role |
-| "A precondition does not hold: ..." (`precondition_failed`) when running or approving an action | The object does not meet the action's precondition now (for example the invoice was paid meanwhile) | Usually right: check the values on the object page. An approval that hits it turns the run **Failed**; submit again once the object qualifies |
+| "A precondition does not hold: ..." (`precondition_failed`) when running or approving an action | The object does not meet the action's precondition now (for example the invoice was paid meanwhile) | Usually right: read the object's values with `onto object get <type> <key>`. An approval that hits it turns the run **Failed**; submit again once the object qualifies |
 | "The object changed while the action ran. Try again." (`object_busy`) | Someone or a workflow changed the same object at the same moment | Run it again |
 | `ambiguous_object_type` with a list of candidates | The name fits two object types (two tables with the same label) | Name the type by its table (`invoices`, `public.invoices`) or by `term-…` |
-| A definition shows **Broken** with a reason | A build or source change removed a column, link or object type it uses, or a function or action it uses is no longer active | When the column comes back it recovers by itself; otherwise edit it on the Logic page, **Save draft** and **Activate** again |
-| An object type shows **Broken** | Its table or key/title column is gone from the latest build or the source | Bring the table back and rebuild, or choose another key with **Key and title** |
-| Workflow runs fail with "..., who activated workflow ..., is no longer an owner of the project: an owner must activate it again" (or "is not an active user") | Accounts on: the owner who activated the workflow was disabled or lost the owner role, and a workflow acts with its activator's role | An owner presses **Retire**, then **Activate** on the Logic page, or runs `onto logic activate workflow <name>` (on an already active workflow it records the owner as the new activator) |
-| Scheduled workflows never run | `ONTOLOGY_WORKFLOWS=off` (`onto workflow list` says so), the service was down for more than 6 hours, the workflow is not active, or the time zone is not the one you expect | Set `ONTOLOGY_WORKFLOWS=on` (or remove it) and `ONTOLOGY_TZ=Asia/Seoul` in `.env`, then `uv run onto down && uv run onto up`; meanwhile **Run now** or `onto workflow run <name>` |
+| A definition shows **Broken** with a reason | A build or source change removed a column, link or object type it uses, or a function or action it uses is no longer active | When the column comes back it recovers by itself; otherwise fix the definition, `onto logic apply -f` it and `onto logic activate` it again |
+| An object type shows **Broken** | Its table or key/title column is gone from the latest build or the source | Bring the table back and rebuild, or choose another key with `onto object bind <type> --key K --title T` |
+| Workflow runs fail with "..., who activated workflow ..., is no longer an owner of the project: an owner must activate it again" (or "is not an active user") | Accounts on: the owner who activated the workflow was disabled or lost the owner role, and a workflow acts with its activator's role | An owner runs `onto logic retire workflow <name>` and then `onto logic activate workflow <name>`, or just activates it again (on an already active workflow it records the owner as the new activator) |
+| Scheduled workflows never run | `ONTOLOGY_WORKFLOWS=off` (`onto workflow list` says so), the service was down for more than 6 hours, the workflow is not active, or the time zone is not the one you expect | Set `ONTOLOGY_WORKFLOWS=on` (or remove it) and `ONTOLOGY_TZ=Asia/Seoul` in `.env`, then `uv run onto down && uv run onto up`; meanwhile `onto workflow run <name>` |
 
 ## 13. FAQ
 

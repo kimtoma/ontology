@@ -32,7 +32,8 @@ uv run onto init --yes --provider claude             # .env, setup, starts Postg
 #   if missing (ONTOLOGY_COMPOSE_SERVICES), services, quickstart sample (--no-demo skips it)
 uv run onto demo --set quickstart --no-open          # up, register samples, build, export
 #   --fast: build from recorded model answers (ontology/samples_data/llm_replay); `onto samples try`
-#   is the same on the running service; re-record with scripts/record_sample_replay.py
+#   is the same on the running service (the web UI's "Try with sample data", ~2 min); re-record with
+#   scripts/record_sample_replay.py whenever a prompt, schema or sample file changes
 uv run onto ui                                       # http://127.0.0.1:7800/ui/ (ONTOLOGY_PORT)
 uv run onto doctor                                   # every check with a remedy
 uv run ontology doctor                               # `onto` is a short alias of `ontology`
@@ -40,14 +41,17 @@ uv run onto down                                     # stop the services (--cont
 #   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
 #   ontology revisions|diff|quality|concept|graph, runs show|logs|cancel, source freshness,
-#   samples list|load, exports list|show|get|zip, playground chat|sql|sparql|index,
+#   samples list|load|try, eval items|add|import|remove|sample|run|runs|show,
+#   exports list|show|get|zip, playground chat|sql|sparql|index,
 #   settings show|test|set|restart, agent tokens list|create|rotate|revoke, agent usage,
 #   project list|show|create|rename|archive|unarchive,
 #   user create|list|disable|enable|link, member list|add|role|remove, audit,
 #   object types|bind|list|get, logic list|show|apply|validate|test|activate|retire|
 #   extract|candidates|accept|reject,
 #   action list|preview|run|runs|approve|reject|revert, workflow list|run|runs|show|cancel,
-#   skill export (object types are named by id, term-..., label or table)
+#   skill export (object types are named by id, term-..., label or table; objects, logic,
+#   actions and workflows have no web page: CLI, API and agent tools only; playground
+#   sql|sparql|index are CLI/API only too, the web Playground is chat)
 #   (docs/GUIDE.md "The same from a terminal"; outside agents: POST /mcp, /agent/v1)
 uv run onto -p <slug> build                          # --project/-p (or ONTOLOGY_PROJECT) picks
 #   the project for any command; API: /api/projects/<slug>/... (/api/... = the default project)

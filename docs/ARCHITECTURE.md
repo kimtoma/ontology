@@ -1080,6 +1080,18 @@ is the only client of `/api`.
   `/api/ontology/graph`, `/graph/neighborhood` and `/graph/tree`). **Status**
   (`pages/status.tsx`, route `/status`, not in the sidebar) shows `GET /api/status`; the header
   status badge links it for everyone and Settings has a **Service status** entry.
+- **Evaluation** (`pages/evaluation.tsx`, `lib/evaluation.ts`, client `api.eval`): the claim
+  list (add, import JSON or CSV in batches, load the sample set), the run card with progress
+  and the scores, the per-claim table with its filters and citations, and the run history; it
+  polls the running run and shows the change against the previous run from
+  `GET /eval/runs/{id}`. See [Evaluation](#evaluation-ontologyevaluationpy-storeevaluationpy-webeval_apipy).
+- **Try with sample data** (`components/sample-onboarding.tsx`, `lib/sample-try.ts`): the
+  card on the first-run page and the New project dialog's checkbox call
+  `POST /api/samples/try` (see [Recorded answers](#recorded-answers-for-the-sample-build)).
+- **Layout stability**: every loading state has the size of what replaces it (skeletons with
+  the same structure, a reserved list height, a fixed graph canvas box, a full-frame shell
+  loader), numbers use tabular figures, and the fallback font is metric-matched to Geist,
+  so nothing moves when the data arrives.
 - **Review** (`pages/review.tsx`, `components/review-card.tsx`, `hooks/use-review.ts`):
   one category per tab, 20 items per page, category/status/page in the URL. A decision
   patches the cached item in place (badge and Undo stay where the card was) and refreshes
@@ -1115,8 +1127,9 @@ Two languages, English and Korean, with no extra dependency on either side.
   (`i18n.remedy`), and `source rm` translates the known notices of `structured/remove.py`
   in the CLI (`i18n.notice`). Tables pad by display width (Hangul is double-width).
 - **Web UI** (`ui/src/i18n/`): `en.ts` is the key set (it spreads `en.explore.ts`, the
-  Ontology, Graph, Status and Playground strings, and `en.ops.ts`, the Overview, Review
-  and apply strings) and `ko.ts` is typed as
+  Ontology, Graph, Status and Playground strings, `en.ops.ts`, the Overview, Review
+  and apply strings, `en.eval.ts`, the Evaluation strings, and `en.onboard.ts`, the
+  "Try with sample data" strings) and `ko.ts` is typed as
   `Record<keyof typeof en, string>`, so a missing key fails `tsc`. The current language lives
   in `core.ts`, so pure helpers (label tables, the file classifier, durations) translate
   too; `LangProvider` re-mounts the tree under the query cache when it changes, and
@@ -1142,6 +1155,6 @@ language list, and add it to the parity tests (`tests/test_i18n.py`,
 | Alignment policy | `unstructured/align.py` (`apply_identity_policy`, `IDENTITY_POLICY_VERSION`). Bump the version so stored verdicts are re-judged. |
 | An export format | A module in `export/`, a step in `engine/export_job.py` (`EXPORT_STEPS`, `EXPORT_ENTRIES`, `FORMAT_ENTRIES`), and `web/runs.py` `TOP_STEPS`. |
 | A model provider | `web/providers/` (a `PassthroughProvider`, or a `CLIProvider` for a CLI login), `router.py` (`Registry`, `split_model`), `config.py` (`CHAT_PROVIDERS`, `expand_model_profile`). |
-| A sample set | A folder `samples/<set>/{structured,documents,images}` and its name in `onboarding.SAMPLE_SETS` / `SAMPLE_PREFIXES` (and `DEMO_DURATIONS`). |
+| A sample set | A folder `samples/<set>/{structured,documents,images}` and its name in `onboarding.SAMPLE_SETS` / `SAMPLE_PREFIXES` (and `DEMO_DURATIONS`); for "Try with sample data" also `ontology/samples_data/verify_eval_<set>.json` (registered in `evaluation.SAMPLE_EVAL_SETS`) and a recording made with `scripts/record_sample_replay.py --set <set>`. |
 | An expression builtin | `logic/expr.py` (a `_b_<name>` method of `_Compiler`: type check and evaluation), the extraction prompt's builtin list in `unstructured/prompts.py` (bump `LOGIC_PROMPT_VERSION`). |
 | A UI page | `ui/src/pages` (strings in `ui/src/i18n/en.ts` and `ko.ts`), then `uv run onto tools build-ui` and commit `ontology/web/static/dist`. |

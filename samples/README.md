@@ -131,6 +131,21 @@ macOS(`/usr/bin/textutil`, AppleGothic 글꼴)와 kordoc(`.hwpx` 생성)이 필�
 `--quickstart`를 주면 `quickstart`의 PDF/DOCX도 Markdown에서 다시 만듭니다(커밋된 바이트와는
 달라집니다).
 
+## 평가 세트와 녹화된 답
+
+두 세트 모두 웹 UI의 **평가** 페이지와 `onto eval sample [--set S]`용으로 라벨 붙은 평가 세트를
+함께 제공합니다. `ontology/samples_data/verify_eval_quickstart.json`(20건: supported 8, contradicted 6,
+not_found 6)과 `ontology/samples_data/verify_eval_hanbit.json`(40건: 16, 12, 12)입니다. 항목은
+`{claim, expected, note}`이고 note에는 근거가 된 규정 조항이 적혀 있습니다. 서비스가 읽어야 하므로 이
+폴더가 아니라 패키지 데이터로 들어 있습니다.
+
+`quickstart`에는 녹화된 모델 답(`ontology/samples_data/llm_replay/quickstart.jsonl.gz`)도 있습니다.
+**샘플 데이터로 바로 해 보기**, `onto samples try`, `onto demo --fast`는 이를 실제 빌드에 재생합니다
+(8~11분 대신 약 100초). 녹화에 없는 호출은 내 채팅 제공자로 갑니다. `hanbit`에는 녹화가 없습니다.
+quickstart 파일, 프롬프트, 스키마를 바꾼 뒤에는
+`uv run python scripts/record_sample_replay.py --set quickstart`로 다시 녹화하세요
+([CONTRIBUTING](../CONTRIBUTING.md) 참고).
+
 ## 라이선스
 
 - 이 폴더의 생성 데이터와 문서는 저장소의 MIT 라이선스(`LICENSE`)를 따릅니다.

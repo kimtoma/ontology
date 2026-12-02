@@ -12,11 +12,11 @@ behaviour).
 - **Try with sample data**: one click on an empty project (a card on the setup page, or the
   new **Start with sample data** checkbox of the New project dialog) registers the
   quickstart sample, loads a matching 20-claim evaluation set and builds it in about two
-  minutes by **replaying recorded model answers through a real build** (not a restored
+  minutes (100 s measured, 147 of 150 model calls replayed; about 9 minutes without) by **replaying recorded model answers through a real build** (not a restored
   database). `POST /api/samples/try` (needs `sources.write`, `runs.start` and
   `playground.manage`; 409 `project_not_empty`, `provider_not_ready`, `run_active`),
   `onto samples try`, `onto demo --fast`, `onto eval sample --set`, and `POST /api/eval/sample`
-  takes an optional `set` (default: the registered sample set, else hanbit). The replay
+  takes an optional `set` (default: every registered sample set, else hanbit). The replay
   store (`ontology/samples_data/llm_replay/<set>.jsonl.gz`, read-only, keyed by a normalised
   request hash without provider, model or version) is consulted only while a sample build
   runs, after the normal cache; a miss is a live call, so an absent or stale file only makes
@@ -38,17 +38,26 @@ behaviour).
 
 ### Changed
 
-The web UI is down to eight pages in a flat sidebar: Overview, Sources, Ontology, Graph,
-Review, Playground, Connect and Settings. The **Status** page is not in the sidebar: the
-header status badge opens it for everyone and Settings has a **Service status** entry
-(breadcrumb Settings > Status). The backend, API routes, CLI, migrations and agent tools of
-the removed features are unchanged in this release.
+The web UI is down to nine pages in a flat sidebar: Overview, Sources, Ontology, Graph,
+Review, Playground, Evaluation, Connect and Settings (Settings only for admins with accounts
+on). The **Status** page is not in the sidebar: the header status badge opens it for everyone
+and Settings has a **Service status** entry (breadcrumb Settings > Status). The backend, API
+routes, CLI, migrations and agent tools of the removed features are unchanged in this
+release: objects, logic, actions, workflows, the playground's SQL and SPARQL and the single
+claim check remain available from the CLI, the HTTP API and the agent tools.
 
 - The sidebar entries are renamed: **Concepts** is **Ontology** (`/ontology`) and **Ask** is
   **Playground** (`/playground`), in English and Korean (온톨로지, 플레이그라운드).
 - The **Graph** page (Explore, Mind map and the 3D map, with the "Show in graph" link on a
   concept's sheet) and its libraries (three.js, force-graph, cytoscape, d3-force) are back
   as they were.
+- **Layout stability**: no page moves while its data arrives. Skeletons have the structure
+  and size of the content that replaces them (Overview, Setup, Connect, Ontology, Graph,
+  Playground, Evaluation), the shell shows a full-frame loading state, the Ontology list and
+  the Graph canvas and side columns keep their size while a new answer loads, counters use
+  tabular figures, the status badge and language button reserve their widest state, and a
+  metric-matched fallback font (sized to Geist) is used until Geist loads.
+- The Playground opens with `?q=<question>` prefilled (the sample's "Ask a question" link).
 
 ### Removed
 
@@ -70,6 +79,16 @@ the removed features are unchanged in this release.
   still does).
 - The old routes `/build`, `/exports` and `/verify` redirect to Sources, Connect and
   Playground; `/objects` and `/logic` show "Page not found".
+
+### Fixed
+
+- The Graph detail card takes its connections from the selected node's own neighbourhood and
+  renders once the concept detail and the connections are both in, so a group no longer
+  appears and vanishes or pushes another out of view.
+- A new Ontology search answer renders as a new list (previous results stay inert and dimmed
+  meanwhile), so reordered concepts no longer count as layout shifts.
+- Tests no longer leak sonner toasts and the sidebar cookie between tests (flakes in
+  shuffled order).
 
 ## 0.5.0 - 2026-12-02
 

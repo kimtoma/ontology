@@ -28,9 +28,22 @@ the freshness of each source), **Sources** (register data and documents, start a
 MCP and REST, tokens, a download of the latest export) and **Settings**. With [accounts](#accounts) on, Settings and
 **Users** are shown to admins only. Before the first build, the Overview is the
 five-step **Get started** checklist; afterwards the checklist stays under
-**Settings → Setup guide** (`/ui/setup`).
+**Settings → Setup guide** (`/ui/setup`). The coloured **status badge** in the header opens the
+**Status** page (service, backend, Postgres, models, kordoc); Settings links it too.
 
 ## Quickstart
+
+**Fastest path, about 2 minutes to a working ontology:**
+
+1. `uv sync && uv run onto init --no-demo`, then `uv run onto ui`.
+2. On the empty project click **Try with sample data** (a card on the first-run page; the New
+   project dialog has the same as **Start with sample data**). It registers the quickstart
+   sample, loads 20 labelled claims and builds with recorded model answers (a real build).
+3. When it says *Your sample ontology is ready*: **Ask a question** in the Playground,
+   **Run evaluation** to see how well the ontology backs the 20 claims, or **Explore** the
+   ontology. Terminal: `uv run onto samples try` or `uv run onto demo --fast`.
+
+The full build with your own provider (below) takes about 9 minutes instead.
 
 ```
 git clone --recurse-submodules https://github.com/kimtoma/ontology.git && cd ontology
@@ -365,6 +378,14 @@ UI) registers a set; [samples/README.en.md](samples/README.en.md)
 | `quickstart` | `quick`, `quick-docs` | 3 CSV files, 155 rows | 5 (MD, PDF, DOCX, HWP) | - | 28 (9 without kordoc) | 46 min | 8-11 min | ~15 min (estimate) |
 | `hanbit` | `hanbit`, `hanbit-docs`, `hanbit-images` | 9 files in 7 formats, 11 tables, 5,603 rows | 15 in 12 formats | 6 (OCR) | 132 + 9 from images (42 without kordoc) | 4-5 h (estimate) | 37 min | ~75 min (estimate) |
 
+Each set also ships a labelled evaluation set for the [Evaluation](#evaluation) page
+(`ontology/samples_data/verify_eval_<set>.json`: `quickstart` 20 claims, `hanbit` 40), and
+`quickstart` ships recorded model answers (`ontology/samples_data/llm_replay/quickstart.jsonl.gz`).
+**Try with sample data**, `onto samples try` and `onto demo --fast` replay them through a real
+build: **about 100 s** for the quickstart set (147 of its 150 model calls answered from the
+recording, 2026-12-03), against the 8-11 minutes below with the claude provider. The
+`hanbit` set has no recording, so it always builds with your provider.
+
 How the times were measured (Apple M4 Mac mini, 16 GB, 2026-10-29, first build, kordoc and
 OCR installed, `bge-m3` embeddings through Ollama):
 
@@ -504,7 +525,9 @@ scheduled run adds no empty revisions:
 The ontology says what your business *is*; the actionable layer lets people and agents
 *act* on it, under rules a person confirmed. It follows the same principle as the rest of
 Ontology: **the models propose, a person confirms, only confirmed definitions run.**
-Four layers sit on top of a build:
+Four layers sit on top of a build. They have no web page: you use them from the CLI, the
+HTTP API and the agent tools (the Review inbox, Connect and the agent surface still show and
+reach their effects).
 
 | Layer | What it is | Where |
 |---|---|---|
@@ -722,7 +745,7 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | Command | What it does |
 |---|---|
 | `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--demo/--no-demo] [--yes] [--env PATH]` | Step-by-step setup in nine steps: Postgres (starts the bundled `db` container when none answers locally and Docker runs; on the first free port from 55432 when another Postgres holds the port and refuses the login), chat provider, embeddings (starts the bundled `ollama` container when no Ollama answers), documents, `.env` (other lines kept, previous file backed up), `setup`, the services with a check table, the quickstart sample (`--demo` builds, `--no-demo` skips; default: ask, build with `--yes`, skip when already built) and a summary with the UI URL and the commands to add your own data. Started containers are recorded in `ONTOLOGY_COMPOSE_SERVICES`. A provider and embeddings choice already in `.env` is kept (the recommendation is shown as a hint). `--yes` asks nothing; exits 2 with the fix when Postgres or Ollama is missing and Docker cannot start it, or the chosen CLI is not logged in. |
-| `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace]` | Starts the services (and prunes upstream connections whose `ontology_src_*` database is gone; live ones no source here owns are only reported, since another checkout may share the catalog), registers the sample set's sources (already registered ones are kept; a source with the same name but other data is replaced only after you confirm, or with `--replace`, because its database and extracted concepts are deleted), prints the expected build time per provider, builds with per-step times, exports and opens the web UI. |
+| `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace] [--fast]` | Starts the services (and prunes upstream connections whose `ontology_src_*` database is gone; live ones no source here owns are only reported, since another checkout may share the catalog), registers the sample set's sources (already registered ones are kept; a source with the same name but other data is replaced only after you confirm, or with `--replace`, because its database and extracted concepts are deleted), prints the expected build time per provider, builds with per-step times, exports and opens the web UI. `--fast` answers the build's model calls from the recorded answers of the set when it has any (about 2 minutes instead of 9; a call without a recording goes to your chat provider) and ends with how many were replayed. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | Shows every chat provider (available, logged in, model, last test, remedy), runs one test call, or switches the providers in `.env` (warns when a shell variable overrides the file; the API key is never taken on the command line). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | Idempotent preparation: creates the catalog database and the `vector` and `pg_trgm` extensions, runs the migrations, pulls the Ollama models (and `ONTOLOGY_VISION_MODEL` when set) and builds the `openai/qwen3:8b` alias, and with `--docs` installs kordoc and its OCR models (`--skip-ocr-models` leaves the models out). |
 | `onto doctor [--skip-models]` | Checks Postgres, pgvector, migrations, model endpoints, the vector tables, the ports and (with the services up) orphaned upstream connections. |
@@ -744,10 +767,10 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto runs [--limit N] [--json]` | Shows recent runs and their steps. |
 | `onto runs show <id>` / `logs <id> [--follow]` / `cancel <id>` | One run's steps and progress, its log (masked; `--follow` streams the live events until the run ends) and cancelling it. `show`, `logs --follow` and `cancel` need the service (`up`); without it they exit 2. |
 | `onto source freshness` | Which sources changed since their last build, and why (also `sources freshness`). |
-| `onto samples list` / `load <set> [--replace]` | Lists the sample sets; registers one set's sources without building (a source of the same name with other data is replaced only with `--replace`). |
+| `onto samples list` / `load <set> [--replace]` / `try [<set>] [--wait/--no-wait]` | Lists the sample sets; registers one set's sources without building (a source of the same name with other data is replaced only with `--replace`); `try` is the web UI's **Try with sample data** on the running service: registers the set (default `quickstart`), loads its evaluation set and builds on an empty project with recorded model answers, then follows the run. |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | Lists the export folders; lists one revision's files or prints a text file (e.g. `ossie/validation.json`, `okf/validation.json`); saves a file; saves the whole revision folder as one zip (`--out` a directory: `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | The Playground through the running service: the RAG answer streamed with its citations, the NL-to-SQL agent, a SPARQL query over the latest snapshot, the chat index. |
-| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample` / `run [--wait]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), the 40 hanbit claims, a batch run through the running service (`--wait` prints progress, then the metrics and what changed since the previous run) and its results. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), a sample set's claims (default: every registered sample set's, else the 40 hanbit ones), a batch run through the running service (`--wait` prints progress, then the metrics and what changed since the previous run) and its results. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | The Settings page: the selection and where each value comes from (never the key), a candidate test (chat pong and embedding dimension), saving to `.env` (`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; the key only from stdin), and the service's self-restart. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose\|execute] [--action NAME]` / `rotate <id>` / `revoke <id>` | Bearer tokens for outside agents (see [Connect outside agents](#connect-outside-agents)): `create` and `rotate` print the token once (only its SHA-256 is stored; rotating stops the old token at once), `revoke` keeps the token's call history. `--revision` pins the token to one snapshot. `--scope propose` lets the agent submit actions that always wait for approval, `--scope execute` (owners) under each action's own approval rules; `--action` limits those scopes to the named actions. |
 | `onto agent usage [--days N]` | Agent calls by tool, by token (MCP and REST) and by day. |
@@ -811,6 +834,7 @@ installation-wide.
 | `POST /api/settings/restart` | 202 `{restart_id, previous_pid}`: a detached helper restarts the service and the backend. 409 `run_active`, `restart_in_progress` or `not_supervised` (the service was not started by `up`). |
 | `GET /api/settings/restart/{id}` | That restart's state (`running`, `done`, `failed`), its error and log tail, answered by the new service. |
 | `GET /api/samples` | The sample sets in `samples/` (`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, durations}]`; `durations` is the expected first-build time per chat provider, `{provider: {text, measured}}`. |
+| `POST /api/samples/try` | `{"set": "quickstart"}` (the web UI's **Try with sample data**): registers the set, imports its evaluation set and starts a build run (202 `{run_id, ...}`) whose model calls are answered from the recorded answers where there are any (a miss is a live call). Needs `sources.write`, `runs.start` and `playground.manage`; 400 `unknown_sample_set`, 409 `provider_not_ready`, `project_not_empty` or `run_active`, all before anything changes. |
 | `POST /api/samples/load` | `{"set": "quickstart"}` registers that set's sources like `onto demo` (returns them with `action`: `created`, `kept` or `replaced`); 400 for an unknown set or a body that is not a JSON object, 409 while a run is active, and 409 `sample_conflict` (with `conflicts`: the differing locators) when a source with a sample name holds other data, unless the body has `"replace": true`. |
 | `GET /api/sources` | Lists the sources. |
 | `POST /api/sources` | Adds a source: JSON `{name, kind: files\|database\|documents, locator, recursive?}`, or a multipart upload. |
@@ -938,9 +962,11 @@ error or an answer off the schema after one retry), `unverifiable_citation` (an 
 not retrieved, or only unverified quotes) or `no_citation`; all of them are `not_found`.
 `not_found` means the evidence does not settle the statement, not that it is false. Concepts
 that come only from tables have no quotes to cite. A call counts as 5 requests in the
-token's rate limit. The Web UI's console uses `POST /api/projects/<slug>/verify` (`/api/verify`
+token's rate limit. The service route is `POST /api/projects/<slug>/verify` (`/api/verify`
 for the default project; `{statement, concept_ids?}`, needs `project.read`, 10 checks a
-minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`). `scripts/eval_verify.py` scores the check on
+minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`); the web UI has no page for
+a single claim any more, its **Evaluation** page runs the same check over a whole set (see
+[Evaluation](#evaluation)). `scripts/eval_verify.py` scores the check on
 40 labelled claims about the hanbit sample (`ontology/samples_data/verify_eval_hanbit.json`): it
 fails below 0.9 precision of `supported` or on any fabricated citation.
 
@@ -1072,6 +1098,8 @@ are available from the CLI and the HTTP API.
 
 ### Evaluation
 
+![Evaluation page](docs/screenshots/eval.png)
+
 The **Evaluation** page runs a project's evaluation set, a list of labelled claims, through
 the claim check in one batch against the latest revision. A claim is a sentence a person has
 checked, with the answer the ontology should give: `supported`, `contradicted` or
@@ -1093,7 +1121,7 @@ deleting an item keeps old runs readable). All routes need `playground.ask` to r
 | `POST /eval/items` | `{claim, expected, note?}` (claim 1-500 characters): 201 with the item; 400 `invalid_item`, 409 `duplicate_claim`. |
 | `POST /eval/items/import` | `{items: [{claim, expected, note?}]}` (at most 500; 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; duplicates are skipped. |
 | `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
-| `POST /eval/sample` | Loads the 40 labelled hanbit claims (`ontology/samples_data/verify_eval_hanbit.json`); same answer as the import. |
+| `POST /eval/sample` | `{set?}`: loads the labelled claims of a sample set (`hanbit`: 40, `quickstart`: 20, from `ontology/samples_data/verify_eval_<set>.json`); without `set`, those of every registered sample set, else hanbit's. Same answer as the import. |
 | `POST /eval/runs` | 202 `{run}`; 400 `not_built` (no revision) or `no_items`, 409 `run_in_progress` (`run_id`). |
 | `GET /eval/runs` | `{runs}`, newest first: `id`, `revision`, `status` (`running`, `succeeded`, `failed`, `cancelled`), `done`, `total`, `error`, `metrics`. |
 | `GET /eval/runs/{id}` | `{run, results, previous_run_id, previous_metrics, changed}`; each result has `claim`, `expected`, `verdict`, `reason`, `citations`, `fabricated`, `ms`, `correct`, `previous_verdict`, `changed`. |
@@ -1153,6 +1181,8 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_PROVIDER_MAX_INFLIGHT` | `2` | Concurrent claude/codex calls in the service. |
 | `ONTOLOGY_LLM_CACHE` | `on` | The service's chat router keeps every good answer in `<home>/cache/llm.db` and replays it when exactly the same request comes again (key: provider, endpoint, model, messages, schema, tools, `max_tokens`, sampling settings, Ontology version), so a rebuild only asks the model for what changed. Errors, answers cut at `max_tokens`, answers that fail their JSON schema and streamed Ollama/OpenAI answers are never stored. A request with the header `X-Ontology-LLM-Cache: off` bypasses it, as does `onto build --no-cache`. The file holds model output derived from your data: protect it like the data directory. `off` turns it off. |
 | `ONTOLOGY_LLM_CACHE_MAX_MB` | `256` | Size cap of the LLM response cache; the least recently used answers go first. |
+| `ONTOLOGY_LLM_RECORD` | unset | A file path: the router appends every good answer to it (normalised, one JSON line each). Only for `scripts/record_sample_replay.py`, which writes the shipped `ontology/samples_data/llm_replay/<set>.jsonl.gz` from it; leave it unset otherwise (the file holds model output derived from your data). |
+| `ONTOLOGY_LLM_REPLAY_DEBUG` | unset | A directory: the router appends the normalised text of every request to `<dir>/calls.jsonl`, to diff two builds when the recorded answers miss. It holds prompts and data; a debugging aid, off by default. |
 | `ONTOLOGY_SCHEMA_VALIDATION_TIMEOUT_S` | `2` | Budget for validating one answer against its JSON schema (in a separate process). |
 | `LLM_INVOKE_TIMEOUT_S` / `LLM_MAX_INFLIGHT` / `SEMANTIC_LLM_MAX_INFLIGHT` | `180` / `2` / `1` | Engine LLM limits, applied with the ollama chat provider unless you set them (claude/codex: `2 x ONTOLOGY_PROVIDER_TIMEOUT_S + 30` / `2` / `2`). |
 | `KORDOC_CLI` | unset | Use another kordoc install (path to `dist/cli.js`). |
@@ -1378,9 +1408,9 @@ body. Admins are owners of every project.
 
 | Role | May |
 |---|---|
-| viewer | read everything in the project, download exports, ask the playground (chat, SQL, SPARQL, reading conversations), read objects and definitions, evaluate functions, export a skill |
+| viewer | read everything in the project, download exports, ask the playground (chat in the web UI; SQL and SPARQL through the CLI and API; reading conversations), read objects and definitions, evaluate functions, export a skill, read evaluation sets and runs |
 | reviewer | + decide and undo review items, apply decisions (a new revision), approve or reject action runs whose approval role is reviewer |
-| editor | + add and remove sources, load samples, start builds and exports, list and manage agent tokens and their usage, delete playground conversations, save logic drafts, activate and retire functions, extract logic from documents, run actions (default `min_role`), run and cancel workflows |
+| editor | + add and remove sources, load samples, start builds and exports, try the sample data, manage evaluation sets and run evaluations, list and manage agent tokens and their usage, delete playground conversations, save logic drafts, activate and retire functions, extract logic from documents, run actions (default `min_role`), run and cancel workflows |
 | owner | + rename, archive and unarchive the project, manage its members, read its audit log, confirm object types, activate and retire actions and workflows, approve runs whose approval role is owner, create agent tokens with the `execute` scope |
 | admin | + create projects, settings and restart, provider test, users, the whole audit log |
 
@@ -1511,7 +1541,10 @@ ONTOLOGY_INTEGRATION=1 uv run pytest -m integration                    # real PG
 cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). After a change to a prompt, a schema or a quickstart
+sample file, re-record the sample build's answers with
+`uv run python scripts/record_sample_replay.py --set quickstart` (about as long as one normal
+build; an outdated recording only makes "Try with sample data" slower, never wrong).
 
 The repository has one branch, `main`. The earlier Knowledge OS line is archived on the
 branches `archive/knowledge-os` and `codex/ontology-ops-local`.

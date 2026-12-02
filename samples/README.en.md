@@ -137,6 +137,23 @@ bytes and rows/pages per file. All hand-written texts live in
 rebuilt from an empty `samples/hanbit`. `--quickstart` also re-renders the quickstart PDF/DOCX from their
 Markdown (the bytes then differ from the committed ones).
 
+## Evaluation sets and recorded answers
+
+Both sets ship a labelled evaluation set for the web UI's **Evaluation** page and
+`onto eval sample [--set S]`: `ontology/samples_data/verify_eval_quickstart.json` (20 claims:
+8 supported, 6 contradicted, 6 not found) and `ontology/samples_data/verify_eval_hanbit.json`
+(40 claims: 16, 12, 12). Each entry is `{claim, expected, note}`; the note names the article
+of the regulation it comes from. They are package data, outside this folder, because the
+service loads them.
+
+`quickstart` also has recorded model answers,
+`ontology/samples_data/llm_replay/quickstart.jsonl.gz`. **Try with sample data**,
+`onto samples try` and `onto demo --fast` replay them through a real build (about 100 s
+instead of 8-11 minutes); a call without a recording goes to your chat provider.
+`hanbit` has no recording. After you change a quickstart file, a prompt or a schema,
+re-record with `uv run python scripts/record_sample_replay.py --set quickstart` (see
+[CONTRIBUTING](../CONTRIBUTING.md)).
+
 ## Licences
 
 - The generated data and documents in this folder are under the repository's MIT licence

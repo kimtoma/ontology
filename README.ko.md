@@ -27,8 +27,22 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 최신 내보내기 내려받기), **설정**.
 [계정](#계정)을 켜면 설정과 **사용자**는 관리자에게만 보입니다. 첫 빌드 전에는 개요 자리에
 다섯 단계 **시작하기** 체크리스트가 나오고, 그 뒤에는 **설정 → 설치 안내**(`/ui/setup`)에서 다시 볼 수 있습니다.
+헤더의 색 **상태 배지**를 누르면 **상태** 페이지(서비스, 백엔드, Postgres, 모델, kordoc)가 열리고,
+설정에도 링크가 있습니다.
 
 ## 빠른 시작
+
+**가장 빠른 길, 약 2분 만에 동작하는 온톨로지:**
+
+1. `uv sync && uv run onto init --no-demo`를 실행한 뒤 `uv run onto ui`.
+2. 빈 프로젝트에서 **샘플 데이터로 바로 해 보기**를 누릅니다(첫 실행 페이지의 카드이며, 새 프로젝트
+   대화상자에는 같은 기능이 **샘플 데이터로 시작**으로 있습니다). quickstart 샘플을 등록하고 라벨
+   붙은 주장 20건을 불러온 뒤 녹화된 모델 답으로 빌드합니다(실제 빌드).
+3. *샘플 온톨로지가 준비됐습니다*가 뜨면 플레이그라운드에서 **질문하기**, **평가 실행**으로 온톨로지가
+   주장 20건을 얼마나 뒷받침하는지 확인, 또는 온톨로지 **둘러보기**. 터미널에서는
+   `uv run onto samples try` 또는 `uv run onto demo --fast`입니다.
+
+내 제공자로 하는 전체 빌드(아래)는 약 9분이 걸립니다.
 
 ```
 git clone --recurse-submodules https://github.com/kimtoma/ontology.git && cd ontology
@@ -344,6 +358,12 @@ ONTOLOGY_EMBED_PROVIDER=ollama
 | `quickstart` | `quick`, `quick-docs` | CSV 파일 3개, 155행 | 5개(MD, PDF, DOCX, HWP) | - | 28개(kordoc 없이 9개) | 46분 | 8~11분 | ~15분(추정) |
 | `hanbit` | `hanbit`, `hanbit-docs`, `hanbit-images` | 7가지 형식의 파일 9개, 표 11개, 5,603행 | 12가지 형식의 15개 | 6개(OCR) | 132개 + 이미지에서 9개(kordoc 없이 42개) | 4~5시간(추정) | 37분 | ~75분(추정) |
 
+각 세트는 [평가](#평가) 페이지용 라벨 붙은 평가 세트도 함께 제공합니다(`ontology/samples_data/verify_eval_<set>.json`:
+`quickstart` 20건, `hanbit` 40건). `quickstart`에는 녹화된 모델 답(`ontology/samples_data/llm_replay/quickstart.jsonl.gz`)도
+들어 있습니다. **샘플 데이터로 바로 해 보기**, `onto samples try`, `onto demo --fast`는 이 답을 실제 빌드에
+재생합니다. quickstart 세트는 **약 100초**(모델 호출 150건 중 147건을 녹화로 처리, 2026-12-03)이며, 아래 claude
+제공자의 8~11분과 대비됩니다. `hanbit`에는 녹화가 없어 항상 내 제공자로 빌드합니다.
+
 시간을 잰 방법(Apple M4 Mac mini, 16 GB, 2026-10-29, 첫 빌드, kordoc과 OCR 설치, 임베딩은
 Ollama의 `bge-m3`):
 
@@ -453,11 +473,27 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
 - 업스트림 용어가 바뀌면(이름·설명·동의어·표 편집, 용어 추가·삭제; align 자신이 쓴 동의어와
   설명은 제외) align을 다시 실행하고, 후보 용어가 바뀐 개념만 다시 판정합니다.
 
+### 검토 결정과 적용
+
+`onto review list`(또는 `GET /api/review`)는 검토할 항목을 보여 주고,
+`onto review accept|reject|acknowledge <id>`는 결정을 기록합니다(`acknowledge`는 UI의 **따로 두기**;
+`ag:<id>` 항목은 에이전트 제안이며 [외부 에이전트 연결](#외부-에이전트-연결) 참고). 결정은 이후
+모든 패스에서 align 판정보다 우선합니다. `onto apply`는 결정을 반영한 새 리비전을 쓰며 모델을
+호출하지 않습니다. 대기 중인 결정이 없으면 리비전을 만들지 않으므로(`--force`로 강제) 예약 실행이
+빈 리비전을 쌓지 않습니다.
+
+```bash
+# crontab: 매일 밤 바뀐 것만 다시 빌드하고, 검토 결정을 반영
+30 2 * * * cd /path/to/ontology && uv run onto build --resume && uv run onto apply
+```
+
 ## 실행 가능한 온톨로지
 
 온톨로지가 업무가 *무엇인지*를 말한다면, 실행 계층은 사람과 에이전트가 사람이 확정한 규칙대로
 그 위에서 *행동*하게 합니다. 원칙은 Ontology의 나머지 부분과 같습니다. **모델이 제안하고,
-사람이 확정하고, 확정된 정의만 실행합니다.** 빌드 위에 네 층이 올라갑니다.
+사람이 확정하고, 확정된 정의만 실행합니다.** 빌드 위에 네 층이 올라갑니다. 이 층들에는 웹 페이지가
+없습니다. CLI, HTTP API, 에이전트 도구로 쓰며(검토 인박스, 연결, 에이전트 표면에서는 그 효과를 보거나
+닿을 수 있습니다).
 
 | 층 | 무엇인가 | 어디서 |
 |---|---|---|
@@ -588,7 +624,7 @@ ontology-<project>/
 
 온톨로지 페이지에서 어떤 리비전이든 열고 그 리비전에서 무엇이 바뀌었는지(**변경 내역 · r{n}**) 볼 수
 있고, 개념 시트에는 누가 언제 수락하거나 거절했는지 나옵니다. 사람 없이 돌리려면, 예를 들어 cron으로
-매일 밤:
+매일 밤(자세히는 [검토 결정과 적용](#검토-결정과-적용)):
 
 ```bash
 cd /path/to/ontology && uv run onto build --resume && uv run onto apply
@@ -659,7 +695,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | 명령 | 하는 일 |
 |---|---|
 | `onto init [--provider ollama\|claude\|codex\|openai] [--chat-model M] [--docs/--no-docs] [--vision-model M] [--demo/--no-demo] [--yes] [--env PATH]` | 아홉 단계 설정: Postgres(로컬에서 응답하는 서버가 없고 Docker가 실행 중이면 동봉된 `db` 컨테이너를 시작하고, 다른 Postgres가 포트를 차지한 채 로그인을 거부하면 55432부터 비어 있는 첫 포트에 띄움), 채팅 제공자, 임베딩(응답하는 Ollama가 없으면 동봉된 `ollama` 컨테이너를 시작), 문서, `.env`(다른 줄은 유지, 기존 파일은 백업), `setup`, 서비스 시작과 점검 표, quickstart 샘플(`--demo`는 빌드, `--no-demo`는 건너뜀. 기본은 묻고, `--yes`면 빌드하며, 이미 빌드됐으면 건너뜀), UI 주소와 내 데이터 추가 명령이 담긴 요약. 시작한 컨테이너는 `ONTOLOGY_COMPOSE_SERVICES`에 기록합니다. `.env`에 이미 있는 제공자·임베딩 선택은 유지합니다(추천은 힌트로만 표시). `--yes`는 아무것도 묻지 않으며, Postgres나 Ollama가 없는데 Docker로 띄울 수 없거나 고른 CLI가 로그인되지 않았으면 해결 방법과 함께 종료 코드 2로 끝납니다. |
-| `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace]` | 서비스 시작(`ontology_src_*` 데이터베이스가 사라진 업스트림 연결은 정리하고, 살아 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 다른 체크아웃이 카탈로그를 공유할 수 있으므로 알리기만 함), 샘플 세트 소스 등록(이미 등록된 것은 유지, 같은 이름에 다른 데이터를 가진 소스는 데이터베이스와 추출된 개념이 삭제되므로 확인을 받거나 `--replace`일 때만 교체), 제공자별 예상 빌드 시간 출력, 단계별 시간과 함께 빌드, 내보내기, 웹 UI 열기. |
+| `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace] [--fast]` | 서비스 시작(`ontology_src_*` 데이터베이스가 사라진 업스트림 연결은 정리하고, 살아 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 다른 체크아웃이 카탈로그를 공유할 수 있으므로 알리기만 함), 샘플 세트 소스 등록(이미 등록된 것은 유지, 같은 이름에 다른 데이터를 가진 소스는 데이터베이스와 추출된 개념이 삭제되므로 확인을 받거나 `--replace`일 때만 교체), 제공자별 예상 빌드 시간 출력, 단계별 시간과 함께 빌드, 내보내기, 웹 UI 열기. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | 모든 채팅 제공자 표시(사용 가능, 로그인, 모델, 마지막 테스트, 해결 방법), 테스트 호출 한 번, 또는 `.env`의 제공자 전환(셸 변수가 파일보다 우선하면 경고, API 키는 명령줄로 받지 않음). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | 멱등 준비 작업: 카탈로그 데이터베이스와 `vector`, `pg_trgm` 확장을 만들고, 마이그레이션을 실행하고, Ollama 모델(설정했다면 `ONTOLOGY_VISION_MODEL`도)을 받아 `openai/qwen3:8b` 별칭을 만들며, `--docs`를 주면 kordoc과 OCR 모델을 설치합니다(`--skip-ocr-models`는 모델을 뺍니다). |
 | `onto doctor [--skip-models]` | Postgres, pgvector, 마이그레이션, 모델 엔드포인트, 벡터 테이블, 포트, (서비스가 켜져 있으면) 고아 업스트림 연결을 점검합니다. |
@@ -681,10 +717,10 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto runs [--limit N] [--json]` | 최근 실행과 그 단계들을 보여 줍니다. |
 | `onto runs show <id>` / `logs <id> [--follow]` / `cancel <id>` | 실행 하나의 단계와 진행 상황, 로그(비밀 마스킹; `--follow`는 실행이 끝날 때까지 실시간 이벤트를 받음), 취소. `show`, `logs --follow`, `cancel`은 서비스(`up`)가 필요하며, 없으면 종료 코드 2로 끝납니다. |
 | `onto source freshness` | 마지막 빌드 이후 바뀐 소스와 그 이유(`sources freshness`도 가능). |
-| `onto samples list` / `load <set> [--replace]` | 샘플 세트 목록; 빌드 없이 세트의 소스를 등록(같은 이름에 다른 데이터를 가진 소스는 `--replace`일 때만 교체). |
+| `onto samples list` / `load <set> [--replace]` / `try [<set>] [--wait/--no-wait]` | 샘플 세트 목록; 빌드 없이 세트의 소스를 등록(같은 이름에 다른 데이터를 가진 소스는 `--replace`일 때만 교체); `try`는 실행 중인 서비스에서 웹 UI의 **샘플 데이터로 바로 해 보기**와 같습니다. 세트(기본 `quickstart`)를 등록하고 그 평가 세트를 불러온 뒤, 빈 프로젝트를 녹화된 모델 답으로 빌드하고 실행을 따라갑니다. |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | 내보내기 폴더 목록; 리비전의 파일 목록 또는 텍스트 파일 출력(예: `ossie/validation.json`, `okf/validation.json`); 파일 저장; 리비전 폴더 전체를 zip 하나로 저장(`--out`이 디렉터리면 `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | 실행 중인 서비스로 플레이그라운드 사용: 인용과 함께 스트리밍되는 RAG 답변, 자연어 SQL 에이전트, 최신 스냅샷에 대한 SPARQL, 채팅 인덱스. |
-| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample` / `run [--wait]` / `runs` / `show <run-id>` | 평가 페이지: 정답을 붙인 주장의 평가 세트(`{claim, expected, note}` JSON 목록 또는 `claim,expected,note` 머리글의 CSV), 한빛 40건, 실행 중인 서비스를 통한 일괄 실행(`--wait`는 진행 상황과 지표, 이전 실행 대비 변화를 출력)과 그 결과. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait]` / `runs` / `show <run-id>` | 평가 페이지: 정답을 붙인 주장의 평가 세트(`{claim, expected, note}` JSON 목록 또는 `claim,expected,note` 머리글의 CSV), 샘플 세트의 주장(기본: 등록된 모든 샘플 세트의 것, 없으면 한빛 40건), 실행 중인 서비스를 통한 일괄 실행(`--wait`는 진행 상황과 지표, 이전 실행 대비 변화를 출력)과 그 결과. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | 설정 페이지: 현재 선택과 각 값의 출처(키는 표시 안 함), 후보 테스트(채팅 pong과 임베딩 차원), `.env` 저장(`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; 키는 표준 입력으로만), 서비스 자체 재시작. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose\|execute] [--action NAME]` / `rotate <id>` / `revoke <id>` | 외부 에이전트용 베어러 토큰([외부 에이전트 연결](#외부-에이전트-연결) 참고): `create`와 `rotate`는 토큰을 한 번만 출력합니다(저장되는 것은 SHA-256뿐이고, 교체하면 이전 토큰은 즉시 멈춤). `revoke`는 토큰의 호출 기록을 남깁니다. `--revision`은 토큰을 스냅샷 하나에 고정합니다. `--scope propose`는 에이전트가 항상 승인을 기다리는 액션을 제출하게 하고, `--scope execute`(owner)는 각 액션의 승인 규칙대로 실행하게 합니다. `--action`은 이 범위를 지정한 액션으로 제한합니다. |
 | `onto agent usage [--days N]` | 도구별·토큰별(MCP와 REST)·날짜별 에이전트 호출. |
@@ -745,6 +781,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `POST /api/settings/restart` | 202 `{restart_id, previous_pid}`: 분리된 헬퍼가 서비스와 백엔드를 재시작합니다. 409 `run_active`, `restart_in_progress`, `not_supervised`(`up`으로 시작하지 않은 서비스). |
 | `GET /api/settings/restart/{id}` | 그 재시작의 상태(`running`, `done`, `failed`), 오류와 로그 끝부분. 새 서비스가 응답합니다. |
 | `GET /api/samples` | `samples/`의 샘플 세트(`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, durations}]`. `durations`는 채팅 제공자별 예상 첫 빌드 시간 `{provider: {text, measured}}`입니다. |
+| `POST /api/samples/try` | `{"set": "quickstart"}`(웹 UI의 **샘플 데이터로 바로 해 보기**): 세트를 등록하고 평가 세트를 가져온 뒤 빌드 실행을 시작합니다(202 `{run_id, ...}`). 빌드의 모델 호출은 녹화된 답이 있으면 그것으로 처리합니다(없는 호출은 실제 호출). `sources.write`, `runs.start`, `playground.manage` 필요. 400 `unknown_sample_set`, 409 `provider_not_ready`·`project_not_empty`·`run_active`는 모두 아무것도 바꾸기 전에 반환합니다. |
 | `POST /api/samples/load` | `{"set": "quickstart"}`: 그 세트의 소스를 `onto demo`와 똑같이 등록합니다(`action`: `created`, `kept`, `replaced`와 함께 반환). 모르는 세트나 JSON 객체가 아닌 본문은 400, 실행이 진행 중이면 409, 샘플 이름의 소스가 다른 데이터를 가지고 있으면 본문에 `"replace": true`가 없는 한 409 `sample_conflict`(`conflicts`에 서로 다른 위치). |
 | `GET /api/sources` | 소스 목록. |
 | `POST /api/sources` | 소스 추가: JSON `{name, kind: files\|database\|documents, locator, recursive?}` 또는 multipart 업로드. |
@@ -861,9 +898,10 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 한 번 재시도 뒤에도 스키마에 안 맞는 답), `unverifiable_citation`(가져오지 않은 id 또는 검증 안 된
 인용문뿐), `no_citation`. 모두 `not_found`입니다. `not_found`는 근거가 진술을 가리지 못한다는 뜻이지
 거짓이라는 뜻이 아닙니다. 테이블에서만 온 개념에는 인용할 문장이 없습니다. 호출 한 번은 토큰 요청 수
-제한에서 5회로 셉니다. 웹 UI 콘솔은 `POST /api/projects/<slug>/verify`(기본 프로젝트는 `/api/verify`;
-`{statement, concept_ids?}`, `project.read` 필요, 사용자당 분당 10회, `ONTOLOGY_VERIFY_RATE_PER_MIN`)를
-씁니다. `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)으로
+제한에서 5회로 셉니다. 서비스 라우트는 `POST /api/projects/<slug>/verify`(기본 프로젝트는 `/api/verify`;
+`{statement, concept_ids?}`, `project.read` 필요, 사용자당 분당 10회, `ONTOLOGY_VERIFY_RATE_PER_MIN`)이며,
+웹 UI에는 주장 하나를 확인하는 페이지가 이제 없고 **평가** 페이지가 같은 검증을 세트 전체에 돌립니다
+([평가](#평가) 참고). `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)으로
 점수를 매기며, `supported` 정밀도가 0.9 미만이거나 조작된 인용이 하나라도 있으면 실패합니다.
 
 | 메서드와 경로 | 도구 |
@@ -975,6 +1013,8 @@ SQL, SPARQL, 인덱스는 CLI와 HTTP API에서 씁니다.
 
 ### 평가
 
+![평가 페이지](docs/screenshots/eval.ko.png)
+
 **평가** 페이지는 프로젝트의 평가 세트(정답을 붙인 주장 목록)를 최신 리비전에 대해 주장 검증으로 한
 번에 돌립니다. 주장은 사람이 확인한 문장과 온톨로지가 내야 할 답(`supported`, `contradicted`,
 `not_found`)입니다. 실행은 사람이 시작하는 서비스 백그라운드 작업으로, 프로젝트마다 한 번에 하나만
@@ -994,7 +1034,7 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `POST /eval/items` | `{claim, expected, note?}`(주장 1~500자): 201과 항목; 400 `invalid_item`, 409 `duplicate_claim`. |
 | `POST /eval/items/import` | `{items: [{claim, expected, note?}]}`(최대 500개, 초과 시 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; 중복은 건너뜁니다. |
 | `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
-| `POST /eval/sample` | 한빛 샘플의 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)을 불러옵니다. 응답은 가져오기와 같습니다. |
+| `POST /eval/sample` | `{set?}`: 샘플 세트의 라벨 붙은 주장을 불러옵니다(`hanbit` 40건, `quickstart` 20건, `ontology/samples_data/verify_eval_<set>.json`). `set`이 없으면 등록된 모든 샘플 세트의 것, 없으면 한빛의 것입니다. 응답은 가져오기와 같습니다. |
 | `POST /eval/runs` | 202 `{run}`; 400 `not_built`(리비전 없음)·`no_items`, 409 `run_in_progress`(`run_id`). |
 | `GET /eval/runs` | `{runs}`, 최신순: `id`, `revision`, `status`(`running`, `succeeded`, `failed`, `cancelled`), `done`, `total`, `error`, `metrics`. |
 | `GET /eval/runs/{id}` | `{run, results, previous_run_id, previous_metrics, changed}`; 결과마다 `claim`, `expected`, `verdict`, `reason`, `citations`, `fabricated`, `ms`, `correct`, `previous_verdict`, `changed`. |
@@ -1052,6 +1092,8 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `ONTOLOGY_PROVIDER_MAX_INFLIGHT` | `2` | 서비스 안에서 동시에 실행되는 claude/codex 호출 수. |
 | `ONTOLOGY_LLM_CACHE` | `on` | 서비스의 채팅 라우터가 정상 답변을 `<home>/cache/llm.db`에 보관하고, 완전히 같은 요청이 다시 오면 그 답변을 돌려줍니다(키: 프로바이더, 엔드포인트, 모델, 메시지, 스키마, 도구, `max_tokens`, 샘플링 설정, Ontology 버전). 그래서 다시 빌드할 때는 바뀐 부분만 모델에 묻습니다. 오류, `max_tokens`에서 잘린 답변, JSON 스키마를 통과하지 못한 답변, 스트리밍된 Ollama/OpenAI 답변은 저장하지 않습니다. `X-Ontology-LLM-Cache: off` 헤더가 붙은 요청과 `onto build --no-cache`는 캐시를 우회합니다. 이 파일에는 데이터에서 나온 모델 출력이 들어 있으므로 데이터 디렉터리처럼 보호하세요. `off`로 끕니다. |
 | `ONTOLOGY_LLM_CACHE_MAX_MB` | `256` | LLM 응답 캐시의 최대 크기. 가장 오래 쓰지 않은 답변부터 지웁니다. |
+| `ONTOLOGY_LLM_RECORD` | 없음 | 파일 경로. 라우터가 정상 답변을 모두 그 파일에 덧붙입니다(정규화해서 한 줄에 JSON 하나). `scripts/record_sample_replay.py` 전용이며, 이 스크립트가 그 파일로 배포용 `ontology/samples_data/llm_replay/<set>.jsonl.gz`를 만듭니다. 그 외에는 설정하지 마세요(파일에 데이터에서 나온 모델 출력이 들어 있습니다). |
+| `ONTOLOGY_LLM_REPLAY_DEBUG` | 없음 | 디렉터리. 라우터가 모든 요청의 정규화된 텍스트를 `<dir>/calls.jsonl`에 덧붙여, 녹화된 답이 빗나갈 때 두 빌드를 비교할 수 있게 합니다. 프롬프트와 데이터가 들어 있는 디버깅 도구이며 기본은 꺼짐입니다. |
 | `ONTOLOGY_SCHEMA_VALIDATION_TIMEOUT_S` | `2` | 답 하나를 JSON 스키마로 검증하는 데 주는 시간(별도 프로세스에서 실행). |
 | `LLM_INVOKE_TIMEOUT_S` / `LLM_MAX_INFLIGHT` / `SEMANTIC_LLM_MAX_INFLIGHT` | `180` / `2` / `1` | 엔진 LLM 한도. ollama 채팅 제공자일 때 직접 설정하지 않으면 적용됩니다(claude/codex: `2 x ONTOLOGY_PROVIDER_TIMEOUT_S + 30` / `2` / `2`). |
 | `KORDOC_CLI` | 설정 안 됨 | 다른 kordoc 설치 사용(`dist/cli.js` 경로). |
@@ -1263,9 +1305,9 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 
 | 역할 | 할 수 있는 일 |
 |---|---|
-| viewer | 프로젝트 전체 읽기, 내보내기 내려받기, 플레이그라운드 질문(채팅, SQL, SPARQL, 대화 읽기), 개체·정의 읽기, 펑션 평가, 스킬 내보내기 |
+| viewer | 프로젝트 전체 읽기, 내보내기 내려받기, 플레이그라운드 질문(웹 UI는 채팅, SQL·SPARQL은 CLI와 API, 대화 읽기), 개체·정의 읽기, 펑션 평가, 스킬 내보내기, 평가 세트와 실행 읽기 |
 | reviewer | + 검토 항목 결정·취소, 결정 적용(새 리비전), 승인 역할이 reviewer인 액션 실행 승인·거절 |
-| editor | + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작, 연결 토큰 목록·관리·사용량, 플레이그라운드 대화 삭제, 로직 초안 저장, 펑션 활성화·은퇴, 문서에서 로직 추출, 액션 실행(기본 `min_role`), 워크플로 실행·취소 |
+| editor | + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작, 샘플 데이터 체험, 평가 세트 관리와 평가 실행, 연결 토큰 목록·관리·사용량, 플레이그라운드 대화 삭제, 로직 초안 저장, 펑션 활성화·은퇴, 문서에서 로직 추출, 액션 실행(기본 `min_role`), 워크플로 실행·취소 |
 | owner | + 프로젝트 이름 변경·보관·보관 해제, 멤버 관리, 프로젝트 감사 로그, 개체 유형 확정, 액션·워크플로 활성화·은퇴, 승인 역할이 owner인 실행 승인, `execute` 범위 에이전트 토큰 만들기 |
 | admin | + 프로젝트 생성, 설정·재시작, 공급자 테스트, 사용자, 전체 감사 로그 |
 
@@ -1387,7 +1429,9 @@ ONTOLOGY_INTEGRATION=1 uv run pytest -m integration                    # real PG
 cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md)(영문)를 보세요.
+[CONTRIBUTING.md](CONTRIBUTING.md)(영문)를 보세요. 프롬프트, 스키마, quickstart 샘플 파일을 바꾼 뒤에는
+`uv run python scripts/record_sample_replay.py --set quickstart`로 샘플 빌드의 녹화 답을 다시 만드세요
+(보통 빌드 한 번만큼 걸리며, 낡은 녹화는 "샘플 데이터로 바로 해 보기"를 느리게 할 뿐 틀리게 하지는 않습니다).
 
 저장소의 브랜치는 `main` 하나입니다. 이전 Knowledge OS 계열은 `archive/knowledge-os`와
 `codex/ontology-ops-local` 브랜치에 보관돼 있습니다.
