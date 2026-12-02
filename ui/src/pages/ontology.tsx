@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { BookOpen, ChevronLeft, ChevronRight, GitCompare, Hammer, History, Search } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { ProjectLink as Link } from "@/components/project-link"
@@ -135,7 +135,8 @@ export default function OntologyPage() {
   const listBox = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState<number | null>(null)
   const searching = concepts.isPlaceholderData
-  useEffect(() => {
+  // measured before paint: the box never renders a frame without its held height
+  useLayoutEffect(() => {
     if (!searching) setHeld(null)
     else if (listBox.current) setHeld((h) => h ?? listBox.current!.offsetHeight)
   }, [searching])
@@ -226,7 +227,10 @@ export default function OntologyPage() {
                 <div className="grid gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[5.75rem] rounded-xl" />)}</div>
               </div>
             ) : (
-              <div ref={listBox} id="concept-results" aria-busy={searching} style={held ? { minHeight: held } : undefined}>
+              <div ref={listBox} id="concept-results" aria-busy={searching} inert={searching}
+                   data-searching={searching || undefined}
+                   className={searching ? "opacity-60" : undefined}
+                   style={held ? { minHeight: held } : undefined}>
                 <p id="concept-summary" className="mb-3 text-sm text-muted-foreground" aria-live="polite">
                   {tn("ontology.count", concepts.data.total)}
                   {query.q ? ` ${t("ontology.matching", { q: query.q })}` : ""}

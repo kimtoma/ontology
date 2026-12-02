@@ -226,6 +226,44 @@ describe("Ontology page", () => {
     await waitFor(() => expect(input).toHaveValue("고객"))
   })
 
+  it("keeps the previous results in place (dimmed, busy, inert) while a new search answers", async () => {
+    const page = (items: unknown[]) => ({ revision: 2, total: items.length, page: 1, size: 30, pages: 1, items })
+    const { fn } = mockFetch({
+      "GET /ontology": ONTOLOGY,
+      "GET /ontology/concepts": page([ITEM("old-a", "document"), ITEM("old-b", "document")]),
+    })
+    const answer: { resolve?: (r: Response) => void } = {}
+    const base = fn.getMockImplementation()!
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("q=") && String(input).includes("/concepts?")
+        ? new Promise<Response>((resolve) => { answer.resolve = resolve })
+        : base(input, init))
+    const { router } = renderRouted(<OntologyPage />, "/ontology")
+    await waitFor(() => expect(document.querySelector("[data-concept=old-a]")).not.toBeNull())
+    const box = document.getElementById("concept-results")!
+    expect(box).toHaveAttribute("aria-busy", "false")
+
+    await act(() => router.navigate("/ontology?q=new"))
+    await waitFor(() => expect(box).toHaveAttribute("aria-busy", "true"))
+    // same box, previous items still rendered, no skeleton or empty state in between
+    expect(document.getElementById("concept-results")).toBe(box)
+    expect(box.querySelector("[data-concept=old-a]")).not.toBeNull()
+    expect(box.querySelector("[data-concept=old-b]")).not.toBeNull()
+    expect(box).toHaveAttribute("inert")
+    expect(box.className).toContain("opacity-60")
+    expect(document.querySelector("[data-slot=skeleton]")).toBeNull()
+
+    await act(async () => {
+      answer.resolve!(new Response(JSON.stringify(page([ITEM("new-a", "document")])),
+                                   { headers: { "content-type": "application/json" } }))
+    })
+    await waitFor(() => expect(box).toHaveAttribute("aria-busy", "false"))
+    expect(box.querySelector("[data-concept=new-a]")).not.toBeNull()
+    expect(box.querySelector("[data-concept=old-a]")).toBeNull()
+    expect(box).not.toHaveAttribute("inert")
+    expect(box.className).not.toContain("opacity-60")
+  })
+
   it("moves a stale ?page past the end to the last page", async () => {
     mockFetch({
       "GET /ontology": ONTOLOGY,
