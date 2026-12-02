@@ -21,7 +21,7 @@ import { useRunEnd } from "@/hooks/use-run-events"
 import { useBuildChanged, useReviewActions } from "@/hooks/use-review"
 import { useNow } from "@/hooks/use-now"
 import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
-import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
+import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest, waitingTotal } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
 import { RUN_LABEL } from "@/lib/labels"
 import { ago, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
@@ -86,11 +86,13 @@ function TrustCard({ revision, className }: { revision: number; className?: stri
 function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => void; className?: string }) {
   const t = useT()
   const pending = usePendingCount()
-  const top = useQuery({ queryKey: keys.reviewPage({ overview: true }), queryFn: () => api.review({ size: 5 }),
+  const top = useQuery({ queryKey: keys.reviewPage({ overview: true }), queryFn: () => api.review({ size: 20 }),
                          retry: retryServerErrors, refetchInterval: POLL })
   const { decide, undo, busyId, announcement } = useReviewActions()
   const counts = pending.data?.counts
-  const total = counts?.total ?? 0
+  const total = waitingTotal(counts)
+  // the first five items of the categories this UI shows (the service may list others)
+  const items = (top.data?.items ?? []).filter((i) => WAITING_CATEGORIES.includes(i.category)).slice(0, 5)
   return (
     <OpsCard id="ops-review" title={t("overview.confirm")} className={className}
              action={<Button size="sm" variant="ghost" asChild><Link to="/review" id="btn-open-review">{t("overview.confirm.open")} <ArrowRight aria-hidden /></Link></Button>}>
@@ -110,17 +112,17 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
       <p className="sr-only" aria-live="polite">{announcement}</p>
       {top.error ? <ErrorState error={top.error} onRetry={() => top.refetch()} />
         : !top.data ? <Skeleton className="h-24" />
-        : !top.data.items.length ? <p className="text-sm text-muted-foreground" id="ops-review-none">{t("overview.confirm.none")}</p>
+        : !items.length ? <p className="text-sm text-muted-foreground" id="ops-review-none">{t("overview.confirm.none")}</p>
         : (
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-2" id="ops-review-top">
-            {top.data.items.map((item) => (
+            {items.map((item) => (
               <ReviewCard key={item.id} item={item} compact busy={busyId === item.id}
                           onDecide={decide} onUndo={undo} onBuild={onBuild} />
             ))}
           </ul>
         )}
-      {top.data && total > top.data.items.length && (
-        <p className="text-xs text-muted-foreground">{t("overview.confirm.more", { n: total - top.data.items.length })}</p>
+      {top.data && total > items.length && (
+        <p className="text-xs text-muted-foreground">{t("overview.confirm.more", { n: total - items.length })}</p>
       )}
     </OpsCard>
   )

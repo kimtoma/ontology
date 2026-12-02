@@ -26,7 +26,6 @@ export function endpoints(origin: string, tools: Pick<AgentTools, "mcp_path" | "
 export type SnippetId = "claudeCode" | "desktop" | "curl"
 export const SNIPPETS: SnippetId[] = ["claudeCode", "desktop", "curl"]
 
-const SPARQL_EXAMPLE = "SELECT ?class ?label WHERE { ?class a owl:Class ; rdfs:label ?label } LIMIT 5"
 
 /** The client setting *id* for *token* (*query*: the search word of the curl example). */
 export function snippet(id: SnippetId, ep: Endpoints, token: string, query = "contract"): string {
@@ -40,15 +39,7 @@ export function snippet(id: SnippetId, ep: Endpoints, token: string, query = "co
       { mcpServers: { [server]: { type: "http", url: ep.mcp, headers: { Authorization: `Bearer ${token}` } } } },
       null, 2)
   }
-  const body = JSON.stringify({ query: SPARQL_EXAMPLE })
-  return [
-    `curl -H "${auth}" "${ep.rest}/concepts?q=${query}&limit=5"`,
-    "",
-    `curl -X POST "${ep.rest}/sparql" \\`,
-    `  -H "${auth}" \\`,
-    `  -H "Content-Type: application/json" \\`,
-    `  -d '${body}'`,
-  ].join("\n")
+  return `curl -H "${auth}" "${ep.rest}/concepts?q=${query}&limit=5"`
 }
 
 /** The broadest scope of a token: read, propose or execute (older services: read). */

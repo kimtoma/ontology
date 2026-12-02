@@ -24,6 +24,7 @@ import { usePendingCount, useStatus } from "@/hooks/queries"
 import { pagePathname, projectName, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 import { LANG_NAMES, useLang, useT } from "@/i18n"
+import { waitingTotal } from "@/lib/api"
 
 function StatusBadge() {
   const t = useT()
@@ -92,7 +93,7 @@ function SidebarUserArea() {
 function ReviewBadge({ sr = false }: { sr?: boolean }) {
   const t = useT()
   const { data } = usePendingCount()
-  const n = data?.pending ?? 0
+  const n = waitingTotal(data?.counts)
   if (!n) return null
   // the visible badge sits outside the link; the link itself carries the count for readers
   if (sr) {

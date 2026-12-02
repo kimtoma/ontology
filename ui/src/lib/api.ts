@@ -343,6 +343,12 @@ export const REVIEW_CATEGORIES: ReviewCategory[] = [
 export const WAITING_CATEGORIES: ReviewCategory[] = [
   "proposals", "axioms", "unaligned", "aliases", "stale_sources", "agent",
 ]
+/** What waits for a person in the categories the UI shows. The service total also counts
+    categories this UI has no page for (object types, logic), so the badge and the Overview
+    sum the visible ones. */
+export const waitingTotal = (counts: Partial<Record<ReviewCategory, number>> | undefined): number =>
+  WAITING_CATEGORIES.reduce((n, c) => n + (counts?.[c] ?? 0), 0)
+
 export type DecisionKind = "alignment" | "alias" | "concept" | "definition" | "agent"
 export type DecisionValue = "accept" | "reject" | "acknowledge"
 /** The UI word of a decision value: the API's `acknowledge` reads "Keep separate". */

@@ -16,10 +16,9 @@ export const enConnect = {
 
   "connect.title": "Connect",
   "connect.description":
-    "Let Claude Code, Claude Desktop, Cursor or your own scripts use the ontology. A read token searches concepts "
-    + "and objects, opens definitions with their evidence and runs SPARQL; a propose or execute token can also "
-    + "submit actions, within each action's agent policy and approval rules. "
-    + "Give each agent its own token. A token is shown only once, and you can revoke it at any time.",
+    "Let Claude Code, Claude Desktop, Cursor or your own scripts read the ontology: its concepts, definitions and "
+    + "evidence. They can check a claim against the evidence, and with a propose token send proposals that a person "
+    + "reviews. Give each agent its own token. A token is shown only once, and you can revoke it at any time.",
 
   "connect.endpoints": "Endpoints",
   "connect.endpoints.hint": "Every request needs a token: Authorization: Bearer aok_…",
@@ -97,7 +96,7 @@ export const enConnect = {
   "connect.snippet.claudeCode.hint": "Run in a terminal.",
   "connect.snippet.desktop.hint":
     "Add to claude_desktop_config.json (Claude Desktop) or .cursor/mcp.json (Cursor).",
-  "connect.snippet.curl.hint": "Search concepts, then run a SPARQL query.",
+  "connect.snippet.curl.hint": "Search concepts over REST.",
   "connect.snippet.sampleQuery": "contract",
 
 

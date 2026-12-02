@@ -63,7 +63,7 @@ describe("connect helpers", () => {
     })
     const curl = snippet("curl", ep, TOKEN_PLACEHOLDER, "q1")
     expect(curl).toContain(`curl -H "Authorization: Bearer <TOKEN>" "http://127.0.0.1:7800/agent/v1/concepts?q=q1&limit=5"`)
-    expect(curl).toContain(`curl -X POST "http://127.0.0.1:7800/agent/v1/sparql"`)
+    expect(curl).not.toContain("sparql")
     // one MCP server per project: ontology-<slug>
     const scoped = endpoints("http://127.0.0.1:7800", TOOLS, "contracts")
     expect(scoped.mcp).toBe("http://127.0.0.1:7800/mcp")
