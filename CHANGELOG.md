@@ -41,10 +41,9 @@ behaviour).
 The web UI is down to nine pages in a flat sidebar: Overview, Sources, Ontology, Graph,
 Review, Playground, Evaluation, Connect and Settings (Settings only for admins with accounts
 on). The **Status** page is not in the sidebar: the header status badge opens it for everyone
-and Settings has a **Service status** entry (breadcrumb Settings > Status). The backend, API
-routes, CLI, migrations and agent tools of the removed features are unchanged in this
-release: objects, logic, actions, workflows, the playground's SQL and SPARQL and the single
-claim check remain available from the CLI, the HTTP API and the agent tools.
+and Settings has a **Service status** entry (breadcrumb Settings > Status). The playground's
+SQL and SPARQL and the single claim check remain available from the CLI, the HTTP API and
+the agent tools; the executable-ontology layer is removed entirely (see Removed).
 
 - The sidebar entries are renamed: **Concepts** is **Ontology** (`/ontology`) and **Ask** is
   **Playground** (`/playground`), in English and Korean (온톨로지, 플레이그라운드).
@@ -61,9 +60,33 @@ claim check remain available from the CLI, the HTTP API and the agent tools.
 
 ### Removed
 
-- The **Objects** and **Logic** pages (object types, functions, actions, workflows, the
-  action and workflow run sheets) and the Review categories and tabs for object types, logic
-  proposals and approvals, with the approvals counts of the Overview and the sidebar badge.
+- The **executable-ontology layer**, backend included: object types and objects (and their
+  edit layer), functions, actions, workflows, logic extraction from documents, action runs
+  and approvals (four-eyes, sealed payloads), the workflow scheduler and the skill export
+  built from the logic; the **Objects** and **Logic** pages and the Review categories and
+  tabs for object types, logic proposals and approvals, with the approvals counts of the
+  Overview and the sidebar badge.
+  - CLI groups `onto object`, `onto logic`, `onto action`, `onto workflow` and
+    `onto skill export`, and `onto agent tokens create --action`.
+  - HTTP API: `/api/objects/*`, `/api/logic/*`, `/api/actions/*`, `/api/workflows/*` (404
+    now), `POST /api/runs {"kind": "logic"}` (400), the `approvals` field of
+    `GET /api/review/pending-count` and the `spec` field of review decisions. The Review
+    inbox no longer lists `objects` or `logic` items (`ob:`, `lg:`) and `counts.total` is the
+    full waiting total again.
+  - Agent tools and routes: `list_object_types`, `search_objects`, `get_object`,
+    `list_functions`, `call_function`, `list_actions`, `preview_action`, `submit_action`
+    and `get_action_run` (MCP and `/agent/v1`), the `execute` token scope and `action:<name>`
+    allow-lists. Tokens that hold those scopes keep working: `execute` is read as
+    `propose`, the others are dropped when the token is read.
+  - Permissions `objects.read`, `objects.manage`, `logic.read`, `logic.edit`,
+    `logic.activate`, `functions.call`, `action.run`, `action.approve` and `workflow.run`;
+    settings `ONTOLOGY_WORKFLOWS` and `ONTOLOGY_TZ`; the `samples/quickstart/logic/`
+    sample definitions; invariants 10 (expression evaluator) and 12 (approval) of
+    `docs/INVARIANTS.md` (the numbers stay, marked removed).
+  - The database is untouched: the tables `object_types`, `object_edits`, `logic_defs`,
+    `logic_def_history`, `logic_candidates`, `action_runs` and `workflow_runs` and their
+    migrations stay, unread and unwritten (listed in `docs/ARCHITECTURE.md`, "Unused
+    tables"; a future migration may drop them).
 - The **Build** page: a build starts from the Sources page (**Build the ontology**, with
   the run sheet) and from the Overview notices.
 - The **Exports** page. Connect has one **Download latest revision** button that downloads

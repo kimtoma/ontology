@@ -1,6 +1,7 @@
 # Invariants
 
-Thirteen properties Ontology relies on, where the code enforces them, and how they are
+Eleven properties Ontology relies on (two more, numbers 10 and 12, were removed with the
+executable-ontology layer; the numbering stays stable), where the code enforces them, and how they are
 checked. The checks live in `tests/property/` (Hypothesis; `HYPOTHESIS_PROFILE=default`
 runs about 100 examples per property, `thorough` about 2000):
 
@@ -17,16 +18,16 @@ stores, FastAPI `TestClient`, fakes and pure functions.
 |---|-----------|--------|
 | 1 | Database names | holds; ambiguous names fixed at creation (existing names unchanged) |
 | 2 | Revisions 1..n | holds |
-| 3 | Review decide/undo | holds, with documented metadata drift after undo |
+| 3 | Review decide/undo | holds |
 | 4 | Viewer cannot write | holds |
 | 5 | export.json ownership | holds |
 | 6 | Sessions | holds; `create_session` now refuses a disabled user |
 | 7 | Path traversal | holds; counterexample (500 on Unicode/oversized revision) fixed |
 | 8 | .env writes | holds; two counterexamples fixed |
 | 9 | `free_port` range | counterexample fixed |
-| 10 | Expression evaluator | holds |
+| 10 | Expression evaluator | removed in Unreleased |
 | 11 | Alignment normalization | counterexample (`norm_alias`) fixed |
-| 12 | Approval | holds; no payload SHA-256 freeze exists |
+| 12 | Approval | removed in Unreleased |
 | 13 | Agent proposals | holds; never change the ontology without a person's decision, never evidence |
 
 Commits are on branch `quality`; fixes reference the property that found them.
@@ -94,19 +95,13 @@ Commits are on branch `quality`; fixes reference the property that found them.
 - **Enforced**: `ontology/web/review.py:466` (`Inbox.decide`), `:581` (`Inbox.undo`),
   `:597` (`decide_item`, audit at `:655`), `:662` (`undo_item`: False without an audit
   row at `:666`, audit at `:672`); `ontology/store/decisions.py:121` (`put`, one decision
-  per subject), `:174` (`delete`, True only when a row went); `ontology/logic/candidates.py:113`
-  / `:177`; `ontology/objects/service.py:369` / `:382`; routes
-  `ontology/web/api.py:1032` / `:1063`.
+  per subject), `:174` (`delete`, True only when a row went); routes
+  `ontology/web/api.py` (`review_decide`, `review_undo`).
 - **Checked**: `tests/property/test_inv_review.py`: a state machine over a freshly seeded
   temporary SQLite store per example with one item in every category (`al:`, `ax:`,
-  `fold:`, `un:`, `alias:`, `ob:`, `lg:`), real audit rows; plus deterministic
+  `fold:`, `un:`, `alias:`), real audit rows; plus deterministic
   decide-then-undo per category.
-- **Result**: holds, except for these fields, which undo does not restore
-  (pinned in `test_decide_then_undo_each_category`; current design, not treated as bugs):
-  an object type accepted and undone keeps a new `updated_at`, `key_checked` and the
-  columns re-read in table order (reject + undo: only `updated_at`); a logic candidate
-  accepted and undone leaves its draft *retired* (`candidates.undo` retires rather than
-  deletes), so the listing shows `existing: {status: retired, version: 1}`.
+- **Result**: holds.
 
 ## 4. A viewer cannot write
 
@@ -120,15 +115,15 @@ Commits are on branch `quality`; fixes reference the property that found them.
   dependencies).
 - **Checked**: `tests/property/test_inv_permissions.py`: an independently written
   rank/weakest-role table against every role x permission; Hypothesis over arbitrary
-  role/permission strings for `ProjectContext.can`; a sweep of all 87 write routes
-  (107 requests, path parameters filled with existing ids, `{}` and escalation bodies such
+  role/permission strings for `ProjectContext.can`; a sweep of every write route
+  (path parameters filled with existing ids, `{}` and escalation bodies such
   as `role: owner`, `is_admin: true`) as a signed-in viewer with accounts on, and a check
   that nothing changed afterwards. Network connects and subprocesses are blocked during
   the sweep. Exclusions, with reasons in the file: `/api/auth/*` sign-in routes, and the
-  viewer-allowed `playground` / `logic validate|test|call` / `actions preview` routes
+  viewer-allowed `playground` routes
   (cross-checked against `tests/test_permissions.py`). With `role_allows` patched to
   always allow, the sweep fails, so it detects a regression.
-- **Result**: holds (403 x88, 401 x5, 404 x11, 405 x3, 400 x3). Policy note: a viewer may
+- **Result**: holds. Policy note: a viewer may
   `POST /playground/index`, which builds the derived embedding index.
 
 ## 5. An export folder is replaced only when it holds the exporter's own files
@@ -213,25 +208,10 @@ Commits are on branch `quality`; fixes reference the property that found them.
 - **Result**: counterexample fixed (commit 3dd4337): `free_port(65535)` with 65535 taken
   probed 65536, where the real probe raises `OverflowError` instead of returning.
 
-## 10. The expression evaluator
+## 10. Removed in Unreleased
 
-- **Statement**: arithmetic, comparisons and `and`/`or`/`not` follow the semantics in
-  `ontology/logic/expr.py`'s docstring (null propagates through arithmetic and ordering,
-  `==`/`!=` are two-valued with `null == null`, Kleene logic with left-to-right
-  short-circuit, division by zero is an error); evaluation raises only `EvalError` and
-  stops at `STEP_BUDGET`; `compile_expr` raises only `ExprError`, and a cached compile
-  behaves like a fresh one.
-- **Enforced**: `ontology/logic/expr.py:625` `_arith`, `:665` `_compare`, `:678` `_bool`,
-  `:914`/`:926` `run_and`/`run_or`, `:496` `EvalContext.step`, `:1421` `compile_expr`.
-- **Checked**: `tests/property/test_inv_expr.py`: grammar-based generation
-  (`st.recursive`, numbers, null, parameters, `+ - * / %`, comparisons, `and`/`or`/`not`)
-  against a 40-line reference interpreter; a step-budget test; fuzzing `compile_expr`
-  with token soup and arbitrary text, comparing cached, re-cached and fresh compiles by
-  type, functions, links and evaluation result. CrossHair targets `arith_total`,
-  `compare_three_valued`, `bool_accepts_only_bool_or_null` in
-  `tests/property/crosshair_targets.py` (same command as invariant 1).
-- **Result**: holds; CrossHair found no counterexample (a deliberately wrong `_bool`
-  postcondition was falsified in under 20 s, so these targets are within its reach).
+The expression evaluator belonged to the executable-ontology layer (functions, actions,
+workflows), which was removed. The number is kept so other documents stay valid.
 
 ## 11. Alignment normalization
 
@@ -252,50 +232,10 @@ Commits are on branch `quality`; fixes reference the property that found them.
   macron; removing the space let a second NFKC compose it). `norm_alias` now normalizes
   to a fixed point.
 
-## 12. Approval never applies a changed action or payload
+## 12. Removed in Unreleased
 
-- **Statement**: a run waiting for approval is applied only when the action version and
-  the function pins it was submitted with are still current; otherwise approval fails the
-  run, writes no edit and leaves the data unchanged.
-- **Enforced**: `ontology/logic/actions.py:873` (submit records `action_version`),
-  `:580` (preview pins), `:933` (`approve`), `:955` (version compare, `action_changed`),
-  `:963`-`:968` (`registry.pin_changes`, `function_changed`), `:396` (`_plan` ->
-  `registry.check_pins`, failure handled at `:952` -> `_fail` `:913`), `:242`
-  (`_active_action`), `:986`-`:992` (status and `_marker` re-checked under
-  `BEGIN IMMEDIATE`), `:1002` (`_require_decide`); `ontology/logic/registry.py:165`,
-  `:172`, `:189`, `:290`; `ontology/store/logic.py:159`-`:219` (a spec only changes with a
-  version bump).
-- **Checked**: `tests/property/test_inv_approval.py`: each change alone with its exact
-  failure code (new active version -> `action_changed`, new draft -> `action_not_active`,
-  retired -> `unknown_action`, used function edited and reactivated / pins tampered /
-  old text re-saved -> `function_changed`, used function edited only ->
-  `action_not_active`; unused function edited, other data changed and nothing -> applied);
-  Hypothesis over sequences of 2-4 changes; failed runs have no `object_edits` rows and
-  the audit is `[action.submit, action.fail]`; a second approve is 409 `not_pending`.
-- **Result**: holds.
-- **Payload freeze**: `payload_sha256(plan)` in `actions.py` is SHA-256 over canonical
-  JSON (sorted keys, no whitespace, UTF-8) of {action name, version, function pins, object
-  type, object key, params, effects (including the old values shown), rendered
-  notifications (subject, body, sorted recipients)}. It does not include the caller.
-  `preview` returns it, `submit` stores it in `preview_json.payload_sha256` (no schema
-  change). `approve` still re-plans from the current data, but after the version, pin,
-  precondition and evaluation checks it compares the fresh fingerprint with the stored one;
-  a difference fails the run with `payload_changed` (no edits, no mail; audited
-  `action.fail`). `submit(expected_sha256=...)` (API, `onto action run --expect`, agent
-  tool) refuses with 409 `payload_changed` before a run exists. Four-eyes and role checks
-  run before any of this, so an approver who may not decide cannot fail a run by trying.
-  `as_of`: submit stores the date `today()` meant (`preview_json.as_of`, ISO date) and
-  `approve` re-plans with it, so a run approved after midnight is compared on the day the
-  approver saw (runs without `as_of` use today's date). Recipients are part of the
-  fingerprint on purpose (the approver saw them): a change of role membership while a run
-  waits fails it with `payload_changed`; submit again. Limits: runs created before the
-  freeze have no stored fingerprint and keep the old re-plan behaviour; the fingerprint covers what the plan computes, so a change that does
-  not alter effects or notifications (another object's data, a function the action does not
-  use) still approves; an unrelated edit to the same object that changes a shown old value
-  does fail the run. Checked by `test_approval_refuses_when_notification_changed`,
-  `test_applied_equals_shown_iff_fingerprints_match` (applied iff fingerprints match) and
-  `tests/test_actions.py` (`test_submit_expected_sha256`,
-  `test_legacy_run_without_fingerprint_still_approves`).
+Action approval (four-eyes, sealed payloads) belonged to the executable-ontology layer,
+which was removed. The number is kept so other documents stay valid.
 
 ## 13. Agent proposals never change the ontology without a person's decision, and are never evidence
 
@@ -331,9 +271,6 @@ Commits are on branch `quality`; fixes reference the property that found them.
 - **A viewer may `POST /playground/index`** (invariant 4): kept. The viewer's first chat
   question builds the same derived embedding index lazily, so refusing the explicit route
   would save no work and only make the first answer slower.
-- **Review undo leaves the metadata drift of invariant 3**: kept. Restoring `updated_at`,
-  `key_checked` and the column order faithfully would mean replaying object-type edits,
-  which risks re-attaching them to other keys that changed since the decision.
 - **The `AUTOONTOLOGY_*` environment fallback stays until 0.6.0**: kept, as the changelog
   announces (Deprecated); the old names print a warning, and removing them before that
   release would break existing `.env` files without the promised notice period.

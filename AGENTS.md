@@ -45,13 +45,8 @@ uv run onto ontology concepts -q 계약 --json           # every UI page has com
 #   exports list|show|get|zip, playground chat|sql|sparql|index,
 #   settings show|test|set|restart, agent tokens list|create|rotate|revoke, agent usage,
 #   project list|show|create|rename|archive|unarchive,
-#   user create|list|disable|enable|link, member list|add|role|remove, audit,
-#   object types|bind|list|get, logic list|show|apply|validate|test|activate|retire|
-#   extract|candidates|accept|reject,
-#   action list|preview|run|runs|approve|reject|revert, workflow list|run|runs|show|cancel,
-#   skill export (object types are named by id, term-..., label or table; objects, logic,
-#   actions and workflows have no web page: CLI, API and agent tools only; playground
-#   sql|sparql|index are CLI/API only too, the web Playground is chat)
+#   user create|list|disable|enable|link, member list|add|role|remove, audit
+#   (playground sql|sparql|index are CLI/API only, the web Playground is chat)
 #   (docs/GUIDE.md "The same from a terminal"; outside agents: POST /mcp, /agent/v1)
 uv run onto -p <slug> build                          # --project/-p (or ONTOLOGY_PROJECT) picks
 #   the project for any command; API: /api/projects/<slug>/... (/api/... = the default project)
