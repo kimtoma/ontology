@@ -308,6 +308,7 @@ def build_router(
                 },
             )
         name = str(body.get("model") or "")
+        llm_replay.debug_dump(body)
         try:
             provider, model = registry.resolve(name)
         except ProviderError as exc:

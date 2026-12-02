@@ -278,6 +278,28 @@ def _count(scope: Scope, *, hit: bool) -> None:
             pass
 
 
+DEBUG_ENV = "ONTOLOGY_LLM_REPLAY_DEBUG"
+
+
+def debug_dump(body: dict[str, Any]) -> None:
+    """With ``ONTOLOGY_LLM_REPLAY_DEBUG=<dir>``: append the normalised request text of every
+    router call to ``<dir>/calls.jsonl`` (key + text), to diff two builds' requests. It holds
+    prompts and data: a debugging aid, never on by default."""
+    target = os.environ.get(DEBUG_ENV, "").strip()
+    if not target:
+        return
+    try:
+        text, _ = _placeholders(_canonical(body))
+        norm = normalise(body)
+        Path(target).mkdir(parents=True, exist_ok=True)
+        with _lock, open(Path(target) / "calls.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps({"t": time.time(), "k": norm.key, "x": text}, ensure_ascii=False) + "\n"
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("replay debug dump failed (%s)", type(exc).__name__)
+
+
 def lookup(home: Path, body: dict[str, Any]) -> Answer | None:
     """The recorded answer to *body* during a sample build (placeholders restored), else
     None. Counts the call. Never raises."""
