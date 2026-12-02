@@ -125,6 +125,12 @@ MESSAGES: dict[str, str] = {
         "교체하려면 --replace를 추가하세요 (해당 데이터베이스와 추출된 개념이 삭제됩니다)"
     ),
     "ops.samples_next": "다음: `uv run onto build`",
+    "help.samples.try": "샘플·평가 세트를 불러와 녹화된 답으로 한 번에 빌드합니다.",
+    "ops.try_started": "샘플 빌드 {id} 시작",
+    "ops.try_progress": "  {status} ({seconds}초)",
+    "ops.try_done": "준비됐습니다: 질문하기(`uv run onto playground chat`), 평가 실행(`uv run onto eval run --wait`), 또는 UI를 여세요.",
+    "ops.try_failed": "샘플 빌드가 {status}: `uv run onto runs logs {id}` 참고",
+    "help.samples.try.wait": "빌드가 끝날 때까지 기다립니다(기본).",
     "ops.bad_revision": "리비전은 3 또는 r0003 같은 숫자여야 합니다 (받은 값 {value!r})",
     "ops.no_exports": "아직 내보내기가 없습니다: `uv run onto export`를 실행하세요",
     "ops.conversation": "대화 {id} (이어 가려면 --conversation {id})",
@@ -363,7 +369,11 @@ MESSAGES: dict[str, str] = {
     "help.eval.file": ".json 또는 .csv 파일.",
     "help.eval.remove": "평가 세트에서 항목을 삭제합니다.",
     "help.eval.item_id": "항목 id (evi_...).",
-    "help.eval.sample": "한빛 샘플의 라벨 40건을 이 프로젝트에 불러옵니다.",
+    "help.eval.sample": (
+        "샘플 세트의 라벨 붙은 주장을 이 프로젝트에 불러옵니다 "
+        "(--set, 기본: 등록된 샘플, 없으면 한빛 40건)."
+    ),
+    "help.eval.sample.set": "샘플 세트: quickstart | hanbit.",
     "help.eval.run": "최신 리비전에 대해 세트 전체를 실행합니다 (실행 중인 서비스를 통해).",
     "help.eval.wait": "실행이 끝날 때까지 진행 상황을 출력하며 기다린 뒤 지표를 출력합니다.",
     "help.eval.runs": "최근 평가 실행을 최신순으로 보여줍니다.",

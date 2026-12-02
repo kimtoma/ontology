@@ -870,6 +870,41 @@ def samples_load(
     typer.echo(msg("ops.samples_next"))
 
 
+@samples_app.command("try", help=msg("help.samples.try"))
+def samples_try(
+    set_name: str = typer.Argument("quickstart", help=msg("help.samples.load.set")),
+    wait: bool = typer.Option(True, "--wait/--no-wait", help=msg("help.samples.try.wait")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    """The same path as the UI's "Try with sample data": POST /samples/try on the running
+    service (it owns the build), then follow the run."""
+    started = _guard(lambda: _service().call("POST", "/samples/try", json={"set": set_name}))
+    run_id = started["run_id"]
+    if not as_json:
+        typer.echo(msg("ops.try_started", id=run_id))
+    if not wait:
+        if as_json:
+            _json(started)
+        return
+    t0, last = time.monotonic(), ""
+    while True:
+        run = _guard(lambda: _service().call("GET", f"/runs/{run_id}"))
+        if not as_json and run["status"] != last:
+            last = run["status"]
+            typer.echo(msg("ops.try_progress", status=last, seconds=int(time.monotonic() - t0)))
+        if run["status"] not in ("running", "queued", "pending"):
+            break
+        time.sleep(EVAL_POLL_S)
+    if as_json:
+        _json(run)
+    elif run["status"] == "succeeded":
+        typer.echo(msg("ops.try_done"))
+    else:
+        typer.echo(msg("ops.try_failed", id=run_id, status=run["status"]), err=True)
+    if run["status"] != "succeeded":
+        raise typer.Exit(code=1)
+
+
 # --- exports ------------------------------------------------------------------------
 
 exports_app = typer.Typer(help=msg("help.exports"), no_args_is_help=True)
@@ -3290,8 +3325,11 @@ def eval_remove(
 
 
 @eval_app.command("sample", help=msg("help.eval.sample"))
-def eval_sample(as_json: bool = _JSON) -> None:
-    body = _eval_call("POST", "/eval/sample")
+def eval_sample(
+    set_name: str = typer.Option(None, "--set", help=msg("help.eval.sample.set")),
+    as_json: bool = _JSON,
+) -> None:
+    body = _eval_call("POST", "/eval/sample", {"set": set_name} if set_name else None)
     if as_json:
         _json(body)
         return

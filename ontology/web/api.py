@@ -1317,6 +1317,25 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         )
         return loaded
 
+    @router.post("/samples/try", status_code=202)
+    async def try_samples(request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """One click from an empty project to a built sample ontology: register the set,
+        load its evaluation set, start the build with recorded answers replayed
+        (:mod:`ontology.web.providers.replay`; a miss is a live call)."""
+        for permission in ("sources.write", "runs.start", "playground.manage"):
+            ctx.require(permission)
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise ApiError(400, "invalid_body", "the body must be a JSON object") from exc
+        if not isinstance(body, dict):
+            raise ApiError(400, "invalid_body", "the body must be a JSON object")
+        out = await anyio.to_thread.run_sync(_try_samples, api, body, ctx)
+        await anyio.to_thread.run_sync(
+            lambda: ctx.audit("samples.try", target=str(body.get("set") or "")[:100])
+        )
+        return out
+
     # object types and objects (ontology/web/objects_api.py) -------------------------
     from ontology.web.objects_api import add_object_routes
 
@@ -1627,6 +1646,64 @@ def _load_samples(api: Api, body: dict[str, Any], view: ProjectStore) -> dict[st
         ],
         "messages": messages,
     }
+
+
+def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[str, Any]:
+    """The body of ``POST /samples/try`` (blocking). Checks first, so a refusal changes
+    nothing: a known set with an evaluation set, a chat provider that can answer (a replay
+    miss is a live call), an empty project."""
+    from ontology import onboarding
+    from ontology.ontology import evaluation as core
+    from ontology.web.providers.replay import replay_scope
+    from ontology.web.providers.router import Registry
+
+    view = ctx.store
+    name = body.get("set")
+    if not isinstance(name, str) or name not in onboarding.SAMPLE_SETS:
+        raise ApiError(
+            400,
+            "unknown_sample_set",
+            f"unknown sample set {name!r} (choose one of: {', '.join(onboarding.SAMPLE_SETS)})",
+        )
+    if name not in core.SAMPLE_EVAL_SETS:
+        raise ApiError(400, "unknown_sample_set", f"sample set {name!r} has no evaluation set")
+    try:
+        status = (api.providers or Registry(api.settings)).status()
+    except Exception as exc:  # noqa: BLE001 - reported as a refusal, not a crash
+        raise ApiError(
+            409, "provider_not_ready", f"the chat provider cannot be checked ({type(exc).__name__})"
+        ) from exc
+    if not status.ok:
+        raise ApiError(
+            409,
+            "provider_not_ready",
+            mask(status.detail or f"the chat provider {status.name} is not ready"),
+            remedy=mask(status.remedy) if status.remedy else "uv run onto doctor",
+        )
+    if view.list_sources():
+        raise ApiError(
+            409,
+            "project_not_empty",
+            "the project already has sources: try the sample on an empty one",
+        )
+    loaded = _load_samples(api, {"set": name}, view)  # 409 run_active while a build runs
+    claims = core.load_claims(core.sample_path(name))
+    made = view.evaluation().import_items(claims, ctx.actor)
+    added = {"added": made["added"], "skipped": made["skipped"]}
+    inner = _job_call(api, RunIn(kind="build"), view)
+    home = api.settings.home
+
+    def call(fn: Any, store: Any) -> Any:
+        with replay_scope(home, name):
+            return inner(fn, store)
+
+    try:
+        run_id = api.runs.start("build", WORKSPACE, call, project=ctx.id)
+    except RunStartError as exc:
+        code = {409: "run_active", 503: "backend_unavailable"}.get(exc.status, "run_not_started")
+        raise ApiError(exc.status, code, mask(str(exc))) from exc
+    ctx.audit("run.start", target=run_id, detail={"kind": "build", "replay": name})
+    return {"run_id": run_id, "set": name, "sources": loaded["sources"], "eval": added}
 
 
 def _validation_text(exc: Exception) -> str:

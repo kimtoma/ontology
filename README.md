@@ -103,6 +103,16 @@ The [guide](docs/GUIDE.md#3-before-you-start) has a checklist with "how to check
   `--resume` continues an interrupted build, `--replace` replaces sources of the same name
   that hold other data, and `--no-open` keeps the browser closed. Then look at
   **Ontology → Graph → Playground**.
+- **Try with sample data** (about 2 minutes): on an empty project the setup page has one
+  card, **Try with sample data**, and the New project dialog has a **Start with sample data**
+  checkbox. It registers the quickstart sample, loads its 20 labelled claims and builds with
+  the model calls answered from recorded answers (a real build, so the result is
+  yours to rebuild; calls without a recording go to your chat provider). When it is done
+  you can ask a question, run the evaluation or explore the ontology. The same from a
+  terminal: `uv run onto samples try` (on the running service) or `uv run onto demo --fast`.
+  Recorded answers are not cached: **Build again** asks your own provider. Maintainers
+  record the file with `scripts/record_sample_replay.py` (see
+  [ARCHITECTURE](docs/ARCHITECTURE.md#recorded-answers-for-the-sample-build)).
 
 <details>
 <summary>Manual steps (what init/demo do)</summary>

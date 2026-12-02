@@ -1135,3 +1135,34 @@ def test_down_containers_with_nothing_recorded(compose_fakes):
     res = runner.invoke(app, ["down", "--containers"])
     assert res.exit_code == 0 and events == ["supervisor down"]
     assert "none recorded" in res.output
+
+
+def test_demo_fast_builds_inside_a_replay_scope_and_loads_the_eval_set(
+    demo_env, isolated_env, monkeypatch
+):
+    from ontology import cli_ops
+    from ontology.config import Settings
+    from ontology.web.providers import replay
+
+    seen: dict = {}
+    home = Settings.from_env().home
+
+    def fake_build(source, resume, no_cache):
+        scope = replay.active_scope(home)
+        seen["scope"] = scope.set_name if scope else None
+
+    class FakeService:
+        def call(self, method, path, **kw):
+            seen["eval"] = (method, path, kw)
+
+    monkeypatch.setattr(cli, "build", fake_build)
+    monkeypatch.setattr(cli_ops, "_service", lambda: FakeService())
+    res = CliRunner().invoke(app, ["demo", "--no-open", "--fast"])
+    assert res.exit_code == 0, res.output
+    assert seen["scope"] == "quickstart"
+    assert seen["eval"] == ("POST", "/eval/sample", {"json": {"set": "quickstart"}})
+    assert "recorded answers used" in res.output
+    assert replay.active_scope(home) is None
+    seen.clear()  # without --fast: no scope, no eval call
+    assert CliRunner().invoke(app, ["demo", "--no-open", "--replace"]).exit_code == 0
+    assert seen["scope"] is None and "eval" not in seen

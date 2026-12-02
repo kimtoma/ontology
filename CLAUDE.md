@@ -31,6 +31,8 @@ uv sync                                              # Python 3.12 deps (uv)
 uv run onto init --yes --provider claude             # .env, setup, starts Postgres/Ollama in Docker
 #   if missing (ONTOLOGY_COMPOSE_SERVICES), services, quickstart sample (--no-demo skips it)
 uv run onto demo --set quickstart --no-open          # up, register samples, build, export
+#   --fast: build from recorded model answers (ontology/samples_data/llm_replay); `onto samples try`
+#   is the same on the running service; re-record with scripts/record_sample_replay.py
 uv run onto ui                                       # http://127.0.0.1:7800/ui/ (ONTOLOGY_PORT)
 uv run onto doctor                                   # every check with a remedy
 uv run ontology doctor                               # `onto` is a short alias of `ontology`

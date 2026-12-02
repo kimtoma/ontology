@@ -97,6 +97,14 @@ uv run onto init        # starts Postgres/Ollama in Docker when needed, picks a 
   소요 시간을 보여 주며 빌드하고, 내보내기를 하고 웹 UI를 엽니다. `--resume`은 중단된 빌드를
   이어 가고, `--replace`는 같은 이름에 다른 데이터를 가진 소스를 교체하며, `--no-open`은
   브라우저를 열지 않습니다. 그다음 **온톨로지 → 그래프 → 플레이그라운드** 순서로 살펴보세요.
+- **샘플 데이터로 바로 해 보기**(약 2분): 빈 프로젝트의 시작 페이지에 **샘플 데이터로 바로 해 보기**
+  카드가 하나 있고, 새 프로젝트 대화상자에는 **샘플 데이터로 시작** 체크박스가 있습니다. quickstart
+  샘플을 등록하고 라벨 붙은 주장 20건을 불러온 뒤, 모델 호출을 녹화된 답으로 처리하며 빌드합니다
+  (실제 빌드이므로 결과를 다시 만들 수 있고, 녹화에 없는 호출은 내 채팅 제공자로 갑니다). 끝나면
+  질문하기, 평가 실행, 온톨로지 둘러보기로 이어집니다. 터미널에서는 `uv run onto samples try`(실행 중인
+  서비스에서) 또는 `uv run onto demo --fast`입니다. 녹화된 답은 캐시에 저장하지 않으므로 **다시 만들기**는
+  내 제공자에게 묻습니다. 관리자는 `scripts/record_sample_replay.py`로 녹화 파일을 만듭니다
+  ([ARCHITECTURE](docs/ARCHITECTURE.md#recorded-answers-for-the-sample-build) 참고).
 
 <details>
 <summary>수동 단계 (init/demo가 하는 일)</summary>

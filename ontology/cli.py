@@ -1860,12 +1860,24 @@ def _print_step_times(store, since: str) -> None:
         typer.echo("\n".join("  " + line for line in _table(header, rows).splitlines()))
 
 
+def _demo_load_eval(set_name: str) -> None:
+    """``demo --fast``: the sample's evaluation set, through the running service (best
+    effort: the demo itself has succeeded)."""
+    from ontology import cli_ops
+
+    try:
+        cli_ops._service().call("POST", "/eval/sample", json={"set": set_name})
+    except Exception as exc:  # noqa: BLE001 - never fails the demo
+        typer.echo(msg("demo.eval_skipped", error=type(exc).__name__), err=True)
+
+
 @app.command(help=msg("help.demo"))
 def demo(
     set_name: str = typer.Option("quickstart", "--set", help=msg("help.demo.set")),
     no_open: bool = typer.Option(False, "--no-open", help=msg("help.demo.no_open")),
     resume: bool = typer.Option(False, "--resume", help=msg("help.demo.resume")),
     replace: bool = typer.Option(False, "--replace", help=msg("help.demo.replace")),
+    fast: bool = typer.Option(False, "--fast", help=msg("help.demo.fast")),
 ) -> None:
     """Run the whole pipeline on a sample set: start the services, register the sample
     sources, build, export and open the web UI."""
@@ -1926,7 +1938,17 @@ def demo(
     build_since = now_iso()
     build_started = time.monotonic()
     try:
-        build(source=[s.name for s in samples], resume=resume, no_cache=False)
+        if fast:  # recorded model answers where there are any (misses are live calls)
+            from ontology.web.providers.replay import replay_scope
+
+            with replay_scope(settings.home, set_name) as replay_stats:
+                build(source=[s.name for s in samples], resume=resume, no_cache=False)
+            typer.echo(
+                msg("demo.replayed", replayed=replay_stats.replayed, total=replay_stats.total)
+            )
+            _demo_load_eval(set_name)
+        else:
+            build(source=[s.name for s in samples], resume=resume, no_cache=False)
     except typer.Exit as exc:
         _print_step_times(store, build_since)
         if exc.exit_code:

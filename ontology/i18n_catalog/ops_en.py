@@ -142,6 +142,12 @@ MESSAGES: dict[str, str] = {
         "add --replace to replace them (their databases and extracted concepts are deleted)"
     ),
     "ops.samples_next": "next: `uv run onto build`",
+    "help.samples.try": "Load a sample and its eval set, build from recorded answers.",
+    "ops.try_started": "sample build {id} started",
+    "ops.try_progress": "  {status} ({seconds}s)",
+    "ops.try_done": "ready: ask a question (`uv run onto playground chat`), run the evaluation (`uv run onto eval run --wait`) or open the UI.",
+    "ops.try_failed": "the sample build {status}: see `uv run onto runs logs {id}`",
+    "help.samples.try.wait": "Wait for the build to finish (default).",
     "ops.bad_revision": "revision must be a number like 3 or r0003, got {value!r}",
     "ops.no_exports": "no exports yet: run `uv run onto export`",
     "ops.conversation": "conversation {id} (continue with --conversation {id})",
@@ -383,7 +389,11 @@ MESSAGES: dict[str, str] = {
     "help.eval.file": "The .json or .csv file.",
     "help.eval.remove": "Remove an item from the evaluation set.",
     "help.eval.item_id": "The item id (evi_...).",
-    "help.eval.sample": "Load the 40 labelled claims of the hanbit sample into this project.",
+    "help.eval.sample": (
+        "Load the labelled claims of a sample set (--set; default: the registered sample, "
+        "else hanbit's 40) into this project."
+    ),
+    "help.eval.sample.set": "Sample set: quickstart | hanbit.",
     "help.eval.run": "Run the whole set against the latest revision (through the running service).",
     "help.eval.wait": "Wait for the run to end, printing its progress, then print the metrics.",
     "help.eval.runs": "List recent evaluation runs, newest first.",

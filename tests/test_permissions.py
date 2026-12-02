@@ -170,6 +170,10 @@ ROUTES = [
     ("POST", f"{BETA}/eval/items/import", {"items": []}, "playground.manage"),
     ("DELETE", f"{BETA}/eval/items/evi_x", None, "playground.manage"),
     ("POST", f"{BETA}/eval/sample", None, "playground.manage"),
+    ("POST", f"{BETA}/eval/sample", {"set": "quickstart"}, "playground.manage"),
+    ("POST", f"{BETA}/samples/try", {"set": "nope"}, "sources.write"),
+    # samples/try also needs runs.start and playground.manage: the same role (editor), pinned
+    # by test_samples_try_permissions_share_one_role
     ("POST", f"{BETA}/eval/runs", None, "playground.manage"),
     ("GET", f"{BETA}/eval/runs", None, "playground.ask"),
     ("GET", f"{BETA}/eval/runs/evr_x", None, "playground.ask"),
@@ -735,3 +739,12 @@ def test_off_mode_is_open_as_before(isolated_env):
     c.patch(BETA, json={"name": "B"})
     entry = Accounts(Store.for_home(settings.home)).list_audit(action="project.rename")[0]
     assert entry["actor"] == "local"
+
+
+def test_samples_try_permissions_share_one_role():
+    """POST /samples/try checks these three in a row; the matrix row names the first, so
+    they must stay the same role for it to say who may call the route."""
+    from ontology.web.projects import PROJECT_PERMISSIONS
+
+    roles = {PROJECT_PERMISSIONS[p] for p in ("sources.write", "runs.start", "playground.manage")}
+    assert roles == {"editor"}

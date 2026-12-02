@@ -9,6 +9,24 @@ behaviour).
 
 ### Added
 
+- **Try with sample data**: one click on an empty project (a card on the setup page, or the
+  new **Start with sample data** checkbox of the New project dialog) registers the
+  quickstart sample, loads a matching 20-claim evaluation set and builds it in about two
+  minutes by **replaying recorded model answers through a real build** (not a restored
+  database). `POST /api/samples/try` (needs `sources.write`, `runs.start` and
+  `playground.manage`; 409 `project_not_empty`, `provider_not_ready`, `run_active`),
+  `onto samples try`, `onto demo --fast`, `onto eval sample --set`, and `POST /api/eval/sample`
+  takes an optional `set` (default: the registered sample set, else hanbit). The replay
+  store (`ontology/samples_data/llm_replay/<set>.jsonl.gz`, read-only, keyed by a normalised
+  request hash without provider, model or version) is consulted only while a sample build
+  runs, after the normal cache; a miss is a live call, so an absent or stale file only makes
+  the build slower. Replayed answers are not cached: a rebuild asks your own provider.
+  `scripts/record_sample_replay.py` records the file (`ONTOLOGY_LLM_RECORD=<file>` makes
+  the router append every good answer). The playground opens with `?q=<question>` prefilled.
+- The alignment judge prompt names candidates `t1`..`tN` instead of random engine Term ids
+  (prompt version 3; an unknown id is "no match"). Existing projects re-judge their concepts
+  on the next build.
+
 - The **Evaluation** page (`/eval`, **평가**, after Playground; nine pages now): a project keeps a set of
   labelled claims and runs all of them through the claim check in one background batch against
   the latest revision, with accuracy, precision and recall of `supported`, made-up citations,

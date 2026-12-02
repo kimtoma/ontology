@@ -12,7 +12,7 @@ it against an instance you do not own.
 
 For each run it prints the wall time, every step line the build logged (``[i/n] step:
 outcome (Xs)`` in ``<home>/logs/jobs.log``) and the router calls of that run from
-``<home>/logs/service.log`` (each call's line ends with ``cache=hit|miss|off|stream``):
+``<home>/logs/service.log`` (each call's line ends with ``cache=hit|miss|off|stream|replay``):
 calls, hits, misses and the hit rate. ``--cold`` passes ``--no-cache`` to the first run,
 so it asks the model for everything without touching the cache (the second run then
 shows the cache filled by earlier builds, not by the first run); to measure from an empty
@@ -30,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 
 STEP_RE = re.compile(r"\[(\d+)/(\d+)\] (\S+): (\w+) \(([\d.]+)s\)")
-CALL_RE = re.compile(r"ontology\.providers: (\S+) (\S+): .*cache=(hit|miss|off|stream)\b")
+CALL_RE = re.compile(r"ontology\.providers: (\S+) (\S+): .*cache=(hit|miss|off|stream|replay)\b")
 
 
 def read_from(path: Path, offset: int) -> str:

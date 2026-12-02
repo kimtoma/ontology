@@ -958,6 +958,32 @@ def test_samples_load_uses_the_running_service(isolated_env, monkeypatch):
     assert seen[0].url.path == "/api/samples/load"
 
 
+def test_samples_try_posts_and_follows_the_run(isolated_env, monkeypatch):
+    monkeypatch.setattr("ontology.cli_ops.EVAL_POLL_S", 0)
+    states = iter(["running", "succeeded"])
+
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(
+                202, json={"run_id": "20260101T000000Z-abcdef", "set": "quickstart"}
+            )
+        return httpx.Response(200, json={"status": next(states)})
+
+    seen = _mock(monkeypatch, handler)
+    res = runner.invoke(app, ["samples", "try"])
+    assert res.exit_code == 0, res.output
+    assert json.loads(seen[0].content) == {"set": "quickstart"}
+    assert seen[0].url.path == "/api/samples/try"
+    assert seen[1].url.path == "/api/runs/20260101T000000Z-abcdef"
+    assert "ready" in res.output
+    refused = _mock(
+        monkeypatch,
+        lambda r: httpx.Response(409, json={"error": "project_not_empty", "detail": "not empty"}),
+    )
+    res = runner.invoke(app, ["samples", "try", "quickstart"])
+    assert res.exit_code == 1 and "project_not_empty" in res.output and refused
+
+
 def test_exports_get_into_a_directory(exports, tmp_path):
     missing = tmp_path / "nope"
     res = runner.invoke(app, ["exports", "get", "2", "report.md", "--out", f"{missing}/"])

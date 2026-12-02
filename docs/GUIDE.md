@@ -118,6 +118,14 @@ numbers). The
 
 ![Get started page after the demo](screenshots/home.png)
 
+**Prefer one click?** On an empty project the start page has a **Try with sample data**
+card (about 2 minutes). It loads the same sample company, a ready-made set of 20 labelled
+claims for the Evaluation page, and builds the ontology from recorded model answers instead
+of waiting for the model. When it finishes you can **Ask a question**, **Run evaluation** or
+**Explore the ontology**. The result is a normal build you can rebuild: the next build asks
+your own provider. In a terminal: `uv run onto samples try` or `uv run onto demo --fast`.
+The New project dialog has the same option as **Start with sample data**.
+
 ## 2. Words we use
 
 | Word | In plain language |

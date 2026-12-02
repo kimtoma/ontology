@@ -21,6 +21,15 @@ MIN_PRECISION = 0.9
 MAX_NOTE_CHARS = 500
 #: The hanbit sample's labelled claims, packaged with the library.
 SAMPLE_PATH = Path(__file__).resolve().parent.parent / "samples_data" / "verify_eval_hanbit.json"
+#: The sample sets that ship a labelled evaluation set (``verify_eval_<set>.json``).
+SAMPLE_EVAL_SETS = ("quickstart", "hanbit")
+
+
+def sample_path(set_name: str) -> Path:
+    """The packaged labelled claims of sample set *set_name* (ValueError for another)."""
+    if set_name not in SAMPLE_EVAL_SETS:
+        raise ValueError(f"no evaluation set for sample set {set_name!r}")
+    return SAMPLE_PATH.with_name(f"verify_eval_{set_name}.json")
 
 
 def clean_item(raw: Any) -> dict[str, str]:

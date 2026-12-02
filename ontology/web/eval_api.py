@@ -130,8 +130,31 @@ def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.E
             jobs.live.pop(run_id, None)
 
 
+def sample_eval_sets(api: Any, ctx: Any, requested: Any = None) -> list[str]:
+    """The sample sets whose claims to import: *requested* (400 ``unknown_sample_set`` when it
+    has no evaluation set), else every registered sample set that has one, else ``hanbit``."""
+    from ontology import onboarding
+    from ontology.web.api import ApiError
+
+    if requested is not None:
+        if not isinstance(requested, str) or requested not in core.SAMPLE_EVAL_SETS:
+            raise ApiError(
+                400,
+                "unknown_sample_set",
+                f"no evaluation set for {str(requested)[:40]!r} "
+                f"(choose one of: {', '.join(core.SAMPLE_EVAL_SETS)})",
+            )
+        return [requested]
+    registered = [
+        s["set"]
+        for s in onboarding.list_sample_sets(api.settings, ctx.store)
+        if s["registered"] and s["set"] in core.SAMPLE_EVAL_SETS
+    ]
+    return registered or ["hanbit"]
+
+
 def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
-    from fastapi import Depends
+    from fastapi import Body, Depends
 
     from ontology.web.api import ApiError
     from ontology.web.projects import ProjectContext
@@ -213,11 +236,20 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         return {"deleted": item_id}
 
     @router.post("/eval/sample")
-    def load_sample(ctx: ProjectContext = Ctx) -> dict[str, Any]:
-        """The 40 labelled claims of the hanbit sample (duplicates skipped)."""
+    def load_sample(
+        body: dict[str, Any] | None = Body(default=None), ctx: ProjectContext = Ctx
+    ) -> dict[str, Any]:
+        """The labelled claims of a sample set (duplicates skipped): the body's ``set``, else
+        the registered sample sets', else hanbit's 40 claims."""
         ctx.require("playground.manage")
-        out = import_into(ctx, core.load_claims())
-        ctx.audit("eval.item.import", detail={"source": "sample", "added": out["added"]})
+        names = sample_eval_sets(api, ctx, (body or {}).get("set"))
+        raw: list[Any] = []
+        for name in names:
+            raw += core.load_claims(core.sample_path(name))
+        out = import_into(ctx, raw)
+        ctx.audit(
+            "eval.item.import", detail={"source": "sample", "sets": names, "added": out["added"]}
+        )
         return out
 
     @router.post("/eval/runs", status_code=202)

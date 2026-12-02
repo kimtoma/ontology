@@ -34,6 +34,12 @@ MESSAGES: dict[str, str] = {
     "help.demo.set": "Sample set: quickstart (small) | hanbit (full company).",
     "help.demo.no_open": "Do not open the web UI.",
     "help.demo.resume": "Continue the latest build, keeping its succeeded steps.",
+    "help.demo.fast": (
+        "Answer the build's model calls from recorded answers where the sample has them "
+        "(much faster; calls without a recording are live)."
+    ),
+    "demo.replayed": "recorded answers used: {replayed} of {total} model calls",
+    "demo.eval_skipped": "evaluation set not loaded ({error}): `uv run onto eval sample --set quickstart`",
     "help.demo.replace": (
         "Replace sources that use a sample name with other data (deletes their database "
         "and extracted concepts) without asking."

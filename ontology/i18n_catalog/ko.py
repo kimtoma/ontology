@@ -27,6 +27,12 @@ MESSAGES: dict[str, str] = {
     "help.demo.set": "샘플 세트: quickstart (소형) | hanbit (가상 회사 전체).",
     "help.demo.no_open": "웹 UI를 열지 않음.",
     "help.demo.resume": "가장 최근 빌드를 이어서 실행 (성공한 단계는 유지).",
+    "help.demo.fast": (
+        "샘플에 녹화된 답이 있으면 빌드의 모델 호출을 그 답으로 처리합니다 "
+        "(훨씬 빠름, 녹화에 없는 호출은 실제 호출)."
+    ),
+    "demo.replayed": "녹화된 답 사용: 모델 호출 {total}건 중 {replayed}건",
+    "demo.eval_skipped": "평가 세트를 불러오지 못했습니다 ({error}): `uv run onto eval sample --set quickstart`",
     "help.demo.replace": (
         "같은 이름의 다른 소스를 묻지 않고 교체합니다. 그 데이터베이스와 추출된 개념은 삭제됩니다."
     ),

@@ -876,6 +876,44 @@ the structured loaders import), `DOCUMENT_NATIVE_SUFFIXES`, `DOCUMENT_KORDOC_SUF
 UI derives its upload `accept` lists, hints and file-by-file preview from it (a copy in
 `ui/src/test/fixtures/formats.json` is checked against it by `tests/test_ui_formats_fixture.py`).
 
+### Recorded answers for the sample build
+
+`web/providers/replay.py`, `POST /api/samples/try`. A build is almost all LLM calls and every
+one passes the `/v1` router, so "Try with sample data" replays recorded answers **through a
+real build** (sources, Postgres, engine compile, extraction, alignment, merge and snapshot all
+run; only the model call is answered from a file).
+
+- **Store**: `ontology/samples_data/llm_replay/<set>.jsonl.gz`, shipped, read-only, one row
+  per request: `k` (key), `c` (answer text), `tc` (tool calls). The key is the sha256 of the
+  canonical request body minus `NOT_IN_KEY`: no package version, provider, model or endpoint,
+  so one file serves every provider (CLI providers rebuild a `ChatResponse`, passthroughs a
+  `chat.completion` body, which must pass `passthrough_storable`). Normalised first: UUIDs
+  (engine Term ids) become `<id1>`, `<id2>` in order of appearance, and `ontology_src_<slug>__`
+  database prefixes `<dbp1>`; stored answers use the same placeholders and get the replayed
+  request's own values back. Any prompt or schema change changes the body and misses.
+- **Scope**: replay runs only inside `replay_scope(home, set)`, a
+  `<home>/run/llm-replay/<pid>` marker (like the no-cache bypass, so it reaches the engine's
+  calls and works from the service's run thread or `onto demo --fast`). It also holds the
+  counters, logged at the end as `sample build replayed: n/m model calls`. The router order is
+  normal cache, then replay, then the live call; `X-Ontology-LLM-Cache: off` and `--no-cache`
+  disable replay, streaming requests are never replayed, and a replayed answer is **not**
+  written to the normal cache (a rebuild must ask the user's provider). A miss, or an absent
+  file, is a live call.
+- **Determinism**: the alignment prompt names candidates `t1`..`tN` (`prompt_candidates`) and
+  maps the answer back (`restore_term_id`; an unknown id is no match), since engine Term ids
+  are random per catalog database. `ALIGN_PROMPT_VERSION` is 3.
+- **Recorder**: `ONTOLOGY_LLM_RECORD=<file>` or a `record_scope` marker makes the router append
+  every good answer (cache hits too) to a JSONL file; `scripts/record_sample_replay.py` creates
+  a throw-away project, loads the set, builds with `--no-cache` under the marker, writes the
+  gzip with `write_store` and cleans up.
+- **Endpoint**: needs `sources.write`, `runs.start` and `playground.manage` (all editor);
+  refuses (nothing changed) an unknown set, a chat provider that is not ready
+  (`provider_not_ready`) and a project with sources (`project_not_empty`); then loads the
+  set (the same code as `/samples/load`, so a running build is `run_active`), imports
+  `samples_data/verify_eval_<set>.json` and starts a build run whose call is wrapped in the
+  scope. The UI (`components/sample-onboarding.tsx`) maps step names to seven friendly stages
+  (`lib/sample-try.ts`) and keeps the run id per project in `localStorage`.
+
 ## Onboarding (`ontology/onboarding.py`)
 
 The logic behind `init`, `demo`, `provider` and the samples API, without prompts (the CLI
