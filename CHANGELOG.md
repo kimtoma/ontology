@@ -105,6 +105,9 @@ the agent tools; the executable-ontology layer is removed entirely (see Removed)
 
 ### Fixed
 
+- Alignment retrieval text no longer contains the project's database name, so the same sources build the same candidates in every project (the quickstart sample gave 42 or 43 unaligned items depending on the slug); the recorded sample answers were re-recorded.
+- The audit log's action filter is served from a server-side registry of every action the service writes (`GET /api/audit/actions`), so evaluation, sample, playground, proposal and user actions can be filtered; a test fails when a new audit call is not registered.
+
 - Evaluation: a project's evaluation set holds at most 500 claims (409 `set_full`); a run is registered before its row is written, so a concurrent list can no longer close it as interrupted.
 - Recorded-answer replay: counters live outside the scope marker (a finished scope can no longer be revived), markers older than 6 hours are ignored, and the recorder never recreates a missing target folder.
 - Try with sample data: a retry works after the build failed to start, and the attempt is audited either way.
