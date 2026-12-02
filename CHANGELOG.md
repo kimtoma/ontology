@@ -82,6 +82,10 @@ claim check remain available from the CLI, the HTTP API and the agent tools.
 
 ### Fixed
 
+- Evaluation: a project's evaluation set holds at most 500 claims (409 `set_full`); a run is registered before its row is written, so a concurrent list can no longer close it as interrupted.
+- Recorded-answer replay: counters live outside the scope marker (a finished scope can no longer be revived), markers older than 6 hours are ignored, and the recorder never recreates a missing target folder.
+- Try with sample data: a retry works after the build failed to start, and the attempt is audited either way.
+
 - The Graph detail card takes its connections from the selected node's own neighbourhood and
   renders once the concept detail and the connections are both in, so a group no longer
   appears and vanishes or pushes another out of view.

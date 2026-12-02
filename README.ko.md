@@ -1031,8 +1031,8 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | 메서드와 경로(`/api/projects/{project}` 아래, 기본 프로젝트는 `/api/...`) | 용도 |
 |---|---|
 | `GET /eval/items` | `{items: [{id, claim, expected, note, created_by, created_at}], count}`. |
-| `POST /eval/items` | `{claim, expected, note?}`(주장 1~500자): 201과 항목; 400 `invalid_item`, 409 `duplicate_claim`. |
-| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}`(최대 500개, 초과 시 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; 중복은 건너뜁니다. |
+| `POST /eval/items` | `{claim, expected, note?}`(주장 1~500자): 201과 항목; 400 `invalid_item`, 409 `duplicate_claim`, 409 `set_full`(프로젝트당 주장은 최대 500개). |
+| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}`(최대 500개, 초과 시 400 `too_many_items`): `{added, skipped, invalid: [{index, detail, code?}], count}`; 중복은 건너뛰고, 프로젝트당 500개 상한을 넘는 주장은 `invalid`에 `code: "set_full"`로 돌아옵니다. |
 | `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
 | `POST /eval/sample` | `{set?}`: 샘플 세트의 라벨 붙은 주장을 불러옵니다(`hanbit` 40건, `quickstart` 20건, `ontology/samples_data/verify_eval_<set>.json`). `set`이 없으면 등록된 모든 샘플 세트의 것, 없으면 한빛의 것입니다. 응답은 가져오기와 같습니다. |
 | `POST /eval/runs` | 202 `{run}`; 400 `not_built`(리비전 없음)·`no_items`, 409 `run_in_progress`(`run_id`). |

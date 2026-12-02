@@ -1118,8 +1118,8 @@ deleting an item keeps old runs readable). All routes need `playground.ask` to r
 | Method and path (under `/api/projects/{project}`; `/api/...` for the default project) | Purpose |
 |---|---|
 | `GET /eval/items` | `{items: [{id, claim, expected, note, created_by, created_at}], count}`. |
-| `POST /eval/items` | `{claim, expected, note?}` (claim 1-500 characters): 201 with the item; 400 `invalid_item`, 409 `duplicate_claim`. |
-| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}` (at most 500; 400 `too_many_items`): `{added, skipped, invalid: [{index, detail}], count}`; duplicates are skipped. |
+| `POST /eval/items` | `{claim, expected, note?}` (claim 1-500 characters): 201 with the item; 400 `invalid_item`, 409 `duplicate_claim`, 409 `set_full` (a project keeps at most 500 claims). |
+| `POST /eval/items/import` | `{items: [{claim, expected, note?}]}` (at most 500; 400 `too_many_items`): `{added, skipped, invalid: [{index, detail, code?}], count}`; duplicates are skipped, claims past the 500-claim cap of a project come back in `invalid` with `code: "set_full"`. |
 | `DELETE /eval/items/{id}` | `{deleted}`; 404 `unknown_item`. |
 | `POST /eval/sample` | `{set?}`: loads the labelled claims of a sample set (`hanbit`: 40, `quickstart`: 20, from `ontology/samples_data/verify_eval_<set>.json`); without `set`, those of every registered sample set, else hanbit's. Same answer as the import. |
 | `POST /eval/runs` | 202 `{run}`; 400 `not_built` (no revision) or `no_items`, 409 `run_in_progress` (`run_id`). |
