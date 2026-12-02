@@ -24,9 +24,11 @@ export interface NeighbourGroup { key: string; title: string; nodes: GNode[] }
 
 /** Detail of a graph node: its own fields, then the concept detail (`/api/ontology/concepts/{id}`:
     alignments, relations, evidence quotes) of the node, when it is a concept. */
-export function GraphDetail({ node, neighbours, onSelect, onExpand, onExplore, isCenter, onClose }: {
+export function GraphDetail({ node, neighbours, neighboursPending = false, onSelect, onExpand, onExplore, isCenter, onClose }: {
   node: GNode
   neighbours: NeighbourGroup[]
+  /** the node's connections are still loading: a same-size placeholder holds their place */
+  neighboursPending?: boolean
   onSelect: (id: string) => void
   /** 3D view: "Neighbours only" */
   onExpand?: (id: string) => void
@@ -104,6 +106,13 @@ export function GraphDetail({ node, neighbours, onSelect, onExpand, onExplore, i
         q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} />
           : !q.data ? <div className="grid gap-3"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-20" /></div>
             : <ConceptBody c={q.data} omitBasics onOpen={onSelect} />
+      )}
+      {neighboursPending && (
+        // heading line + about three rows of chips, like a loaded group
+        <div className="grid gap-2" data-neighbours-loading aria-hidden>
+          <Skeleton className="h-5 w-40" />
+          <div className="grid gap-1.5"><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>
+        </div>
       )}
       {neighbours.filter((g) => g.nodes.length).map((g) => (
         <Section key={g.key} title={g.title} id={`neighbours-${g.key}`}>

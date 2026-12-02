@@ -124,6 +124,30 @@ const nodesShown = (el: HTMLElement) => [...el.querySelectorAll("[data-node]")].
 let router: ReturnType<typeof renderRouted>["router"]
 const search = () => new URLSearchParams(router.state.location.search)
 
+describe("Explore detail card on a truncated graph", () => {
+  const TRUNC = { ...RICH, truncated: true }
+
+  it("holds a same-size placeholder, then shows the connections once, from the node's own neighbourhood", async () => {
+    const { calls } = await renderGraph("/graph", TRUNC, { "GET /ontology/graph/neighborhood": hoodRoute(RICH as GraphJson) })
+    const detail = await screen.findByText("Contract", { selector: "h2" })
+    const card = detail.closest("#graph-detail")!
+    const groups = () => [...card.querySelectorAll("[data-section^=neighbours-]")].map((e) => e.getAttribute("data-section"))
+    await waitFor(() => expect(groups()).toContain("neighbours-document"))
+    expect(card.querySelector("[data-neighbours-loading]")).toBeNull()
+    // the card asks for the selected node's depth-1 neighbourhood, whatever the scene's depth is
+    const asks = calls.filter((c) => c.path === "/ontology/graph/neighborhood")
+      .map((c) => new URL(c.url, "http://x").searchParams)
+    expect(asks.some((p) => p.get("id") === "t1" && p.get("depth") === "1")).toBe(true)
+    const before = groups()
+    // the scene changes (a deeper neighbourhood arrives): the card's groups are not rebuilt
+    await router.navigate("/graph?depth=2", { replace: true })
+    await screen.findByTestId("explore")
+    await waitFor(() => expect(calls.some((c) => new URL(c.url, "http://x").searchParams.get("depth") === "2")).toBe(true))
+    expect(groups()).toEqual(before)
+    expect(card.querySelector("[data-neighbours-loading]")).toBeNull()
+  })
+})
+
 describe("Explore (default view)", () => {
   it("centers on the most connected Term and opens its card", async () => {
     await renderGraph("/graph", RICH)

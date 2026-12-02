@@ -519,6 +519,26 @@ export default function GraphPage() {
     for (const [id, n] of fullById) byId.set(id, n)
     return byId
   }, [truncated, exploreData, fullById, colorMode, theme])
+  // The detail card's "connected" groups come from one source that does not depend on the
+  // scene: the selected node's own exact neighbourhood (depth 1, the chosen relations) when the
+  // graph is truncated. They used to be read from the scene's neighbourhood (the center's, at
+  // the chosen depth): empty until that arrived, and rebuilt without the group when the scene
+  // moved to another center, so a section appeared and later vanished.
+  const serverNeighbours = truncated && view === "explore" && !!selectedId
+  const selQ = useQuery({
+    queryKey: keys.graphNeighborhood(selectedId ?? "", 1, relList.join(",")),
+    queryFn: () => api.graphNeighborhood(selectedId!, 1, relList),
+    enabled: serverNeighbours,
+    retry: retryServerErrors,
+  })
+  const neighboursPending = serverNeighbours && selQ.isPending
+  const selAdj = useMemo(() => (selQ.data ? adjacency(selQ.data) : null), [selQ.data])
+  const selById = useMemo(() => {
+    if (!selQ.data) return null
+    const byId = new Map(buildGraph(selQ.data, { layers: ALL_LAYERS, colorMode, theme }).nodes.map((n) => [n.id, n]))
+    for (const [id, n] of fullById) byId.set(id, n)
+    return byId
+  }, [selQ.data, fullById, colorMode, theme])
   const [trail, setTrail] = useState<Trail>({ ids: [], pos: -1 })
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
   useEffect(() => {  // the trail follows the center (the first one, or one set from outside)
@@ -697,8 +717,9 @@ export default function GraphPage() {
         .sort((a, b) => b.degree - a.degree)
       return [{ key: "all", title: t("graph.neighbours", { n: ns.length }), nodes: ns }]
     }
-    const linkAdj = view === "explore" ? exploreAdj : adj
-    const byId = view === "explore" ? exploreById : fullById
+    const own = view === "explore" && serverNeighbours && selAdj && selById
+    const linkAdj = own ? selAdj : view === "explore" ? exploreAdj : adj
+    const byId = own ? selById : view === "explore" ? exploreById : fullById
     const byRel = new Map<RelKind, Set<string>>()
     for (const a of linkAdj.get(selected.id) ?? []) {
       if (!byRel.has(a.rel)) byRel.set(a.rel, new Set())
@@ -713,7 +734,7 @@ export default function GraphPage() {
           : t("graph.connected.rel", { rel: relLabel(r), n: ns.length }),
       }
     })
-  }, [selected, view, built, nodeById, adj, fullById, exploreAdj, exploreById, t])
+  }, [selected, view, built, nodeById, adj, fullById, exploreAdj, exploreById, serverNeighbours, selAdj, selById, t])
 
   // desktop: the center's card is open on arrival
   const arrived = useRef(false)
@@ -921,7 +942,7 @@ export default function GraphPage() {
 
   // the mobile sheet brings its own close button
   const detail = selected && (
-    <GraphDetail node={selected} neighbours={neighbourGroups} onSelect={goTo}
+    <GraphDetail node={selected} neighbours={neighbourGroups} neighboursPending={neighboursPending} onSelect={goTo}
                  onExpand={view === "3d" ? expand : undefined} onExplore={recenter}
                  isCenter={view === "explore" && selected.id === center}
                  onClose={isMobile ? undefined : () => setSelectedId(null)} />
