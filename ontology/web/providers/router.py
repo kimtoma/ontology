@@ -22,7 +22,11 @@ Errors are OpenAI-style ``{"error": {message, type, code, remedy?}}``.
 
 Answers are cached (:mod:`ontology.web.providers.cache`): a request the router already
 answered well is replayed without a provider call (CLI hits never take a slot); the
-log line of each call ends with ``cache=hit|miss|off|stream``.
+log line of each call ends with ``cache=hit|miss|off|stream|replay``.
+
+During a sample build (:mod:`ontology.web.providers.replay`) a request the cache does not
+know is looked up in the sample's recorded answers (response header value ``replay``); with
+a recording active (``ONTOLOGY_LLM_RECORD``) every good answer is also written to it.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ontology.config import CHAT_MODEL_RE, CLI_MODEL_PREFIXES, CLI_PROVIDERS, Settings
 from ontology.web.providers import cache as llm_cache
+from ontology.web.providers import replay as llm_replay
 from ontology.web.providers.base import ProviderStatus
 from ontology.web.providers.ollama import OllamaProvider
 from ontology.web.providers.openai import OpenAIProvider
@@ -223,6 +228,30 @@ def _response_json(resp: ChatResponse) -> bytes:
     ).encode("utf-8")
 
 
+def _passthrough_body(model: str, answer: llm_replay.Answer) -> bytes:
+    """A recorded answer as the ``chat.completion`` body a passthrough would return."""
+    message: dict[str, Any] = {"role": "assistant", "content": answer.content}
+    if answer.tool_calls:
+        message["tool_calls"] = list(answer.tool_calls)
+    return json.dumps(
+        {
+            "id": "chatcmpl-replay",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": message,
+                    "finish_reason": "tool_calls" if answer.tool_calls else "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
 def _response_from_json(raw: bytes) -> ChatResponse | None:
     try:
         data = json.loads(raw)
@@ -300,6 +329,9 @@ def build_router(
                 )
             )
         key = None
+        replayable = request.headers.get(
+            llm_cache.HEADER, ""
+        ).strip().lower() != "off" and not llm_cache.bypass_active(settings.home)
         try:
             # schema admission (meta-validation, cycle walk): off the event loop
             chat = await asyncio.to_thread(parse_request, body, model)
@@ -317,7 +349,16 @@ def build_router(
                         hit.prompt_tokens,
                         hit.completion_tokens,
                     )
+                    await _record(body, hit.content)
                     return _cli_answer(chat, hit, name, cached=True)
+            if replayable:
+                recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
+                if recorded is not None and not recorded.tool_calls:
+                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                    answer = ChatResponse(
+                        content=recorded.content, model=model, schema_checked=True
+                    )
+                    return _cli_answer(chat, answer, name, cached=True, state="replay")
             resp = await until_disconnected(request, provider.complete(chat))
         except ClientGone:
             logger.info("%s call (%s) cancelled: the client disconnected", provider.name, model)
@@ -337,13 +378,28 @@ def build_router(
             f", list-price equivalent ${resp.cost_usd:.4f}" if resp.cost_usd is not None else "",
             "miss" if key else "off",
         )
-        if key and _cli_storable(chat, resp):
-            assert cache is not None
-            await cache.aput(key, provider.name, model, _response_json(resp))
+        if _cli_storable(chat, resp):
+            await _record(body, resp.content)
+            if key:
+                assert cache is not None
+                await cache.aput(key, provider.name, model, _response_json(resp))
         return _cli_answer(chat, resp, name, cached=False)
 
-    def _cli_answer(chat: ChatRequest, resp: ChatResponse, name: str, *, cached: bool) -> Response:
-        headers = {llm_cache.HEADER: "hit"} if cached else None
+    async def _record(
+        body: dict[str, Any], content: str, tool_calls: list[Any] | None = None
+    ) -> None:
+        if llm_replay.recording_target(settings.home) is not None:
+            await asyncio.to_thread(llm_replay.record, settings.home, body, content, tool_calls)
+
+    def _cli_answer(
+        chat: ChatRequest,
+        resp: ChatResponse,
+        name: str,
+        *,
+        cached: bool,
+        state: str = "hit",
+    ) -> Response:
+        headers = {llm_cache.HEADER: state} if cached else None
         if chat.stream:
             return Response(
                 content=to_sse(chat, resp, name), media_type="text/event-stream", headers=headers
@@ -369,9 +425,26 @@ def build_router(
             raw = await cache.aget(key)
             if raw is not None:
                 logger.info("%s %s: 0.0s, cache=hit", provider.name, model)
+                await _record_passthrough(body, raw)
                 return Response(
                     content=raw, media_type="application/json", headers={llm_cache.HEADER: "hit"}
                 )
+        if (
+            not body.get("stream")
+            and request.headers.get(llm_cache.HEADER, "").strip().lower() != "off"
+            and not llm_cache.bypass_active(settings.home)
+        ):
+            recorded = await asyncio.to_thread(llm_replay.lookup, settings.home, body)
+            if recorded is not None:
+                content = _passthrough_body(model, recorded)
+                check = payload or provider.payload(body)
+                if await asyncio.to_thread(llm_cache.passthrough_storable, check, content):
+                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                    return Response(
+                        content=content,
+                        media_type="application/json",
+                        headers={llm_cache.HEADER: "replay"},
+                    )
         resp = await provider.forward(body, request)
         state = "miss" if key else ("stream" if body.get("stream") else "off")
         logger.info(
@@ -386,8 +459,26 @@ def build_router(
             assert cache is not None
             content = bytes(resp.body or b"")
             if await asyncio.to_thread(llm_cache.passthrough_storable, payload, content):
+                await _record_passthrough(body, content)
                 await cache.aput(key, provider.name, model, content)
+        elif (
+            resp.status_code == 200
+            and not body.get("stream")
+            and not isinstance(resp, StreamingResponse)
+            and llm_replay.recording_target(settings.home) is not None
+        ):  # the cache is off but a recording is on
+            content = bytes(resp.body or b"")
+            check = payload or provider.payload(body)
+            if await asyncio.to_thread(llm_cache.passthrough_storable, check, content):
+                await _record_passthrough(body, content)
         return resp
+
+    async def _record_passthrough(body: dict[str, Any], raw: bytes) -> None:
+        try:
+            message = json.loads(raw)["choices"][0]["message"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return
+        await _record(body, str(message.get("content") or ""), message.get("tool_calls") or None)
 
     @router.get("/v1/models")
     async def models(request: Request) -> Response:

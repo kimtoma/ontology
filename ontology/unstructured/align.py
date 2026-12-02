@@ -748,10 +748,36 @@ def stale_auto_aliases(
     return stale, kept
 
 
+def positional_id(index: int) -> str:
+    """The id a candidate carries in the judge prompt: ``t1``..``tN`` (1-based)."""
+    return f"t{index}"
+
+
+def prompt_candidates(candidates: Sequence[TermInfo]) -> list[dict[str, Any]]:
+    """The candidate payloads of the judge prompt. The engine's Term ids are random per
+    catalog database, so the prompt names the candidates ``t1``..``tN`` instead: the same
+    request is then identical across databases (what the recorded-answer replay needs)."""
+    return [{**candidate_payload(t), "id": positional_id(i)} for i, t in enumerate(candidates, 1)]
+
+
+def restore_term_id(raw: AlignmentVerdict, candidates: Sequence[TermInfo]) -> AlignmentVerdict:
+    """*raw* with the positional id mapped back to the Term id. An id that names no
+    candidate becomes the empty string (no match), never a guess. (The exact id of a
+    candidate Term is also accepted: the prompt never shows it, but it names a candidate
+    unambiguously, so an answer carrying it stays valid.)"""
+    by_id = {positional_id(i): t.id for i, t in enumerate(candidates, 1)}
+    given = " ".join(str(raw.term_id or "").split())
+    real = {t.id for t in candidates}
+    resolved = by_id.get(given.casefold()) or (given if given in real else "")
+    return raw.model_copy(update={"term_id": resolved})
+
+
 def judge_concept(
     judge: Judge, concept: ConceptInfo, candidates: list[TermInfo]
 ) -> ValidatedVerdict:
-    raw = judge(concept_payload(concept), [candidate_payload(t) for t in candidates])
+    raw = restore_term_id(
+        judge(concept_payload(concept), prompt_candidates(candidates)), candidates
+    )
     verdict = validate_verdict(raw, {t.id: t.name for t in candidates})
     return apply_kind_guard(
         verdict, concept, next((t for t in candidates if t.id == verdict.term_id), None)

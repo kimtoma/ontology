@@ -96,7 +96,7 @@ def merge_json_system_prompt() -> str:
 # --- alignment judge ---------------------------------------------------------------------
 
 #: Part of the alignment cache key: bump when the prompt or payload changes.
-ALIGN_PROMPT_VERSION = "2"
+ALIGN_PROMPT_VERSION = "3"  # 3: candidates are named t1..tN, not by Term id
 
 ALIGN_SYSTEM_PROMPT = """\
 You align a business concept extracted from enterprise documents to the Terms of a semantic
