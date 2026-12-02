@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from ontology.ontology import evaluation as core
-from ontology.store.evaluation import DuplicateClaim, RunInProgress
+from ontology.store.evaluation import MAX_ITEMS, DuplicateClaim, RunInProgress, SetFull, new_run_id
 
 logger = logging.getLogger("ontology.eval")
 
@@ -168,19 +168,31 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     def swept(ctx: ProjectContext) -> Any:
         """The project's eval store after closing runs no job of this process works on."""
         store = store_of(ctx)
-        store.sweep(jobs.ids())
+        with jobs.lock:  # a run being started registers under this lock before it commits
+            store.sweep(set(jobs.live))
         return store
 
     def import_into(ctx: ProjectContext, raw: list[Any]) -> dict[str, Any]:
         good: list[dict[str, str]] = []
+        origin: list[int] = []
         invalid: list[dict[str, Any]] = []
         for i, entry in enumerate(raw):
             try:
                 good.append(core.clean_item(entry))
+                origin.append(i)
             except ValueError as exc:
                 invalid.append({"index": i, "detail": str(exc)})
         store = store_of(ctx)
         made = store.import_items(good, ctx.actor)
+        for pos in made["overflow"]:
+            invalid.append(
+                {
+                    "index": origin[pos],
+                    "code": "set_full",
+                    "detail": f"the evaluation set is full ({MAX_ITEMS} items)",
+                }
+            )
+        invalid.sort(key=lambda e: e["index"])
         return {
             "added": made["added"],
             "skipped": made["skipped"],
@@ -205,6 +217,10 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
             made = store_of(ctx).add_item(item["claim"], item["expected"], item["note"], ctx.actor)
         except DuplicateClaim as exc:
             raise ApiError(409, "duplicate_claim", "this claim is already in the set") from exc
+        except SetFull as exc:
+            raise ApiError(
+                409, "set_full", f"the evaluation set is full ({MAX_ITEMS} items)"
+            ) from exc
         ctx.audit("eval.item.add", target=made["id"], detail={"expected": made["expected"]})
         return made
 
@@ -262,21 +278,31 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         total = len(store.list_items())
         if total == 0:
             raise ApiError(400, "no_items", "the evaluation set is empty")
-        try:
-            run = store.start_run(revision, total, ctx.actor)
-        except RunInProgress as exc:
-            raise ApiError(
-                409, "run_in_progress", "an evaluation run is already running", run_id=exc.run_id
-            ) from exc
+        run_id = new_run_id()
         cancel = threading.Event()
-        thread = threading.Thread(
-            target=execute,
-            args=(api, ctx.store, run["id"], revision, cancel),
-            name=f"eval-{run['id']}",
-            daemon=True,
-        )
+        # Register before the row is committed: a concurrent sweep must see the run as live.
         with jobs.lock:
-            jobs.live[run["id"]] = (cancel, thread)
+            jobs.live[run_id] = (cancel, None)
+            try:
+                run = store.start_run(revision, total, ctx.actor, run_id=run_id)
+            except RunInProgress as exc:
+                jobs.live.pop(run_id, None)
+                raise ApiError(
+                    409,
+                    "run_in_progress",
+                    "an evaluation run is already running",
+                    run_id=exc.run_id,
+                ) from exc
+            except BaseException:
+                jobs.live.pop(run_id, None)
+                raise
+            thread = threading.Thread(
+                target=execute,
+                args=(api, ctx.store, run_id, revision, cancel),
+                name=f"eval-{run_id}",
+                daemon=True,
+            )
+            jobs.live[run_id] = (cancel, thread)
         thread.start()
         ctx.audit("eval.run.start", target=run["id"], detail={"revision": revision, "total": total})
         return {"run": run}

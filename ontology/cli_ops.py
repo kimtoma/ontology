@@ -3307,7 +3307,10 @@ def eval_import(
         _json(total)
         return
     typer.echo(_eval_import_text(total))
-    for bad in total["invalid"][:10]:
+    full = sum(1 for bad in total["invalid"] if bad.get("code") == "set_full")
+    if full:
+        typer.echo(msg("ops.eval_set_full", count=full), err=True)
+    for bad in [b for b in total["invalid"] if b.get("code") != "set_full"][:10]:
         typer.echo(f"  #{bad['index']}: {bad['detail']}", err=True)
 
 

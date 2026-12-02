@@ -134,6 +134,8 @@ MESSAGES: dict[str, str] = {
     "ops.bad_revision": "리비전은 3 또는 r0003 같은 숫자여야 합니다 (받은 값 {value!r})",
     "ops.no_exports": "아직 내보내기가 없습니다: `uv run onto export`를 실행하세요",
     "ops.conversation": "대화 {id} (이어 가려면 --conversation {id})",
+    "ops.error.set_full": "평가 세트가 가득 찼습니다(500건): `onto eval remove`로 먼저 일부를 지우세요",
+    "ops.eval_set_full": "평가 세트가 가득 찼습니다(500건): {count}건을 추가하지 못했습니다",
     "ops.error.no_structured_source": (
         "no_structured_source: 이 프로젝트에 빌드된 정형 데이터 소스(CSV, Excel, Parquet, "
         "데이터베이스)가 없습니다. 소스를 추가하고 `uv run onto build`를 실행한 뒤 "

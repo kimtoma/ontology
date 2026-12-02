@@ -151,6 +151,8 @@ MESSAGES: dict[str, str] = {
     "ops.bad_revision": "revision must be a number like 3 or r0003, got {value!r}",
     "ops.no_exports": "no exports yet: run `uv run onto export`",
     "ops.conversation": "conversation {id} (continue with --conversation {id})",
+    "ops.error.set_full": "the evaluation set is full (500 items): remove some with `onto eval remove` first",
+    "ops.eval_set_full": "the evaluation set is full (500 items): {count} claims were not added",
     "ops.error.no_structured_source": (
         "no_structured_source: this project has no built structured source (CSV, Excel, "
         "Parquet or a database); add one and run `uv run onto build` to ask "

@@ -20,10 +20,20 @@ from typing import Any
 from ontology.store.db import Store, now_iso
 
 STATUSES = ("running", "succeeded", "failed", "cancelled")
+#: At most this many items per project: a run makes one sequential model call per item.
+MAX_ITEMS = 500
+
+
+def new_run_id() -> str:
+    return "evr_" + secrets.token_hex(6)
 
 
 class DuplicateClaim(Exception):
     """The project already has an item with this claim."""
+
+
+class SetFull(Exception):
+    """The project's evaluation set already has :data:`MAX_ITEMS` items."""
 
 
 class RunInProgress(Exception):
@@ -101,19 +111,37 @@ class EvalStore:
     def add_item(
         self, claim: str, expected: str, note: str = "", created_by: str = ""
     ) -> dict[str, Any]:
-        """Store one item; :class:`DuplicateClaim` when the claim is already there."""
+        """Store one item; :class:`DuplicateClaim` when the claim is already there,
+        :class:`SetFull` when the set is at :data:`MAX_ITEMS`."""
         made = self.import_items([{"claim": claim, "expected": expected, "note": note}], created_by)
+        if made["overflow"]:
+            raise SetFull(MAX_ITEMS)
         if not made["added"]:
             raise DuplicateClaim(claim)
         return made["items"][0]
 
     def import_items(self, items: list[dict[str, str]], created_by: str = "") -> dict[str, Any]:
         """Store the (already cleaned) *items*, skipping claims already present (also
-        repeated inside *items*): ``{"added", "skipped", "items"}`` (the stored ones)."""
+        repeated inside *items*): ``{"added", "skipped", "overflow", "items"}`` (the stored
+        ones). A new claim that would take the set past :data:`MAX_ITEMS` is not stored;
+        ``overflow`` lists its positions in *items*."""
         stored: list[dict[str, Any]] = []
+        overflow: list[int] = []
         skipped = 0
         with self.store._immediate() as conn:
-            for it in items:
+            size = conn.execute(
+                "SELECT count(*) FROM eval_items WHERE project_id = ?", (self.project_id,)
+            ).fetchone()[0]
+            for pos, it in enumerate(items):
+                if (
+                    size + len(stored) >= MAX_ITEMS
+                    and not conn.execute(
+                        "SELECT 1 FROM eval_items WHERE project_id = ? AND claim = ?",
+                        (self.project_id, it["claim"]),
+                    ).fetchone()
+                ):
+                    overflow.append(pos)
+                    continue
                 item_id = "evi_" + secrets.token_hex(6)
                 created = now_iso()
                 cur = conn.execute(
@@ -142,7 +170,7 @@ class EvalStore:
                     )
                 else:
                     skipped += 1
-        return {"added": len(stored), "skipped": skipped, "items": stored}
+        return {"added": len(stored), "skipped": skipped, "overflow": overflow, "items": stored}
 
     def delete_item(self, item_id: str) -> bool:
         with self.store._conn() as conn:
@@ -171,9 +199,12 @@ class EvalStore:
                 )
         return len(dead)
 
-    def start_run(self, revision: int, total: int, started_by: str = "") -> dict[str, Any]:
-        """A new ``running`` run; :class:`RunInProgress` when one is already running."""
-        run_id = "evr_" + secrets.token_hex(6)
+    def start_run(
+        self, revision: int, total: int, started_by: str = "", run_id: str | None = None
+    ) -> dict[str, Any]:
+        """A new ``running`` run (with the id from :func:`new_run_id` when the caller
+        registered it first); :class:`RunInProgress` when one is already running."""
+        run_id = run_id or new_run_id()
         with self.store._immediate() as conn:
             busy = conn.execute(
                 "SELECT id FROM eval_runs WHERE project_id = ? AND status = 'running'",

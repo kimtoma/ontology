@@ -472,3 +472,113 @@ def test_cli_run_needs_the_service(svc, monkeypatch):  # noqa: F811
         lambda s: httpx.Client(base_url=s.service_url, transport=httpx.MockTransport(refuse)),
     )
     assert _cli("eval", "run").exit_code == 2
+
+
+# --- review fixes: start/sweep race, set cap ----------------------------------------------
+
+
+def test_run_is_registered_live_before_its_row_commits(svc, monkeypatch):  # noqa: F811
+    from ontology.store.evaluation import EvalStore
+    from ontology.web.eval_api import jobs_of
+
+    c, _, _ = svc
+    _set(c)
+    api = c.app.state.api
+    real = EvalStore.start_run
+    seen: dict = {}
+
+    def hooked(self, revision, total, started_by="", run_id=None):
+        # between "register" and "commit": the id is live, and a concurrent sweep/list blocks
+        # on the jobs lock instead of closing the not-yet-committed run
+        seen["live_first"] = run_id in jobs_of(api).live
+        other = threading.Thread(target=lambda: seen.update(listed=c.get(f"{API}/eval/runs")))
+        other.start()
+        other.join(0.3)
+        seen["blocked"] = other.is_alive()
+        run = real(self, revision, total, started_by, run_id)
+        seen["thread"] = other
+        return run
+
+    monkeypatch.setattr(EvalStore, "start_run", hooked)
+    resp = c.post(f"{API}/eval/runs")
+    assert resp.status_code == 202
+    seen["thread"].join(10)
+    assert seen["live_first"] and seen["blocked"]
+    run_id = resp.json()["run"]["id"]
+    for r in seen["listed"].json()["runs"]:
+        assert r["error"] != "interrupted"
+    assert _wait(c, run_id)["run"]["status"] == "succeeded"
+
+
+def test_failed_start_unregisters_the_run(svc, monkeypatch):  # noqa: F811
+    from ontology.store.evaluation import EvalStore
+    from ontology.web.eval_api import jobs_of
+
+    c, _, _ = svc
+    _set(c)
+    store = Store.for_home(Settings.from_env().home).project().evaluation()
+
+    def busy(self, *a, **k):
+        raise RunInProgress("evr_other")
+
+    monkeypatch.setattr(EvalStore, "start_run", busy)
+    resp = c.post(f"{API}/eval/runs")
+    assert resp.status_code == 409 and resp.json()["run_id"] == "evr_other"
+    assert jobs_of(c.app.state.api).ids() == set()
+    assert store.list_runs() == []
+
+
+def test_eval_set_is_capped_per_project(store):
+    from ontology.store.evaluation import MAX_ITEMS, SetFull
+
+    e = store.project().evaluation()
+    first = e.import_items(
+        [{"claim": f"c{i}", "expected": "supported"} for i in range(MAX_ITEMS - 1)]
+    )
+    assert first["added"] == MAX_ITEMS - 1 and first["overflow"] == []
+    more = e.import_items(
+        [{"claim": f"x{i}", "expected": "supported"} for i in range(3)]
+        + [{"claim": "c0", "expected": "supported"}]
+    )
+    assert (more["added"], more["skipped"], more["overflow"]) == (1, 1, [1, 2])
+    assert len(e.list_items()) == MAX_ITEMS
+    with pytest.raises(SetFull):
+        e.add_item("brand new", "supported")
+    with pytest.raises(DuplicateClaim):
+        e.add_item("c0", "supported")
+    assert e.delete_item(e.list_items()[0]["id"])
+    assert e.add_item("brand new", "supported")["claim"] == "brand new"
+
+
+def test_eval_set_cap_through_the_api(svc, monkeypatch):  # noqa: F811
+    import ontology.store.evaluation as store_eval
+
+    monkeypatch.setattr(store_eval, "MAX_ITEMS", 3)
+    import ontology.web.eval_api as eval_api
+
+    monkeypatch.setattr(eval_api, "MAX_ITEMS", 3)
+    c, _, _ = svc
+    imp = c.post(
+        f"{API}/eval/items/import",
+        json={"items": [{"claim": f"k{i}", "expected": "supported"} for i in range(5)]},
+    ).json()
+    assert (imp["added"], imp["count"]) == (3, 3)
+    assert [(e["index"], e["code"]) for e in imp["invalid"]] == [(3, "set_full"), (4, "set_full")]
+    full = c.post(f"{API}/eval/items", json={"claim": "one more", "expected": "supported"})
+    assert full.status_code == 409 and full.json()["error"] == "set_full"
+
+
+def test_cli_eval_set_full_messages(served, tmp_path, monkeypatch):
+    import ontology.store.evaluation as store_eval
+    import ontology.web.eval_api as eval_api
+
+    monkeypatch.setattr(store_eval, "MAX_ITEMS", 2)
+    monkeypatch.setattr(eval_api, "MAX_ITEMS", 2)
+    f = tmp_path / "items.json"
+    f.write_text(json.dumps([{"claim": f"q{i}", "expected": "supported"} for i in range(4)]))
+    res = _cli("eval", "import", str(f))
+    assert (
+        res.exit_code == 0 and "added 2" in res.output and "2 claims were not added" in res.output
+    )
+    res = _cli("eval", "add", "one more", "--expect", "supported")
+    assert res.exit_code == 1 and "evaluation set is full" in res.output
