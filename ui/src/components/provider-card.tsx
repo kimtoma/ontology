@@ -4,6 +4,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 
 import { CheckChip } from "@/components/status-chip"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { api, ApiError, errorMessage, type ProviderTest, type ServiceStatus } from "@/lib/api"
 import { useCan } from "@/lib/auth"
@@ -27,7 +28,7 @@ function TestResult({ result, fresh }: { result: ProviderTest; fresh: boolean })
   const when = !fresh && result.at ? ` · ${fmtTime(result.at)}` : ""
   if (result.ok) {
     return (
-      <p className="text-xs text-green-900" data-test-result="ok" role="status">
+      <p className="text-xs text-green-900 tabular-nums" data-test-result="ok" role="status">
         {result.seconds != null
           ? t(fresh ? "provider.test.passedIn" : "provider.test.lastPassedIn", { time: fmtSeconds(result.seconds) })
           : t(fresh ? "provider.test.passed" : "provider.test.lastPassed")}{when}
@@ -42,6 +43,27 @@ function TestResult({ result, fresh }: { result: ProviderTest; fresh: boolean })
         })}{when}
       </p>
       {result.remedy && <p className="text-xs">{t("common.fix")} <Code>{result.remedy}</Code></p>}
+    </div>
+  )
+}
+
+/** The provider card's frame while the status loads: the same rows (service chips, the two
+    chat/embedding columns, the admin button row) at their line heights, so the checklist step
+    holding it keeps its height. */
+export function ProviderCardSkeleton({ services = false }: { services?: boolean }) {
+  const admin = useCan("settings.manage")
+  return (
+    <div className="grid min-w-0 gap-3" id="provider-card-loading" aria-busy aria-hidden>
+      {services && (
+        <div className="flex flex-wrap gap-1.5">
+          <Skeleton className="h-[22px] w-28 rounded-full" /><Skeleton className="h-[22px] w-28 rounded-full" />
+        </div>
+      )}
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <div className="grid gap-1"><Skeleton className="h-4 w-16" /><Skeleton className="h-[22px] w-48 max-w-full" /></div>
+        <div className="grid gap-1"><Skeleton className="h-4 w-20" /><Skeleton className="h-5 w-40 max-w-full" /></div>
+      </div>
+      {admin && <Skeleton className="h-8 w-56 max-w-full" />}
     </div>
   )
 }

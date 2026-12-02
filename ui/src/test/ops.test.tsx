@@ -99,6 +99,7 @@ describe("Overview (/)", () => {
   it("shows the dashboard once a snapshot exists", async () => {
     mockFetch(dashboardRoutes())
     renderPage(<IndexPage />)
+    await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())  // the dashboard, not its skeleton
     expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument()
     expect(document.getElementById("checklist")).toBeNull()
     // the trust bar stays, the ontology, quality and activity cards are gone
@@ -125,6 +126,7 @@ describe("Overview (/)", () => {
       id: "r4", kind: "build", status: "running", started_at: NOW, finished_at: null, error: null, params: {},
       managed: true, steps: [], progress: {}, source: null } }))
     renderPage(<IndexPage />)
+    await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())  // the dashboard, not its skeleton
     const sources = await screen.findByRole("region", { name: "Sources" })
     await user.click(await within(sources).findByRole("button", { name: /Build changed sources/ }))
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/runs")).toBe(true))
@@ -294,6 +296,7 @@ describe("Overview fixes", () => {
       "POST /review/ax:c1/decision": () => ({ item: { ...item(1), decision: DECISION(1) }, decision: DECISION(1) }),
     }))
     renderPage(<IndexPage />)
+    await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())  // the dashboard, not its skeleton
     const review = await screen.findByRole("region", { name: "Needs your confirmation" })
     const ids = [...document.querySelectorAll("#overview > [id^=ops-]")].map((e) => e.id)
     expect(ids).toEqual(["ops-notices", "ops-trust", "ops-review", "ops-sources"])

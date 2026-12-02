@@ -12,6 +12,7 @@ import { toast } from "sonner"
 import { ProjectLink as Link } from "@/components/project-link"
 import { RunSheet } from "@/components/run-sheet"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { useNow } from "@/hooks/use-now"
 import { useT } from "@/i18n"
@@ -85,9 +86,27 @@ function Ready({ onDismiss }: { onDismiss: () => void }) {
   )
 }
 
-/** *empty*: the project has no sources and no ontology (the card may offer the one click).
+/** The card's frame while it is unknown whether the project is empty: the same section box
+    (padding, border, title row, two description lines, button row) so the checklist under it
+    does not drop when the answer is "empty" and the real card replaces this. */
+function CardSkeleton() {
+  return (
+    <section id="try-card" data-loading aria-busy aria-hidden
+             className="grid gap-3 rounded-xl border bg-card p-4 sm:p-5">
+      <Skeleton className="h-7 w-64 max-w-full" />
+      <div className="grid gap-1">
+        <Skeleton className="h-5 w-full max-w-prose" />
+        <Skeleton className="h-5 w-2/3 max-w-prose" />
+      </div>
+      <div className="flex gap-2"><Skeleton className="h-9 w-40" /><Skeleton className="h-9 w-32" /></div>
+    </section>
+  )
+}
+
+/** *empty*: the project has no sources and no ontology (the card may offer the one click);
+    `undefined` while that is still unknown (a same-size skeleton holds the card's place).
     Without it only the progress, failure and ready states of an earlier click show. */
-export function SampleOnboarding({ empty }: { empty: boolean }) {
+export function SampleOnboarding({ empty }: { empty: boolean | undefined }) {
   const t = useT()
   const qc = useQueryClient()
   const slug = useProject()?.slug ?? "default"
@@ -131,6 +150,10 @@ export function SampleOnboarding({ empty }: { empty: boolean }) {
   }, [empty, canStart, archived, slug, start])
 
   const dismiss = () => { dismissTry(slug); setDismissed(true) }
+  // The overview (empty === false) only shows the progress of a click made here: while the run
+  // list loads a stored run id is not progress yet, so nothing flashes in and out.
+  const runsPending = !!runId && runs.isPending && !start.isSuccess
+  if (empty === false && runsPending) return null
 
   if (runId && run?.status === "succeeded") return dismissed ? null : <Ready onDismiss={dismiss} />
   if (runId && (!run || isActiveRun(run))) {
@@ -155,6 +178,7 @@ export function SampleOnboarding({ empty }: { empty: boolean }) {
       </>
     )
   }
+  if (empty === undefined && canStart && !archived) return <CardSkeleton />
   if (!empty || !canStart || archived) return null
   return (
     <section id="try-card" className="grid gap-3 rounded-xl border border-primary/50 bg-card p-4 shadow-sm ring-1 ring-primary/20 sm:p-5">

@@ -10,7 +10,7 @@ import { toast } from "sonner"
 
 import { PageHeader } from "@/components/page-header"
 import { RoleNotice } from "@/components/role-notice"
-import { ProviderCard } from "@/components/provider-card"
+import { ProviderCard, ProviderCardSkeleton } from "@/components/provider-card"
 import { RunSheet } from "@/components/run-sheet"
 import { SampleOnboarding } from "@/components/sample-onboarding"
 import { SamplesDialog } from "@/components/samples-dialog"
@@ -200,7 +200,9 @@ export default function HomePage() {
       <PageHeader title={t("home.title")} description={t("home.description")} />
       <RoleNotice permission="sources.write" message="auth.notice.setup" />
       <div className="mb-4 grid gap-4 empty:hidden">
-        <SampleOnboarding empty={sources.data?.length === 0 && ontologyValue === null && !active} />
+        {/* unknown (undefined) until both answers are in: the card's skeleton holds its place */}
+        <SampleOnboarding empty={(sources.data === undefined && !sources.isError) || (ontologyValue === undefined && !ontology.isError)
+          ? undefined : sources.data?.length === 0 && ontologyValue === null && !active} />
       </div>
       <p className="mb-4 text-sm font-medium" id="checklist-progress" data-done={doneCount}>
         {t("home.progress", { done: doneCount })}
@@ -209,11 +211,12 @@ export default function HomePage() {
         <StepCard id="models" n={1} state={states.models}>
           {status.data ? <ProviderCard status={status.data} services />
             : status.error ? <p className="text-sm text-destructive" role="alert">{errorMessage(status.error)}</p>
-            : <Skeleton className="h-20" />}
+            : <ProviderCardSkeleton services />}
         </StepCard>
 
         <StepCard id="sources" n={2} state={states.sources}>
           <div className="grid gap-3">
+            {!sources.data && !sources.error && <Skeleton className="h-5 w-56 max-w-full" />}
             {sources.data && (
               <p className="text-sm" id="sources-count">
                 {sources.data.length ? tx(`home.sources.count.${sources.data.length === 1 ? "one" : "other"}`,
@@ -241,13 +244,13 @@ export default function HomePage() {
                 <span>{t("home.build.last")}</span>
                 <StatusChip status={build.status} />
                 {buildSecs != null && (
-                  <span className="text-muted-foreground" id="last-build-elapsed">
+                  <span className="text-muted-foreground tabular-nums" id="last-build-elapsed">
                     {isActiveRun(build) ? t("home.build.runningFor", { time: fmtSeconds(buildSecs) }) : fmtSeconds(buildSecs)}
                   </span>
                 )}
                 <span className="text-muted-foreground">{fmtTime(build.started_at)}</span>
                 {Object.keys(build.progress || {}).length > 0 && (
-                  <span className="text-xs text-muted-foreground">{progressText(build.progress)}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{progressText(build.progress)}</span>
                 )}
               </div>
             )}

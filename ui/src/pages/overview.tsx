@@ -33,6 +33,53 @@ import { useArchived } from "@/lib/project"
 
 const POLL = REVIEW_POLL_MS
 
+/* Loading placeholders. Each mirrors the structure and line heights of what replaces it (the
+   same grid, the same row count, the same text-xs/text-sm line boxes), so a card keeps its
+   height when its data arrives. */
+
+/** The trust card's hint line, stacked bar and one legend row per status. */
+function TrustSkeleton() {
+  return (
+    <>
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-3 rounded-full" />
+      <ul className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2" aria-hidden>
+        {TRUST_STATUSES.map((s) => <li key={s}><Skeleton className="h-5 w-3/4" /></li>)}
+      </ul>
+    </>
+  )
+}
+
+/** The category chips (text-xs line + py-0.5 + border = 22 px), wrapping like the real ones. */
+function CountsSkeleton() {
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-hidden>
+      {WAITING_CATEGORIES.map((c) => <li key={c}><Skeleton className="h-[22px] w-24 rounded-full" /></li>)}
+    </ul>
+  )
+}
+
+/** One compact review card is about 7.75 rem tall. */
+function ReviewTopSkeleton({ rows }: { rows: number }) {
+  return (
+    <ul className="grid grid-cols-[minmax(0,1fr)] gap-2" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => <li key={i}><Skeleton className="h-[7.75rem] rounded-xl" /></li>)}
+    </ul>
+  )
+}
+
+/** The freshness list (three text-sm rows) and the build button row (h-8). */
+function SourcesSkeleton() {
+  return (
+    <>
+      <ul className="grid gap-1.5" aria-hidden>
+        {[0, 1, 2].map((i) => <li key={i}><Skeleton className="h-5 w-3/4" /></li>)}
+      </ul>
+      <Skeleton className="h-8 w-32" />
+    </>
+  )
+}
+
 function OpsCard({ id, title, action, children, className }: {
   id: string; title: string; action?: ReactNode; children: ReactNode; className?: string
 }) {
@@ -57,7 +104,7 @@ function TrustCard({ revision, className }: { revision: number; className?: stri
   return (
     <OpsCard id="ops-trust" title={t("overview.trust")} className={className}>
       {trust.error ? <ErrorState error={trust.error} onRetry={() => trust.refetch()} />
-        : !by ? <Skeleton className="h-24" />
+        : !by ? <TrustSkeleton />
         : total === 0 ? <p className="text-sm text-muted-foreground">{t("overview.trust.none")}</p>
         : (
           <>
@@ -97,6 +144,7 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
   return (
     <OpsCard id="ops-review" title={t("overview.confirm")} className={className}
              action={<Button size="sm" variant="ghost" asChild><Link to="/review" id="btn-open-review">{t("overview.confirm.open")} <ArrowRight aria-hidden /></Link></Button>}>
+      {!counts && !pending.error && <CountsSkeleton />}
       {counts && (
         <ul className="flex flex-wrap gap-1.5" id="ops-review-counts">
           {WAITING_CATEGORIES.map((c) => (
@@ -112,7 +160,7 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
       )}
       <p className="sr-only" aria-live="polite">{announcement}</p>
       {top.error ? <ErrorState error={top.error} onRetry={() => top.refetch()} />
-        : !top.data ? <Skeleton className="h-24" />
+        : !top.data ? <ReviewTopSkeleton rows={counts ? Math.min(5, total || 1) : 3} />
         : !items.length ? <p className="text-sm text-muted-foreground" id="ops-review-none">{t("overview.confirm.none")}</p>
         : (
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-2" id="ops-review-top">
@@ -143,7 +191,7 @@ function SourcesCard({ onBuild, building, now, className }: {
     <OpsCard id="ops-sources" title={t("overview.sources")} className={className}
              action={<Button size="sm" variant="ghost" asChild><Link to="/sources">{t("overview.sources.manage")}</Link></Button>}>
       {fresh.error ? <ErrorState error={fresh.error} onRetry={() => fresh.refetch()} />
-        : !fresh.data ? <Skeleton className="h-20" />
+        : !fresh.data ? <SourcesSkeleton />
         : !fresh.data.sources.length ? <p className="text-sm text-muted-foreground">{t("overview.sources.none")}</p>
         : (
           <>
@@ -179,10 +227,12 @@ const NOTICE_ICON = { info: Info, warn: AlertTriangle, error: XCircle }
 
 /** ⑤ What needs doing: a failed run, unapplied decisions, changed sources, an old build, an
     export behind the latest revision. */
-function NoticesCard({ notices, onAction, busy, className }: {
+function NoticesCard({ notices, onAction, busy, loading, className }: {
   notices: Notice[]
   onAction: (n: Notice) => void
   busy: boolean
+  /** Some input of the notices has not answered: the quiet line's box, not a guess at rows. */
+  loading?: boolean
   className?: string
 }) {
   const t = useT()
@@ -194,6 +244,15 @@ function NoticesCard({ notices, onAction, busy, className }: {
   }
   // unapplied decisions get the apply banner (with its progress) instead of a plain row
   const rows = notices.filter((n) => n.id !== "unapplied")
+  if (loading) {
+    // Notices computed from partial data came and went (a line appeared, then vanished as the
+    // other queries answered). Hold the quiet line's 20 px box until every input is in.
+    return (
+      <div id="ops-notices" data-loading aria-busy className={className}>
+        <Skeleton className="h-5 w-64 max-w-full" />
+      </div>
+    )
+  }
   if (!notices.length) {
     // nothing to do: one quiet line, not a card
     return (
@@ -233,6 +292,23 @@ function NoticesCard({ notices, onAction, busy, className }: {
   )
 }
 
+/** The overview's frame while the snapshot answers: the same header, the same #overview grid and
+    cards (ids included), so the dashboard replacing it moves nothing. */
+export function OverviewSkeleton() {
+  const t = useT()
+  return (
+    <div id="index-loading" aria-busy>
+      <PageHeader title={t("overview.title")} description={t("overview.description")} />
+      <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+        <div id="ops-notices" data-loading className="lg:col-span-2"><Skeleton className="h-5 w-64 max-w-full" /></div>
+        <OpsCard id="ops-trust" title={t("overview.trust")} className="lg:col-span-2"><TrustSkeleton /></OpsCard>
+        <OpsCard id="ops-review" title={t("overview.confirm")}><CountsSkeleton /><ReviewTopSkeleton rows={3} /></OpsCard>
+        <OpsCard id="ops-sources" title={t("overview.sources")}><SourcesSkeleton /></OpsCard>
+      </div>
+    </div>
+  )
+}
+
 /** The dashboard of a built ontology (`/` once a snapshot exists). */
 export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   const t = useT()
@@ -256,6 +332,7 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   const notices = opsNotices({ ontology, runs: runs.data, exports: exports.data, pending: pending.data,
                                freshness: fresh.data?.sources, now })
   const busy = !!active || build.isPending || start.isPending
+  const noticesLoading = [runs, exports, fresh, pending].some((q) => q.isPending)
   const onAction = (n: Notice) => {
     if (n.action === "export") start.mutate({ kind: "export" })
     else if (n.action === "build") build.mutate(staleSources(fresh.data?.sources))
@@ -267,7 +344,8 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
       <div className="mb-4 grid gap-4 empty:hidden"><SampleOnboarding empty={false} /></div>
       {/* DOM order = phone order: what to do, trust, what needs a person, sources. */}
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
-        <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />
+        <NoticesCard notices={notices} onAction={onAction} busy={busy} loading={noticesLoading}
+                     className="lg:col-span-2" />
         <TrustCard revision={ontology.revision} className="lg:col-span-2" />
         <ConfirmCard onBuild={(s) => build.mutate(s)} />
         <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now} />
@@ -290,5 +368,5 @@ export default function IndexPage() {
   if (shown === "overview" && ontology.data) return <OverviewDashboard ontology={ontology.data} />
   // no snapshot yet, or the service is unreachable: the checklist explains what to do
   if (shown === "setup") return <HomePage />
-  return <Skeleton className="h-[60svh]" id="index-loading" />
+  return <OverviewSkeleton />
 }

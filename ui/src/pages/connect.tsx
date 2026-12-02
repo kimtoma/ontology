@@ -127,7 +127,7 @@ function TokenRow({ token, calls, onAsk }: {
         <Cell label={t("connect.col.revision")}>{revisionLabel(token.revision_pin)}</Cell>
         <Cell label={t("connect.col.expires")}>{token.expires_at ? fmtDate(token.expires_at) : t("connect.never")}</Cell>
         <Cell label={t("connect.col.lastUsed")}>{token.last_used_at ? fmtDate(token.last_used_at) : t("connect.notUsed")}</Cell>
-        <Cell label={t("connect.col.calls")} right><span data-calls>{fmtNumber(calls)}</span></Cell>
+        <Cell label={t("connect.col.calls")} right><span data-calls className="tabular-nums">{fmtNumber(calls)}</span></Cell>
       </dl>
       <div className="flex gap-1.5 lg:justify-end">
         {active && (
@@ -157,6 +157,44 @@ function Cell({ label, children, right }: { label: string; children: ReactNode; 
       <dd className={cn("min-w-0 truncate text-right", right ? "lg:text-right" : "lg:text-left")}>{children}</dd>
     </div>
   )
+}
+
+/** The tokens card while the list loads: the real card header (static text), the column
+    header row and two rows at the desktop/phone row heights, so the cards below
+    (how-to, download) never move when the list arrives. */
+function TokensSkeleton() {
+  return (
+    <Card className="gap-3 py-4" id="connect-tokens" data-loading aria-busy>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-2 px-4">
+        <div className="grid gap-1">
+          <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="size-4" aria-hidden /> {t("connect.tokens")}</CardTitle>
+          <CardDescription>{t("connect.tokens.hint")}</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="px-4" aria-hidden>
+        <Skeleton className="mb-2 hidden h-4 lg:block" />
+        <ul className="grid gap-2 lg:gap-0">
+          {[0, 1].map((i) => <li key={i}><Skeleton className="h-56 lg:h-[4.25rem]" /></li>)}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The how-to tabs while the endpoints load: the tab row, the hint/copy row and a snippet box. */
+function SnippetSkeleton() {
+  return (
+    <div className="grid min-w-0 gap-2" aria-hidden>
+      <Skeleton className="h-9" />
+      <div className="flex items-center justify-between gap-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-8 w-20" /></div>
+      <Skeleton className="h-32" />
+    </div>
+  )
+}
+
+/** One CopyField: label line (text-xs) over the value row (h-8, the copy button's height). */
+function FieldSkeleton() {
+  return <div className="grid gap-1"><Skeleton className="h-4 w-24" /><Skeleton className="h-8" /></div>
 }
 
 function TokensCard({ tokens, usage, onCreate, onAsk }: {
@@ -509,7 +547,7 @@ export default function ConnectPage() {
           </CardHeader>
           <CardContent className="grid gap-3 px-4">
             {tools.error ? <ErrorState error={tools.error} onRetry={() => tools.refetch()} />
-              : !ep || !tools.data ? <><Skeleton className="h-12" /><Skeleton className="h-12" /></>
+              : !ep || !tools.data ? <><FieldSkeleton /><FieldSkeleton /><FieldSkeleton /><Skeleton className="h-4 w-48" /></>
               : (
                 <>
                   <CopyField label={t("connect.endpoint.mcp")} value={ep.mcp} id="endpoint-mcp" />
@@ -531,17 +569,17 @@ export default function ConnectPage() {
             </CardHeader>
           </Card>
         ) : tokens.error ? <ErrorState error={tokens.error} onRetry={() => tokens.refetch()} />
-          : tokens.isPending ? <Skeleton className="h-40" />
+          : tokens.isPending ? <TokensSkeleton />
           : <TokensCard tokens={tokens.data} usage={usage.data} onCreate={() => setDialog("form")} onAsk={setConfirm} />}
 
-        {ep && (
+        {!tools.error && (
           <Card className="gap-3 py-4" id="connect-howto">
             <CardHeader className="px-4">
               <CardTitle className="text-base">{t("connect.howto")}</CardTitle>
               <CardDescription>{t("connect.howto.hint")}</CardDescription>
             </CardHeader>
             <CardContent className="min-w-0 px-4">
-              <SnippetTabs ep={ep} token={TOKEN_PLACEHOLDER} idPrefix="howto" />
+              {ep ? <SnippetTabs ep={ep} token={TOKEN_PLACEHOLDER} idPrefix="howto" /> : <SnippetSkeleton />}
             </CardContent>
           </Card>
         )}
