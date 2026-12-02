@@ -10,6 +10,9 @@ provider status`). It really builds the sample: it creates a throw-away project
 call goes to the model) while the service router appends each good answer, normalised, to
 a temporary JSONL file, then writes ``ontology/samples_data/llm_replay/<set>.jsonl.gz``
 and removes the project's sources and databases (the project itself is archived).
+The recorder is installation-wide: it records *all* router traffic while it runs (every
+project's and user's calls, not only the throw-away build's). Run it on a single-user
+install with no other traffic, and never on a shared one.
 Takes about as long as one normal build of the set (about 10 minutes with the claude CLI).
 
 Re-record whenever a prompt, schema or sample file changes: a changed request misses at
@@ -40,7 +43,11 @@ def onto(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog="Records ALL router traffic while it runs: use a single-user install with "
+        "no other traffic.",
+    )
     parser.add_argument("--set", dest="set_name", default="quickstart", choices=SAMPLE_SETS)
     parser.add_argument("--keep-project", action="store_true", help="do not clean the project up")
     parser.add_argument("--out", type=Path, help="write the gzip here instead of the data dir")

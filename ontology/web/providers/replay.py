@@ -20,8 +20,11 @@ the build slower, never wrong. Replayed answers are never written to the normal 
 * **What is stored**: the answer text (and tool calls, if any), provider-neutral, so a CLI
   provider and an OpenAI-compatible passthrough both replay it in the shape they expect.
 * **Scope**: a ``<home>/run/llm-replay/<pid>`` marker (like the no-cache bypass), so it
-  reaches the engine's calls and works across processes; it also holds the counters
-  (``replayed n of m``). Outside the scope nothing is replayed.
+  reaches the engine's calls and works across processes. The marker is written once and
+  decides activity (live pid, younger than :data:`MAX_MARKER_AGE_S`); the counters
+  (``replayed n of m``) live in a separate ``<pid>.stats`` file that the counting path
+  writes only while the marker exists and that never decides anything, so a late count
+  cannot bring a removed scope back. Outside the scope nothing is replayed.
 * **Recorder**: ``ONTOLOGY_LLM_RECORD=<file>`` or a :func:`record_scope` marker makes the
   router append every good answer of any call (cache hits included) to a JSONL file;
   ``scripts/record_sample_replay.py`` drives it and writes the gzip.
@@ -51,6 +54,9 @@ REPLAY_FORMAT = 1
 RECORD_ENV = "ONTOLOGY_LLM_RECORD"
 SCOPE_DIR = "llm-replay"
 RECORD_DIR = "llm-record"
+#: A scope or record marker older than this is stale (a killed process whose pid was
+#: reused) and ignored: a sample build takes minutes.
+MAX_MARKER_AGE_S = 6 * 3600
 DATA_DIR = Path(__file__).resolve().parents[2] / "samples_data" / "llm_replay"
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -205,8 +211,17 @@ class Scope:
     set_name: str
 
 
+def stats_path(marker: Path) -> Path:
+    return marker.with_name(marker.name + ".stats")
+
+
+def _stale(started: float) -> bool:
+    return time.time() - started > MAX_MARKER_AGE_S
+
+
 def active_scope(home: Path) -> Scope | None:
-    """The replay scope of a live process (markers of dead ones are removed)."""
+    """The replay scope of a live process (markers of dead or stale ones are removed, and
+    so are stats files left without a marker)."""
     folder = _dir(home, SCOPE_DIR)
     try:
         names = os.listdir(folder)
@@ -217,6 +232,9 @@ def active_scope(home: Path) -> Scope | None:
         try:
             pid = int(name)
         except ValueError:
+            if name.endswith(".stats") and name[:-6] not in names:
+                with contextlib.suppress(OSError):
+                    (folder / name).unlink()
             continue
         marker = folder / name
         if not _alive(pid):
@@ -225,8 +243,13 @@ def active_scope(home: Path) -> Scope | None:
             continue
         try:
             data = json.loads(marker.read_text("utf-8"))
+            started = float(data.get("started") or marker.stat().st_mtime)
+            if _stale(started):
+                with contextlib.suppress(OSError):
+                    marker.unlink()
+                continue
             found = found or Scope(marker, str(data["set"]))
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError):
             continue
     return found
 
@@ -242,7 +265,7 @@ class ReplayStats:
 
 def read_stats(marker: Path) -> ReplayStats:
     try:
-        data = json.loads(marker.read_text("utf-8"))
+        data = json.loads(stats_path(marker).read_text("utf-8"))
         return ReplayStats(int(data.get("replayed", 0)), int(data.get("total", 0)))
     except (OSError, ValueError, TypeError):
         return ReplayStats()
@@ -255,7 +278,8 @@ def replay_scope(home: Path, set_name: str) -> Iterator[ReplayStats]:
     folder = _dir(home, SCOPE_DIR)
     folder.mkdir(parents=True, exist_ok=True)
     marker = folder / str(os.getpid())
-    _write_marker(marker, {"set": set_name, "started": time.time(), "replayed": 0, "total": 0})
+    _write_marker(stats_path(marker), {"replayed": 0, "total": 0})
+    _write_marker(marker, {"set": set_name, "started": time.time()})
     stats = ReplayStats()
     try:
         yield stats
@@ -264,16 +288,26 @@ def replay_scope(home: Path, set_name: str) -> Iterator[ReplayStats]:
         stats.replayed, stats.total = final.replayed, final.total
         with contextlib.suppress(OSError):
             marker.unlink()
+        with contextlib.suppress(OSError):
+            stats_path(marker).unlink()
         logger.info("sample build %s", stats.line())
 
 
 def _count(scope: Scope, *, hit: bool) -> None:
+    """Count one call in the scope's stats file. Never touches the marker, and does nothing
+    once the marker is gone (the scope ended)."""
     with _lock:
         try:
-            data = json.loads(scope.marker.read_text("utf-8"))
+            if not scope.marker.exists():
+                return
+            path = stats_path(scope.marker)
+            try:
+                data = json.loads(path.read_text("utf-8"))
+            except FileNotFoundError:
+                data = {}
             data["total"] = int(data.get("total", 0)) + 1
             data["replayed"] = int(data.get("replayed", 0)) + (1 if hit else 0)
-            _write_marker(scope.marker, data)
+            _write_marker(path, data)
         except (OSError, ValueError, TypeError):
             pass
 
@@ -347,13 +381,21 @@ def recording_target(home: Path) -> Path | None:
             pid = int(name)
         except ValueError:
             continue
-        if not _alive(pid):
+        marker = folder / name
+        try:
+            stale = _stale(marker.stat().st_mtime)
+        except OSError:
+            continue
+        if not _alive(pid) or stale:
             with contextlib.suppress(OSError):
-                (folder / name).unlink()
+                marker.unlink()
             continue
         with contextlib.suppress(OSError):
-            return Path((folder / name).read_text("utf-8").strip())
+            return Path(marker.read_text("utf-8").strip())
     return None
+
+
+_warned_target = ""
 
 
 def record(
@@ -368,6 +410,14 @@ def record(
         target = recording_target(home)
         if target is None:
             return False
+        if not target.parent.is_dir():
+            # a stale marker (killed recorder, reused pid) must not recreate the directory
+            # and write prompts to disk: only a recorder that made the folder records
+            global _warned_target
+            if _warned_target != str(target):
+                _warned_target = str(target)
+                logger.warning("recording skipped: the target folder does not exist")
+            return False
         norm = normalise(body)
         row = {
             "k": norm.key,
@@ -376,7 +426,6 @@ def record(
                 norm.to_placeholders(json.dumps(tool_calls or [], ensure_ascii=False))
             ),
         }
-        target.parent.mkdir(parents=True, exist_ok=True)
         with _lock:
             fd = os.open(target, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as fh:

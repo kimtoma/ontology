@@ -5,6 +5,7 @@ normalisation, the router in both provider shapes, the scope's lifetime, the rec
 import gzip
 import json
 import os
+import time
 
 import httpx
 import pytest
@@ -353,3 +354,54 @@ def test_the_shipped_quickstart_replay_is_a_clean_recording():
     raw = gzip.open(replay.replay_path("quickstart"), "rt", encoding="utf-8").read()
     for private in ("/Users/", "macmini", "Bearer", "rec-12"):
         assert private not in raw
+
+
+def test_counting_never_resurrects_a_removed_marker(cache_on):
+    home = Settings.from_env().home
+    with replay.replay_scope(home, "demo") as stats:
+        scope = replay.active_scope(home)
+        assert scope is not None
+        replay._count(scope, hit=True)
+        scope.marker.unlink()  # the scope owner (another process) ended it
+        replay._count(scope, hit=False)
+        assert not scope.marker.exists()
+        assert (replay.read_stats(scope.marker).total) == 1  # the late count was dropped
+        assert replay.active_scope(home) is None
+    assert stats.total == 0  # the orphaned stats file was cleaned up
+    assert not list((home / "run" / replay.SCOPE_DIR).iterdir())
+
+
+def test_marker_older_than_the_cap_is_ignored(cache_on, monkeypatch):
+    home = Settings.from_env().home
+    folder = home / "run" / replay.SCOPE_DIR
+    folder.mkdir(parents=True)
+    marker = folder / str(os.getpid())  # alive pid (reused after a SIGKILL)
+    marker.write_text(json.dumps({"set": "demo", "started": time.time()}))
+    assert replay.active_scope(home) is not None
+    marker.write_text(
+        json.dumps({"set": "demo", "started": time.time() - replay.MAX_MARKER_AGE_S - 5})
+    )
+    assert replay.active_scope(home) is None
+    assert not marker.exists()
+
+
+def test_recording_refuses_a_missing_target_folder(cache_on, tmp_path):
+    home = Settings.from_env().home
+    gone = tmp_path / "gone-temp" / "raw.jsonl"
+    folder = home / "run" / replay.RECORD_DIR
+    folder.mkdir(parents=True)
+    (folder / str(os.getpid())).write_text(str(gone))  # a stale marker of a killed recorder
+    assert replay.record(home, _body(response_format=FMT), "answer") is False
+    assert not gone.parent.exists()
+
+
+def test_stale_record_marker_is_ignored(cache_on, tmp_path):
+    home = Settings.from_env().home
+    folder = home / "run" / replay.RECORD_DIR
+    folder.mkdir(parents=True)
+    marker = folder / str(os.getpid())
+    marker.write_text(str(tmp_path / "raw.jsonl"))
+    old = time.time() - replay.MAX_MARKER_AGE_S - 5
+    os.utime(marker, (old, old))
+    assert replay.recording_target(home) is None
+    assert not marker.exists()
