@@ -523,3 +523,20 @@ def test_cli_project_delete_with_yes(cli_env):
     assert store.get_project("beta") is None
     res = runner.invoke(cli_app, ["project", "delete", "default", "--yes"])
     assert res.exit_code == 1
+
+
+def test_an_unexpected_error_while_removing_a_source_keeps_the_project(web_env, monkeypatch):
+    from ontology.structured import remove
+
+    c, store = web_env["c"], web_env["store"]
+    store.project("beta").add_source(name="docs", kind="documents", locator='{"path": "/y"}')
+
+    def broken(*_a, **_kw):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(remove, "remove_source", broken)
+    assert c.post(f"{BETA}/archive").status_code == 200
+    resp = c.delete(BETA)
+    assert resp.status_code == 409 and resp.json()["error"] == "remove_failed"
+    assert "disk went away" in resp.json()["detail"]
+    assert [s.name for s in store.project("beta").list_sources()] == ["docs"]

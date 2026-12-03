@@ -50,6 +50,7 @@ Archived projects: playground questions (:func:`playground_question`) stay allow
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -603,6 +604,12 @@ def _delete_held(api: Api, ctx: ProjectContext, *, force: bool) -> dict[str, Any
             )
         except remove.RemoveError as exc:
             raise ApiError(409, "remove_failed", mask(str(exc)), messages=messages) from exc
+        except Exception as exc:  # a database error mid-teardown: the project stays too
+            logging.getLogger("ontology.projects").exception(
+                "project delete: removing source %s failed", source.name
+            )
+            detail = mask(f"removing source {source.name!r} failed: {exc}")
+            raise ApiError(409, "remove_failed", detail, messages=messages) from exc
         if is_upload and upload.is_dir() and not upload.is_symlink():
             shutil.rmtree(upload, ignore_errors=True)
     removed = len(sources)
@@ -637,7 +644,6 @@ def _rm(path: Path, root: Path) -> None:
     """Remove *path* (a folder or a file) when it lies inside *root* (one of the
     installation's top folders); a symlink is unlinked, never followed. Failures are
     logged, never raised."""
-    import logging
     import shutil
 
     if not (path.exists() or path.is_symlink()) or not _inside(path, root):
@@ -662,8 +668,6 @@ def _delete_project_files(
     Turtle cache, the logs of its runs and the report folders of its source runs
     (``exports/<source>/<run id>/`` -- never the ``<source>`` folder: another project's
     source may have the same name). ``reports/align/<source>/`` is not per project: kept."""
-    import logging
-
     from ontology.engine.export_job import LEGACY_ENTRY, read_export_metadata
     from ontology.web.runs import RUN_ID_RE, run_log_path
 
