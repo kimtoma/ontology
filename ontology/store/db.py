@@ -608,6 +608,38 @@ SLUG_MAX = 24
 META_DEFAULT_PROJECT = "default_project_id"
 META_SLUG_PENDING = "default_project_slug_pending"
 
+#: The tables with a ``project_id`` column :meth:`Store.delete_project` empties of the
+#: project (``DELETE ... WHERE project_id = ?``), in an order the foreign keys allow (only
+#: ``memberships`` cascades from ``projects``). Their child tables without a
+#: ``project_id`` go first (eval_results, agent_calls, steps) or cascade (the sources'
+#: documents/chunks/concepts/..., the conversations' messages).
+PROJECT_DELETE_TABLES = (
+    "eval_runs",
+    "eval_items",
+    "agent_proposals",
+    "agent_tokens",
+    "playground_conversations",
+    "playground_index",
+    "playground_index_meta",
+    "playground_checks",
+    "review_decisions",
+    "ontology_snapshots",
+    "runs",
+    "sources",
+    "source_leases",
+    # the unused v10 tables (docs/ARCHITECTURE.md "Unused tables")
+    "object_edits",
+    "action_runs",
+    "workflow_runs",
+    "logic_candidates",
+    "logic_def_history",
+    "logic_defs",
+    "object_types",
+    "memberships",
+)
+#: Tables with a ``project_id`` whose rows outlive the project on purpose.
+PROJECT_TABLES_KEPT = {"audit_log"}
+
 
 def project_slug_from_workspace(workspace: str) -> str:
     """A valid project slug for a workspace name: lower-cased, runs of other characters
@@ -1769,6 +1801,50 @@ class Store:
         with self._conn() as conn:
             conn.execute("UPDATE projects SET archived_at = NULL WHERE id = ?", (current.id,))
         return self._require_project(current.id)
+
+    def delete_project(self, ref: str) -> dict[str, int]:
+        """Delete the project *ref* (an id or a slug) and every row of it, in one
+        transaction: its sources still registered (with their documents, chunks,
+        concepts, ...), runs and their steps -- project-wide runs too --, snapshots,
+        review decisions, agent tokens with their calls and proposals, playground
+        conversations, index and checks, the evaluation set with its runs and results,
+        leases, memberships and the unused v10 tables (:data:`PROJECT_DELETE_TABLES`). The
+        audit log keeps its rows. The default project cannot be deleted.
+
+        Only the store: the caller removes the sources' backend state first
+        (``remove_source``) and the project's files afterwards. Returns the counts
+        ``{"sources", "revisions", "runs"}`` this call deleted. (The parameter is not
+        named ``project_id``: a :class:`ProjectStore` must never forward its own id.)"""
+        current = self._require_project(ref)
+        if current.id == self.default_project_id:
+            raise ValueError("the default project cannot be deleted")
+        pid = current.id
+        counts: dict[str, int] = {}
+        with self._immediate() as conn:
+            conn.execute(
+                "DELETE FROM eval_results WHERE run_id IN "
+                "(SELECT id FROM eval_runs WHERE project_id = ?)",
+                (pid,),
+            )
+            conn.execute(
+                "DELETE FROM agent_calls WHERE token_id IN "
+                "(SELECT id FROM agent_tokens WHERE project_id = ?)",
+                (pid,),
+            )
+            # steps.run_id has no foreign key: the steps of every run of the project
+            conn.execute(
+                "DELETE FROM steps WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)",
+                (pid,),
+            )
+            for table in PROJECT_DELETE_TABLES:
+                cur = conn.execute(f"DELETE FROM {table} WHERE project_id = ?", (pid,))
+                counts[table] = cur.rowcount
+            conn.execute("DELETE FROM projects WHERE id = ?", (pid,))
+        return {
+            "sources": counts["sources"],
+            "revisions": counts["ontology_snapshots"],
+            "runs": counts["runs"],
+        }
 
     # --- connections ----------------------------------------------------------
 
