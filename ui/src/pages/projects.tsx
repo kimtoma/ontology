@@ -9,6 +9,7 @@ import { toast } from "sonner"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
+import { DeleteImpactPanel } from "@/components/project-delete-impact"
 import { EditProjectDialog, NewProjectDialog } from "@/components/project-dialogs"
 import { StatusChip } from "@/components/status-chip"
 import {
@@ -161,11 +162,12 @@ function DeleteProjectDialog({ project, onClose }: { project: Project | null; on
   const ready = !!project && typed === project.slug
   return (
     <AlertDialog open={!!project} onOpenChange={(o) => { if (!o && !remove.isPending) { setTyped(""); onClose() } }}>
-      <AlertDialogContent id="delete-project-dialog">
+      <AlertDialogContent id="delete-project-dialog" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{project && t("projects.delete.title", { name: projectName(project) })}</AlertDialogTitle>
           <AlertDialogDescription>{t("projects.delete.body")}</AlertDialogDescription>
         </AlertDialogHeader>
+        {project && <DeleteImpactPanel slug={project.slug} />}
         <div className="grid gap-2">
           <Label htmlFor="delete-project-confirm">{project && t("projects.delete.confirmLabel", { slug: project.slug })}</Label>
           <Input id="delete-project-confirm" value={typed} onChange={(e) => setTyped(e.target.value)}

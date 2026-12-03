@@ -951,6 +951,36 @@ export interface Project {
   permissions?: string[]
 }
 
+/** An active agent token in `GET /api/projects/{project}/delete-impact`. */
+export interface DeleteImpactToken {
+  id: string
+  name: string
+  scopes: string[]
+  last_used_at: string | null
+  expires_at: string | null
+  calls_30d: number
+}
+
+/** What deleting a project affects (`GET /api/projects/{project}/delete-impact`). */
+export interface DeleteImpact {
+  tokens: { active: DeleteImpactToken[]; inactive: number }
+  sources: {
+    files: { name: string; database: string }[]
+    /** locators masked */
+    database: { name: string; locator: string }[]
+    documents: number
+  }
+  counts: {
+    revisions: number
+    exported_revisions: number
+    review_decisions: number
+    playground_conversations: number
+    eval_items: number
+    agent_proposals: number
+    members: number
+  }
+}
+
 export interface ProjectList {
   projects: Project[]
   default: string
@@ -1205,6 +1235,8 @@ export const api = {
     /** Permanently delete an archived project (installation admins). */
     delete: (slug: string) =>
       request<{ slug: string; sources: number; revisions: number }>(`/projects/${enc(slug)}`, { method: "DELETE" }),
+    /** What deleting the project affects (installation admins). */
+    deleteImpact: (slug: string) => request<DeleteImpact>(`/projects/${enc(slug)}/delete-impact`),
   },
   eval: {
     items: () => request<{ items: EvalItem[]; count: number }>("/eval/items"),

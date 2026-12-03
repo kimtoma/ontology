@@ -500,6 +500,107 @@ describe("deleting a project", () => {
   })
 })
 
+describe("what deleting a project affects", () => {
+  const slugField = () => document.getElementById("delete-project-confirm") as HTMLInputElement
+  const confirmBtn = () => document.getElementById("btn-confirm-delete") as HTMLButtonElement
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString()
+  const IMPACT = {
+    tokens: {
+      active: [
+        { id: "tok_a", name: "claude-desktop", scopes: ["read", "propose"], last_used_at: daysAgo(2),
+          expires_at: null, calls_30d: 41 },
+        { id: "tok_b", name: "nightly-sync", scopes: ["read"], last_used_at: null, expires_at: null, calls_30d: 0 },
+      ],
+      inactive: 3,
+    },
+    sources: {
+      files: [{ name: "sheets", database: "ontology_src_sheets" }],
+      database: [{ name: "crm", locator: "postgresql://reader:***@db.example.com:5432/crm" }],
+      documents: 2,
+    },
+    counts: { revisions: 5, exported_revisions: 2, review_decisions: 0, playground_conversations: 7,
+              eval_items: 0, agent_proposals: 0, members: 0 },
+  }
+  const EMPTY = {
+    tokens: { active: [], inactive: 0 },
+    sources: { files: [], database: [], documents: 0 },
+    counts: { revisions: 0, exported_revisions: 0, review_decisions: 0, playground_conversations: 0,
+              eval_items: 0, agent_proposals: 0, members: 0 },
+  }
+
+  async function openDialog() {
+    const user = userEvent.setup()
+    renderApp("/projects")
+    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    return { user, dialog: await screen.findByRole("alertdialog") }
+  }
+
+  it("fetches the impact only once the dialog opens", async () => {
+    const { calls } = mockFetch(routes([MAIN, OLD], { "GET /delete-impact": EMPTY }))
+    renderApp("/projects")
+    const user = userEvent.setup()
+    const button = await screen.findByRole("button", { name: "Delete Old contracts" })
+    expect(calls.some((c) => c.path === "/delete-impact")).toBe(false)
+    await user.click(button)
+    await waitFor(() => expect(calls.some((c) => c.path === "/delete-impact" && c.project === "old")).toBe(true))
+    expect(calls.find((c) => c.path === "/delete-impact")!.url).toBe("/api/projects/old/delete-impact")
+  })
+
+  it("warns about the agent tokens and external databases that stop working", async () => {
+    mockFetch(routes([MAIN, OLD], { "GET /delete-impact": IMPACT }))
+    const { dialog } = await openDialog()
+    const external = await within(dialog).findByText("External connections")
+    const section = external.closest("[data-impact=external]") as HTMLElement
+    expect(section).not.toBeNull()
+    expect(within(section).getByText("2 agent tokens will stop working immediately")).toBeInTheDocument()
+    const busy = section.querySelector("[data-token=tok_a]") as HTMLElement
+    expect(within(busy).getByText("claude-desktop")).toBeInTheDocument()
+    expect(busy.textContent).toContain("Last used 2 days ago")
+    expect(busy.textContent).toContain("41 calls in 30 days")
+    expect((section.querySelector("[data-token=tok_b]") as HTMLElement).textContent).toContain("Never used")
+    expect(within(section).getByText(
+      "1 external database connection is disconnected; the database is kept")).toBeInTheDocument()
+    expect(within(section).getByText("postgresql://reader:***@db.example.com:5432/crm")).toBeInTheDocument()
+    expect(within(dialog).queryByText("No connected agents or external databases")).toBeNull()
+    expect(within(dialog).getByText("This can't be undone. The audit log keeps a record of the deletion."))
+      .toBeInTheDocument()
+  })
+
+  it("lists what else goes, without the zero counts", async () => {
+    mockFetch(routes([MAIN, OLD], { "GET /delete-impact": IMPACT }))
+    const { dialog } = await openDialog()
+    const line = (await within(dialog).findByText("Also deleted")).closest("[data-impact=deleted]") as HTMLElement
+    const text = line.textContent ?? ""
+    expect(text).toContain("4 sources (1 file source with its database, 2 document sources)")
+    expect(text).toContain("5 revisions (2 exported)")
+    expect(text).toContain("7 playground conversations")
+    expect(text).toContain("3 revoked or expired tokens")
+    expect(text).not.toMatch(/review decision|evaluation question|agent proposal|member/)
+  })
+
+  it("says so when nothing outside is connected", async () => {
+    mockFetch(routes([MAIN, OLD], { "GET /delete-impact": EMPTY }))
+    const { dialog } = await openDialog()
+    expect(await within(dialog).findByText("No connected agents or external databases")).toBeInTheDocument()
+    expect(dialog.querySelector("[data-impact=external]")).toBeNull()
+    expect(dialog.querySelector("[data-impact=deleted]")).toBeNull()
+  })
+
+  it("still deletes when the impact cannot be loaded", async () => {
+    const { calls } = mockFetch(routes([MAIN, OLD], {
+      "GET /delete-impact": () => new Response(JSON.stringify({ error: "boom", detail: "x" }),
+                                               { status: 500, headers: { "content-type": "application/json" } }),
+      "DELETE /projects/old": { slug: "old", sources: 0, revisions: 0 },
+    }))
+    const { user, dialog } = await openDialog()
+    expect(await within(dialog).findByText("Couldn't load what will be affected")).toBeInTheDocument()
+    await user.type(slugField(), "old")
+    expect(confirmBtn()).toBeEnabled()
+    await user.click(confirmBtn())
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/projects/old")).toBe(true))
+  })
+})
+
 describe("command menu", () => {
   it("offers to switch to the other projects", async () => {
     const user = userEvent.setup()
