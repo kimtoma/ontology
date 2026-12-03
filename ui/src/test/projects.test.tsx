@@ -407,6 +407,95 @@ describe("projects page", () => {
   })
 })
 
+describe("deleting a project", () => {
+  const ADMIN_ME = {
+    auth: "accounts", authenticated: true, actor: "a@example.com", via: "session",
+    user: { id: "u1", email: "a@example.com", name: "A", is_admin: true, created_at: "2026-11-01T00:00:00Z",
+            disabled_at: null, last_login_at: null, has_password: true, active: true },
+    is_admin: true, memberships: [], permissions: {},
+    installation_permissions: ["project.create", "settings.manage", "users.manage", "audit.read_all", "project.delete"],
+    magic_link_enabled: false, session_expires_at: "2026-11-25T00:00:00Z",
+  }
+  const USER_ME = {
+    ...ADMIN_ME, is_admin: false, user: { ...ADMIN_ME.user, is_admin: false },
+    memberships: [{ project_id: "id-old", slug: "old", name: "Old", archived: true, role: "owner",
+                    permissions: ["project.read", "project.manage"] }],
+    permissions: { main: ["project.read"], old: ["project.read", "project.manage"] }, installation_permissions: [],
+  }
+  const slugField = () => document.getElementById("delete-project-confirm") as HTMLInputElement
+  const confirmBtn = () => document.getElementById("btn-confirm-delete") as HTMLButtonElement
+
+  it("shows Delete on archived cards only, for administrators", async () => {
+    mockFetch(routes([MAIN, OLD, SIDE], { "GET /auth/me": ADMIN_ME }))
+    renderApp("/projects")
+    expect(await screen.findByRole("button", { name: "Delete Old contracts" })).toHaveAttribute("data-action", "delete")
+    expect(screen.queryByRole("button", { name: "Delete Side project" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Delete Main ontology" })).toBeNull()
+  })
+
+  it("is hidden from non-admins in accounts mode", async () => {
+    mockFetch(routes([MAIN, OLD], { "GET /auth/me": USER_ME }))
+    renderApp("/projects")
+    await screen.findByRole("button", { name: "Unarchive Old contracts" })
+    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull()
+  })
+
+  it("enables the confirm button only when the slug is typed exactly", async () => {
+    const user = userEvent.setup()
+    mockFetch(routes([MAIN, OLD]))
+    renderApp("/projects")
+    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByText("Delete Old contracts permanently?")).toBeInTheDocument()
+    expect(confirmBtn()).toBeDisabled()
+    await user.type(within(dialog).getByLabelText("Type old to confirm"), "ol")
+    expect(confirmBtn()).toBeDisabled()
+    await user.type(slugField(), "d ")
+    expect(confirmBtn()).toBeDisabled()
+    await user.clear(slugField())
+    await user.type(slugField(), "OLD")
+    expect(confirmBtn()).toBeDisabled()
+    await user.clear(slugField())
+    await user.type(slugField(), "old")
+    expect(confirmBtn()).toBeEnabled()
+  })
+
+  it("deletes the project, reports the counts and drops the card", async () => {
+    const user = userEvent.setup()
+    let list = [MAIN, OLD]
+    const { calls } = mockFetch(routes([], {
+      "GET /projects": () => ({ projects: list, default: "main" }),
+      "DELETE /projects/old": () => { list = [MAIN]; return { slug: "old", sources: 2, revisions: 5 } },
+    }))
+    renderApp("/projects")
+    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await screen.findByRole("alertdialog")
+    await user.type(slugField(), "old")
+    await user.click(confirmBtn())
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/projects/old")).toBe(true))
+    expect(await screen.findByText("Deleted Old contracts")).toBeInTheDocument()
+    expect(screen.getByText("2 sources and 5 revisions removed")).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector("[data-project-row=old]")).toBeNull())
+    expect(document.querySelector("[data-project-row=main]")).not.toBeNull()
+  })
+
+  it("keeps the card and shows the error when removal fails", async () => {
+    const user = userEvent.setup()
+    mockFetch(routes([MAIN, OLD], {
+      "DELETE /projects/old": () => new Response(JSON.stringify({ error: "remove_failed", detail: "hanbit failed" }),
+                                                  { status: 409, headers: { "content-type": "application/json" } }),
+    }))
+    renderApp("/projects")
+    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await screen.findByRole("alertdialog")
+    await user.type(slugField(), "old")
+    await user.click(confirmBtn())
+    expect(await screen.findByText("Could not delete the project")).toBeInTheDocument()
+    expect(screen.getByText(/Some sources could not be removed/)).toBeInTheDocument()
+    expect(document.querySelector("[data-project-row=old]")).not.toBeNull()
+  })
+})
+
 describe("command menu", () => {
   it("offers to switch to the other projects", async () => {
     const user = userEvent.setup()

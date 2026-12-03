@@ -109,7 +109,7 @@ export function freeSlug(taken: Iterable<string>, prefix = "project"): string {
 
 const PROJECT_ERRORS = new Set([
   "invalid_slug", "project_exists", "run_active", "exports_conflict", "default_project", "project_archived",
-  "unknown_project",
+  "unknown_project", "project_not_archived", "remove_failed",
 ])
 
 /** A project API error in the UI language (409 run_active, exports_conflict, ...). */

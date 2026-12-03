@@ -2,7 +2,7 @@
    open, edit (name, slug, description), archive and unarchive. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, Pencil, Plus, Users } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -18,13 +18,15 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { keys, useProjects } from "@/hooks/queries"
 import { fmtDate, fmtNumber, useT } from "@/i18n"
-import { api, type Project } from "@/lib/api"
+import { api, type Project, type ProjectList } from "@/lib/api"
 import { allows, roleLabel, useAccounts, useCan, useMe } from "@/lib/auth"
-import { projectErrorMessage, projectName, projectPath } from "@/lib/project"
+import { homeSlug, LAST_PROJECT_KEY, lastProject, projectErrorMessage, projectName, projectPath, rememberProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
@@ -36,14 +38,15 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-function ProjectRow({ p, onEdit, onArchive }: {
-  p: Project; onEdit: (p: Project) => void; onArchive: (p: Project) => void
+function ProjectRow({ p, onEdit, onArchive, onDelete }: {
+  p: Project; onEdit: (p: Project) => void; onArchive: (p: Project) => void; onDelete: (p: Project) => void
 }) {
   const t = useT()
   const me = useMe()
   const accounts = me.auth === "accounts"
   const manage = allows(me, "project.manage", p.slug, p.permissions)
   const members = accounts && allows(me, "members.manage", p.slug, p.permissions)
+  const canDelete = useCan("project.delete") && p.archived
   const archive = (
     <Button variant="ghost" size="sm" disabled={p.default} onClick={() => onArchive(p)}
             data-action={p.archived ? "unarchive" : "archive"}
@@ -117,8 +120,63 @@ function ProjectRow({ p, onEdit, onArchive }: {
             <TooltipContent>{t("projects.archive.defaultHint")}</TooltipContent>
           </Tooltip>
         ) : archive}
+        {canDelete && (
+          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive"
+                  onClick={() => onDelete(p)} data-action="delete"
+                  aria-label={t("projects.delete.aria", { name: projectName(p) })}>
+            <Trash2 aria-hidden /> {t("projects.delete")}
+          </Button>
+        )}
       </div>
     </Card>
+  )
+}
+
+function DeleteProjectDialog({ project, onClose }: { project: Project | null; onClose: () => void }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const [typed, setTyped] = useState("")
+  const remove = useMutation({
+    mutationFn: (p: Project) => api.projects.delete(p.slug),
+    onSuccess: (r, p) => {
+      toast.success(t("projects.deleted.done", { name: projectName(p) }), {
+        description: t("projects.deleted.detail", { sources: r.sources, revisions: r.revisions }),
+      })
+      qc.removeQueries({ queryKey: ["p", p.slug] })
+      qc.invalidateQueries({ queryKey: keys.projects })
+      if (lastProject() === p.slug) {
+        const left = qc.getQueryData<ProjectList>(keys.projects)
+        const next = left ? homeSlug({ ...left, projects: left.projects.filter((x) => x.slug !== p.slug) }) : null
+        try { if (next) rememberProject(next); else localStorage.removeItem(LAST_PROJECT_KEY) } catch { /* private mode */ }
+      }
+      setTyped("")  // a prop-driven close fires no onOpenChange
+      onClose()
+    },
+    onError: (e) => toast.error(t("projects.deleteFailed"), { description: projectErrorMessage(e) }),
+  })
+  const ready = !!project && typed === project.slug
+  return (
+    <AlertDialog open={!!project} onOpenChange={(o) => { if (!o && !remove.isPending) { setTyped(""); onClose() } }}>
+      <AlertDialogContent id="delete-project-dialog">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{project && t("projects.delete.title", { name: projectName(project) })}</AlertDialogTitle>
+          <AlertDialogDescription>{t("projects.delete.body")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="grid gap-2">
+          <Label htmlFor="delete-project-confirm">{project && t("projects.delete.confirmLabel", { slug: project.slug })}</Label>
+          <Input id="delete-project-confirm" value={typed} onChange={(e) => setTyped(e.target.value)}
+                 disabled={remove.isPending} autoComplete="off" spellCheck={false} autoCapitalize="off" />
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={remove.isPending}>{t("common.cancel")}</AlertDialogCancel>
+          <Button id="btn-confirm-delete" variant="destructive" disabled={!ready || remove.isPending}
+                  onClick={() => project && remove.mutate(project)}>
+            {remove.isPending && <Loader2 className="animate-spin" aria-hidden />}
+            {remove.isPending ? t("projects.deleting") : t("projects.delete.confirm")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -129,6 +187,7 @@ export default function ProjectsPage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Project | null>(null)
   const [confirm, setConfirm] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState<Project | null>(null)
   const toggle = useMutation({
     mutationFn: (p: Project) => (p.archived ? api.projects.unarchive(p.slug) : api.projects.archive(p.slug)),
     onSuccess: (p) => {
@@ -153,11 +212,12 @@ export default function ProjectsPage() {
             : <EmptyState title={t("projects.empty")} />)
             : (
               <div className="grid gap-3" id="project-list">
-                {sorted.map((p) => <ProjectRow key={p.slug} p={p} onEdit={setEditing} onArchive={setConfirm} />)}
+                {sorted.map((p) => <ProjectRow key={p.slug} p={p} onEdit={setEditing} onArchive={setConfirm} onDelete={setDeleting} />)}
               </div>
             )}
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
       <EditProjectDialog project={editing} onClose={() => setEditing(null)} />
+      <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} />
       <AlertDialog open={!!confirm} onOpenChange={(o) => { if (!o && !toggle.isPending) setConfirm(null) }}>
         <AlertDialogContent id="archive-dialog">
           <AlertDialogHeader>

@@ -1202,6 +1202,9 @@ export const api = {
     update: (slug: string, body: ProjectChange) => request<Project>(`/projects/${enc(slug)}`, json("PATCH", body)),
     archive: (slug: string) => request<Project>(`/projects/${enc(slug)}/archive`, { method: "POST" }),
     unarchive: (slug: string) => request<Project>(`/projects/${enc(slug)}/unarchive`, { method: "POST" }),
+    /** Permanently delete an archived project (installation admins). */
+    delete: (slug: string) =>
+      request<{ slug: string; sources: number; revisions: number }>(`/projects/${enc(slug)}`, { method: "DELETE" }),
   },
   eval: {
     items: () => request<{ items: EvalItem[]; count: number }>("/eval/items"),
