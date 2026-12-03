@@ -57,7 +57,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
     </Button>
   )
   return (
-    <Card className={cn("grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_18rem] md:items-center",
+    <Card className={cn("grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_18rem] md:items-center lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_auto]",
                         p.archived && "bg-muted/40")}
           data-project-row={p.slug} data-archived={p.archived || undefined}>
       <div className="grid min-w-0 gap-1">
@@ -77,7 +77,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
         <span className="truncate text-label-12-mono text-muted-foreground">{p.slug}</span>
         {p.description && <p className="line-clamp-2 text-sm text-muted-foreground">{p.description}</p>}
       </div>
-      <div className={cn("grid gap-3", accounts ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+      <div className={cn("grid gap-3", accounts ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4" : "grid-cols-3")}>
         {accounts && (
           <Stat label={t("projects.col.role")}>
             <span data-role={me.is_admin ? "admin" : p.role}>{roleLabel(me.is_admin ? "admin" : p.role)}</span>
@@ -94,7 +94,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
           {p.last_build ? <StatusChip status={p.last_build.status} /> : <span className="text-muted-foreground">—</span>}
         </Stat>
       </div>
-      <div className="flex flex-wrap items-center gap-1 md:justify-end">
+      <div className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">
         <Button size="sm" variant="outline" asChild>
           <Link to={projectPath(p.slug, "/")} data-action="open"
                 aria-label={t("projects.open.aria", { name: projectName(p) })}>
