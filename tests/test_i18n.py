@@ -310,6 +310,7 @@ HELP_SCREENS = {
         "help.project.rename",
         "help.project.archive",
         "help.project.unarchive",
+        "help.project.delete",
     ),
     ("project", "list"): ("help.project.archived",),
     ("project", "show"): ("help.project.ref_default",),
@@ -319,6 +320,7 @@ HELP_SCREENS = {
         "help.project.description",
     ),
     ("project", "rename"): ("help.project.ref", "help.project.new_slug"),
+    ("project", "delete"): ("help.project.yes", "help.project.force"),
     ("user",): (
         "help.user",
         "help.user.create",

@@ -1759,10 +1759,18 @@ def _project_seg(ref: str) -> str:
     return quote(ref, safe="")
 
 
-def _project_write(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+def _project_write(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    params: dict[str, Any] | None = None,
+) -> Any:
     """A project change through the running service (its run manager sees the change),
     or in this process when the service is down."""
-    kw = {"json": payload} if payload is not None else {}
+    kw: dict[str, Any] = {"json": payload} if payload is not None else {}
+    if params:
+        kw["params"] = params
     try:
         try:
             return _service().call(method, path, **kw)
@@ -1897,6 +1905,47 @@ def project_unarchive(
         _json(body)
         return
     typer.echo(msg("ops.project_unarchived", slug=body["slug"]))
+
+
+@project_app.command("delete", help=msg("help.project.delete"))
+def project_delete(
+    ref: str = typer.Argument(..., metavar="PROJECT", help=msg("help.project.ref")),
+    yes: bool = typer.Option(False, "--yes", help=msg("help.project.yes")),
+    force: bool = typer.Option(False, "--force", help=msg("help.project.force")),
+    as_json: bool = _JSON,
+) -> None:
+    import click
+
+    seg = _project_seg(ref)
+    if not yes:
+        p = _guard(lambda: _local().call("GET", f"/projects/{seg}"))
+        if p["archived"] and not p["default"]:  # else the service refuses it anyway
+            question = msg(
+                "ops.project_delete_confirm",
+                slug=p["slug"],
+                sources=p["sources"],
+                revision=p["latest_revision"] or "-",
+            )
+            try:
+                typed = typer.prompt(question, default="", show_default=False)
+            except (typer.Abort, click.exceptions.Abort):  # no terminal: a script
+                _error("confirmation_required", msg("ops.project_delete_needs_yes"), 2)
+            if typed.strip() != p["slug"]:
+                _error("aborted", msg("ops.project_delete_aborted", slug=p["slug"]), 1)
+    body = _project_write("DELETE", f"/projects/{seg}", params={"force": "true"} if force else None)
+    if as_json:
+        _json(body)
+        return
+    for line in body.get("messages") or []:
+        typer.echo(f"  {line}")
+    typer.echo(
+        msg(
+            "ops.project_deleted",
+            slug=body["slug"],
+            sources=body["sources"],
+            revisions=body["revisions"],
+        )
+    )
 
 
 # --- users (server-side admin) --------------------------------------------------------
