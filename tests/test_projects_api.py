@@ -96,7 +96,9 @@ def test_project_management_list_create_show(web_env):
     gone = c.get(f"{API}/projects/nope")
     assert gone.status_code == 404 and gone.json()["error"] == "unknown_project"
     assert c.get(f"{API}/projects/nope/sources").json()["error"] == "unknown_project"
-    assert c.delete(f"{API}/projects/gamma").status_code == 405  # no delete in v1
+    # delete: archived projects only (tests/test_project_delete.py)
+    refused = c.delete(f"{API}/projects/gamma")
+    assert refused.status_code == 409 and refused.json()["error"] == "project_not_archived"
 
 
 def test_archived_projects_are_read_only(web_env, isolated_env):

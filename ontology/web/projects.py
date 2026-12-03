@@ -53,6 +53,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -101,6 +102,7 @@ PROJECT_PERMISSIONS: dict[str, str] = {
 #: Installation-wide permissions (no project): admins only.
 INSTALLATION_PERMISSIONS = (
     "project.create",
+    "project.delete",  # delete an archived project for good
     "settings.manage",  # settings, provider test, restart
     "users.manage",  # /api/users
     "audit.read_all",  # the whole audit log
@@ -500,13 +502,213 @@ def _rename_held(api: Api, ctx: ProjectContext, patch: ProjectPatch, new_slug: s
         raise
 
 
+def delete_project(api: Api, ctx: ProjectContext, *, force: bool = False) -> dict[str, Any]:
+    """Delete the archived project of *ctx* for good (``DELETE /api/projects/{project}``).
+
+    Refused (409) for the default project (``default_project``), a project that is not
+    archived (``project_not_archived``) and while anything uses it (``run_active``: the
+    same claim, build gate and ``WORKSPACE_LEASE`` as a slug change, then no active run
+    -- stale ones are reaped -- and no running evaluation). Then each source is removed
+    like ``DELETE /sources/{name}`` (documents sources first: their synonyms come off the
+    Terms of the project's structured sources, which must still be registered; a files
+    source's ``ontology_src_*`` database is dropped, a database source's own database
+    never). A failed removal stops with 409 ``remove_failed``: the project stays archived
+    with the sources not yet removed, and a retry continues. Then every row of the
+    project goes in one store transaction (:meth:`Store.delete_project`) and, best
+    effort, its files (:func:`_delete_project_files`). Returns ``{slug, sources,
+    revisions, messages}``."""
+    from ontology.engine.build import WORKSPACE_LEASE
+    from ontology.engine.jobs import JobError, hold_engine
+    from ontology.store.db import SourceBusy
+    from ontology.web.api import ApiError
+    from ontology.web.runs import WORKSPACE, RunStartError
+
+    if ctx.store.is_default:
+        raise ApiError(409, "default_project", "the default project cannot be deleted")
+    if not ctx.project.archived:
+        raise ApiError(
+            409, "project_not_archived", f"archive project {ctx.slug!r} before deleting it"
+        )
+    busy = "; delete the project when it has finished"
+    try:
+        api.runs.claim(WORKSPACE, "delete", project=ctx.id)
+    except RunStartError as exc:
+        raise ApiError(409, "run_active", f"{exc}{busy}") from exc
+    try:
+        with ExitStack() as held:
+            try:
+                held.enter_context(hold_engine(ctx.store, "delete"))
+                held.enter_context(ctx.store.lease([WORKSPACE_LEASE], "delete"))
+            except (JobError, SourceBusy) as exc:
+                raise ApiError(409, "run_active", f"{exc}{busy}") from exc
+            return _delete_held(api, ctx, force=force)
+    finally:
+        api.runs.release(WORKSPACE, project=ctx.id)
+
+
+def _refuse_if_busy(api: Api, ctx: ProjectContext) -> None:
+    """409 ``run_active`` while a run of the project (any process; stale ones are reaped
+    first) or an evaluation run this service works on is active."""
+    from ontology.engine import jobs
+    from ontology.web import eval_api
+    from ontology.web.api import ApiError
+
+    root = ctx.store.root
+    for run in ctx.store.active_runs():
+        reason = jobs.stale_reason(root, run)
+        if reason is not None:
+            jobs.reap_run(root, run, reason)
+            continue
+        raise ApiError(
+            409, "run_active", f"{run.kind} run {run.id} of this project is active: try later"
+        )
+    evals = ctx.store.evaluation()
+    live = eval_api.jobs_of(api)
+    with live.lock:  # a run being started registers under this lock before it commits
+        evals.sweep(set(live.live))  # rows of a restarted service are closed
+    running = evals.running()
+    if running is not None:
+        raise ApiError(
+            409, "run_active", f"evaluation run {running['id']} is running: cancel it first"
+        )
+
+
+def _delete_held(api: Api, ctx: ProjectContext, *, force: bool) -> dict[str, Any]:
+    """The deletion itself, with every claim and lease of :func:`delete_project` held."""
+    import shutil
+
+    from ontology.structured import remove
+    from ontology.web.api import ApiError, mask
+
+    _refuse_if_busy(api, ctx)
+    view = ctx.store
+    # what the files cleanup needs, read before the rows go: (source name, run id) of
+    # every run (a source's runs go with the source)
+    names = {s.id: s.name for s in view.list_sources()}
+    runs = [(names.get(r.source_id or ""), r.id) for r in view.list_runs(None, limit=1 << 30)]
+    messages: list[str] = []
+    # documents first: their synonyms come off Terms of the structured sources
+    sources = sorted(view.list_sources(), key=lambda s: (s.kind != "documents", s.name))
+    for source in sources:
+        upload = api.uploads_root(view) / source.name
+        is_upload = api._is_upload(source, view)
+        try:
+            remove.remove_source(
+                api.settings,
+                view,
+                source,
+                drop_db=source.kind == "files",  # never a database source's own database
+                force=force,
+                notify=lambda m, _w: messages.append(mask(m)),
+            )
+        except remove.RemoveError as exc:
+            raise ApiError(409, "remove_failed", mask(str(exc)), messages=messages) from exc
+        if is_upload and upload.is_dir() and not upload.is_symlink():
+            shutil.rmtree(upload, ignore_errors=True)
+    removed = len(sources)
+    counts = view.root.delete_project(ctx.id)
+    with api._freshness_lock:
+        api._fresh.pop(ctx.id, None)
+    _delete_project_files(api, ctx, runs)
+    return {
+        "slug": ctx.slug,
+        "sources": removed + counts["sources"],
+        "revisions": counts["revisions"],
+        "messages": messages,
+    }
+
+
+#: A playground Turtle cache file: ``ontology-<project id>-r<rev>-<hash>.ttl``.
+_CACHE_TTL = "ontology-{pid}-r"
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether *path*'s folder resolves inside *root* (a symlinked folder on the way that
+    leads out of *root* is refused; *path* itself, when a symlink, is only unlinked)."""
+    try:
+        real_root = root.resolve()
+        parent = path.parent.resolve()
+    except OSError:
+        return False
+    return parent == real_root or real_root in parent.parents
+
+
+def _rm(path: Path, root: Path) -> None:
+    """Remove *path* (a folder or a file) when it lies inside *root* (one of the
+    installation's top folders); a symlink is unlinked, never followed. Failures are
+    logged, never raised."""
+    import logging
+    import shutil
+
+    if not (path.exists() or path.is_symlink()) or not _inside(path, root):
+        return
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    except OSError as exc:
+        logging.getLogger("ontology.projects").warning(
+            "project delete: could not remove %s: %s", path, exc
+        )
+
+
+def _delete_project_files(
+    api: Api, ctx: ProjectContext, runs: list[tuple[str | None, str]]
+) -> None:
+    """Best effort, after the rows are gone: the project's uploads folder
+    (``uploads/.projects/<id>/``), its revision folders in ``exports/<slug>/`` (those whose
+    ``export.json`` names another project stay; the folder goes once empty), its playground
+    Turtle cache, the logs of its runs and the report folders of its source runs
+    (``exports/<source>/<run id>/`` -- never the ``<source>`` folder: another project's
+    source may have the same name). ``reports/align/<source>/`` is not per project: kept."""
+    import logging
+
+    from ontology.engine.export_job import LEGACY_ENTRY, read_export_metadata
+    from ontology.web.runs import RUN_ID_RE, run_log_path
+
+    settings = api.settings
+    log = logging.getLogger("ontology.projects")
+    home, exports = Path(settings.home), Path(settings.exports_dir)
+    try:
+        _rm(Path(api.uploads_dir) / ".projects" / ctx.id, Path(api.uploads_dir))
+        folder = exports / ctx.slug
+        if folder.is_dir() and not folder.is_symlink():
+            for entry in folder.iterdir():
+                if not LEGACY_ENTRY.fullmatch(entry.name):
+                    continue
+                meta = read_export_metadata(entry) if entry.is_dir() else None
+                if meta and meta.get("project") != ctx.id:
+                    continue  # another project's export (exports/ may be shared)
+                _rm(entry, exports)
+            try:
+                folder.rmdir()  # only once empty
+            except OSError:
+                pass
+        cache = home / "cache"
+        if cache.is_dir():
+            prefix = _CACHE_TTL.format(pid=ctx.id)
+            for entry in cache.iterdir():
+                if entry.name.startswith(prefix) and entry.name.endswith(".ttl"):
+                    _rm(entry, cache)
+        for source_name, run_id in runs:
+            if not RUN_ID_RE.fullmatch(run_id):
+                continue
+            _rm(run_log_path(settings, run_id), Path(settings.logs_dir))
+            if source_name and "/" not in source_name and not source_name.startswith("."):
+                _rm(exports / source_name / run_id, exports)
+    except Exception as exc:  # noqa: BLE001 - the project is gone: never fail the request
+        log.warning("project delete: files of %s not fully removed: %s", ctx.slug, exc)
+
+
 def _perms(actor: Any, role: str) -> list[str]:
     return list(PROJECT_PERMISSIONS) if actor.is_admin else role_permissions(role)
 
 
 def build_router(api: Api, prefix: str) -> APIRouter:
     """``/api/projects`` (list, create) and ``/api/projects/{project}`` (show, patch,
-    archive, unarchive). No delete in v1: archive keeps everything."""
+    archive, unarchive, delete). Archive keeps everything; only an archived project can be
+    deleted, by an admin (:func:`delete_project`)."""
     from ontology.web.api import ApiError
 
     router = APIRouter(prefix=f"{prefix}/projects")
@@ -606,6 +808,23 @@ def build_router(api: Api, prefix: str) -> APIRouter:
         project = api.store.unarchive_project(ctx.id)
         ctx.audit("project.unarchive", target=ctx.slug)
         return project_dict(api, project)
+
+    @router.delete("/{project}")
+    @allowed_when_archived
+    def delete_project_route(
+        request: Request,
+        force: bool = False,
+        ctx: ProjectContext = Depends(ctx_dep),  # noqa: B008
+    ) -> dict[str, Any]:
+        require_installation(request, "project.delete")
+        name = ctx.project.name
+        body = delete_project(api, ctx, force=force)
+        ctx.audit(  # after the delete: the entry keeps the deleted project's id
+            "project.delete",
+            target=body["slug"],
+            detail={"name": name, "sources": body["sources"], "revisions": body["revisions"]},
+        )
+        return body
 
     from ontology.web.accounts_api import add_member_routes
 

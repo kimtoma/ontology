@@ -66,6 +66,7 @@ AUDIT_ACTIONS: dict[str, str] = {
     "project.rename": "projects",
     "project.archive": "projects",
     "project.unarchive": "projects",
+    "project.delete": "projects",
 }
 
 

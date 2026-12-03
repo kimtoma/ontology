@@ -229,6 +229,7 @@ export const enAccounts = {
   "audit.action.project.rename": "Project renamed",
   "audit.action.project.archive": "Project archived",
   "audit.action.project.unarchive": "Project restored",
+  "audit.action.project.delete": "Delete project",
   "audit.more": "Load more",
   "audit.empty": "No entries",
   "audit.end": "That is everything.",

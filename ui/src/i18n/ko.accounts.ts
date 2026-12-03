@@ -230,6 +230,7 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "audit.action.project.rename": "프로젝트 이름 변경",
   "audit.action.project.archive": "프로젝트 보관",
   "audit.action.project.unarchive": "프로젝트 보관 해제",
+  "audit.action.project.delete": "프로젝트 삭제",
   "audit.more": "더 보기",
   "audit.empty": "기록이 없습니다",
   "audit.end": "모두 불러왔습니다.",

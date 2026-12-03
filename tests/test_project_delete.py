@@ -228,3 +228,298 @@ def test_project_view_has_no_self_scoped_delete(isolated_env):
     assert "delete_project" not in store_db._project_scoped_methods(Store)
     view = store.create_project("beta")
     assert isinstance(view, ProjectStore)
+
+
+# --- API -----------------------------------------------------------------------------------
+
+API = "/api"
+BETA = f"{API}/projects/beta"
+
+
+@pytest.fixture
+def web_env(isolated_env, monkeypatch):
+    """The service app over a temp home (fake jobs) with project beta."""
+    from fastapi.testclient import TestClient
+
+    from ontology.config import Settings
+    from ontology.web import app as web
+    from ontology.web.runs import RunManager
+    from tests.test_web_api import FakeJobs
+
+    settings = Settings.from_env()
+    c = TestClient(web.create_app(settings, runs=RunManager(settings, jobs=FakeJobs().table)))
+    assert c.post(f"{API}/projects", json={"slug": "beta", "name": "Beta"}).status_code == 201
+    return {"c": c, "settings": settings, "store": Store.for_home(settings.home)}
+
+
+def _docs(root: Path) -> Path:
+    d = root / "docs-src"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "a.md").write_text("# a\n본문\n", encoding="utf-8")
+    return d
+
+
+def _snapshot(view: ProjectStore) -> str:
+    run = view.create_run(kind="build", source_id=None)
+    view.update_run(run.id, status="succeeded")
+    view.save_snapshot(run.id, merged.build(view.slug))
+    return run.id
+
+
+def _write(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_delete_refuses_default_and_unarchived_projects(web_env):
+    c = web_env["c"]
+    resp = c.delete(BETA)
+    assert resp.status_code == 409 and resp.json()["error"] == "project_not_archived"
+    default = web_env["store"].default_project().slug
+    resp = c.delete(f"{API}/projects/{default}")
+    assert resp.status_code == 409 and resp.json()["error"] == "default_project"
+    resp = c.delete(f"{API}/projects/nope")
+    assert resp.status_code == 404 and resp.json()["error"] == "unknown_project"
+    assert web_env["store"].get_project("beta") is not None
+
+
+def test_delete_archived_project_removes_it_and_its_files(web_env, isolated_env):
+    c, settings, store = web_env["c"], web_env["settings"], web_env["store"]
+    beta = store.project("beta")
+    resp = c.post(
+        f"{BETA}/sources",
+        json={"name": "docs", "kind": "documents", "locator": str(_docs(Path(isolated_env)))},
+    )
+    assert resp.status_code == 201, resp.text
+    src = beta.get_source("docs")
+    src_run = beta.create_run(kind="extract", source_id=src.id)
+    beta.update_run(src_run.id, status="succeeded")
+    build_id = _snapshot(beta)
+    made = c.post(f"{BETA}/agent/tokens", json={"name": "a"}).json()
+    agent = {"Authorization": f"Bearer {made['token']}"}
+    assert c.get("/agent/v1/revisions", headers=agent).status_code == 200
+    # the project's files, and look-alikes of another project that must stay
+    home, exports = Path(settings.home), Path(settings.exports_dir)
+    other = store.create_project("other")
+    mine = [
+        _write(home / "uploads" / ".projects" / beta.id / "up" / "a.md"),
+        _write(exports / "beta" / "r0001" / "export.json", json.dumps({"project": beta.id})),
+        _write(exports / "beta" / ".r0002.x.tmp" / "f.ttl"),
+        _write(home / "cache" / f"ontology-{beta.id}-r1-abc123.ttl"),
+        _write(home / "logs" / "runs" / f"{build_id}.log"),
+        _write(home / "logs" / "runs" / f"{src_run.id}.log"),
+        _write(exports / "docs" / src_run.id / "report.md"),
+    ]
+    theirs = [
+        _write(home / "uploads" / ".projects" / other.id / "up" / "a.md"),
+        _write(exports / "beta" / "r0003" / "export.json", json.dumps({"project": other.id})),
+        _write(home / "cache" / f"ontology-{other.id}-r1-abc123.ttl"),
+        _write(exports / "docs" / "20260101T000000Z-abcdef" / "report.md"),
+        _write(home / "reports" / "align" / "docs" / "x.md"),
+    ]
+    assert c.post(f"{BETA}/archive").status_code == 200
+
+    resp = c.delete(BETA)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert (body["slug"], body["sources"], body["revisions"]) == ("beta", 1, 1)
+    assert store.get_project("beta") is None
+    assert "beta" not in [p["slug"] for p in c.get(f"{API}/projects").json()["projects"]]
+    assert c.get(BETA).json()["error"] == "unknown_project"
+    assert c.get("/agent/v1/revisions", headers=agent).status_code == 401
+    assert [p for p in mine if p.exists()] == []
+    assert [p for p in theirs if not p.exists()] == []
+    assert not (home / "uploads" / ".projects" / beta.id).exists()
+    assert (exports / "beta").is_dir()  # another project's revision is still in it
+    entry = Accounts(store).list_audit(action="project.delete")[0]
+    assert entry["project_id"] == beta.id and entry["target"] == "beta"
+    assert entry["detail"]["name"] == "Beta" and entry["detail"]["sources"] == 1
+    # the slug can be taken again
+    again = c.post(f"{API}/projects", json={"slug": "beta"})
+    assert again.status_code == 201 and again.json()["id"] != beta.id
+    assert again.json()["sources"] == 0 and again.json()["latest_revision"] is None
+
+
+def test_delete_removes_documents_sources_first_and_drops_only_files_databases(
+    web_env, monkeypatch
+):
+    from ontology.structured import remove
+
+    c, store = web_env["c"], web_env["store"]
+    beta = store.project("beta")
+    beta.add_source(name="a-db", kind="database", locator=json.dumps({"dsn": "postgresql://h/x"}))
+    beta.add_source(
+        name="b-files",
+        kind="files",
+        locator=json.dumps({"path": "/x"}),
+        pg_database="ontology_src_b_files",
+    )
+    beta.add_source(name="z-docs", kind="documents", locator=json.dumps({"path": "/y"}))
+    calls = []
+
+    def fake(settings, view, src, *, drop_db=False, force=False, notify=None, **_kw):
+        calls.append((src.name, drop_db, force))
+        view.delete_source(src.id)
+
+    monkeypatch.setattr(remove, "remove_source", fake)
+    assert c.post(f"{BETA}/archive").status_code == 200
+    resp = c.delete(BETA, params={"force": "true"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sources"] == 3
+    assert calls == [("z-docs", False, True), ("a-db", False, True), ("b-files", True, True)]
+
+
+def test_a_failed_source_removal_keeps_the_project_and_a_retry_continues(web_env, monkeypatch):
+    from ontology.structured import remove
+
+    c, store = web_env["c"], web_env["store"]
+    beta = store.project("beta")
+    beta.add_source(name="docs", kind="documents", locator=json.dumps({"path": "/y"}))
+    beta.add_source(
+        name="files",
+        kind="files",
+        locator=json.dumps({"path": "/x"}),
+        pg_database="ontology_src_files",
+    )
+    _snapshot(beta)
+    fail = {"on": "files"}
+
+    def fake(settings, view, src, *, drop_db=False, force=False, notify=None, **_kw):
+        if src.name == fail["on"]:
+            raise remove.RemoveError("backend down: start the services")
+        view.delete_source(src.id)
+
+    monkeypatch.setattr(remove, "remove_source", fake)
+    assert c.post(f"{BETA}/archive").status_code == 200
+    resp = c.delete(BETA)
+    assert resp.status_code == 409 and resp.json()["error"] == "remove_failed"
+    assert "backend down" in resp.json()["detail"]
+    kept = store.get_project("beta")
+    assert kept is not None and kept.archived
+    assert [s.name for s in store.project("beta").list_sources()] == ["files"]
+    assert store.project("beta").latest_revision() == 1
+    assert Accounts(store).list_audit(action="project.delete") == []
+    fail["on"] = None
+    resp = c.delete(BETA)
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["sources"], resp.json()["revisions"]) == (1, 1)
+    assert store.get_project("beta") is None
+
+
+def test_delete_refuses_while_a_run_or_evaluation_is_active(web_env):
+    from ontology.web import eval_api
+
+    c, store = web_env["c"], web_env["store"]
+    beta = store.project("beta")
+    assert c.post(f"{BETA}/archive").status_code == 200
+    # a run left 'running' by a dead process is reaped, it does not block
+    dead = beta.create_run(
+        kind="build", source_id=None, params={"pid": 2**22 + 7}, status="running"
+    )
+    live = beta.create_run(kind="build", source_id=None, status="running")
+    resp = c.delete(BETA)
+    assert resp.status_code == 409 and resp.json()["error"] == "run_active", resp.text
+    assert store.get_run(dead.id).status == "failed"
+    beta.update_run(live.id, status="succeeded")
+    # the workspace lease held by another operation (a CLI build)
+    token = beta.acquire_leases(["*workspace*"], "build")
+    try:
+        resp = c.delete(BETA)
+        assert resp.status_code == 409 and resp.json()["error"] == "run_active"
+    finally:
+        store.release_lease(token)
+    # an evaluation run this service works on
+    api = c.app.state.api
+    run = beta.evaluation().start_run(1, 1)
+    jobs = eval_api.jobs_of(api)
+    jobs.live[run["id"]] = (None, None)
+    try:
+        resp = c.delete(BETA)
+        assert resp.status_code == 409 and resp.json()["error"] == "run_active"
+    finally:
+        jobs.live.pop(run["id"], None)
+    assert store.get_project("beta") is not None
+    # an evaluation row no job works on (a restarted service) is closed, then deleted
+    resp = c.delete(BETA)
+    assert resp.status_code == 200, resp.text
+    assert api.runs.busy() is None  # the claim was released
+
+
+def test_delete_needs_an_admin_with_accounts(isolated_env, monkeypatch):
+    from tests.test_permissions import Env
+
+    env = Env(monkeypatch)
+    assert env.admin.post(f"{BETA}/archive").status_code == 200
+    resp = env.client(None).delete(BETA)
+    assert resp.status_code == 401 and resp.json()["error"] == "login_required"
+    owner = env.client("owner@example.com", role="owner")
+    resp = owner.delete(BETA)
+    assert resp.status_code == 403 and resp.json()["permission"] == "project.delete"
+    resp = env.client("stranger@example.com").delete(BETA)
+    assert resp.status_code == 404 and resp.json()["error"] == "unknown_project"
+    assert "project.delete" in env.admin.get(f"{API}/auth/me").json()["installation_permissions"]
+    assert "project.delete" not in owner.get(f"{API}/auth/me").json()["installation_permissions"]
+    resp = env.admin.delete(BETA)
+    assert resp.status_code == 200, resp.text
+    entry = env.accounts.list_audit(action="project.delete")[0]
+    assert entry["actor"] == "admin@example.com" and entry["project_id"] == env.beta.id
+
+
+# --- CLI -----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli_env(isolated_env, monkeypatch):
+    from ontology import cli_ops
+    from ontology.config import Settings
+    from tests.test_projects_api import _down
+
+    monkeypatch.setattr(cli_ops, "http_client", _down)
+    monkeypatch.delenv("ONTOLOGY_PROJECT", raising=False)
+    settings = Settings.from_env()
+    store = Store.for_home(settings.home, default_project_slug=settings.workspace)
+    store.create_project("beta", name="Beta")
+    store.archive_project("beta")
+    return {"settings": settings, "store": store}
+
+
+def test_cli_project_delete_asks_for_the_slug(cli_env):
+    from typer.testing import CliRunner
+
+    from ontology.cli import app as cli_app
+
+    runner, store = CliRunner(), cli_env["store"]
+    res = runner.invoke(cli_app, ["project", "delete", "beta"])  # no terminal, no --yes
+    assert res.exit_code == 2, res.output
+    assert "--yes" in res.output
+    res = runner.invoke(cli_app, ["project", "delete", "beta"], input="Beta\n")
+    assert res.exit_code == 1, res.output
+    assert store.get_project("beta") is not None
+    res = runner.invoke(cli_app, ["project", "delete", "beta"], input="beta\n")
+    assert res.exit_code == 0, res.output
+    assert "deleted project beta" in res.output
+    assert store.get_project("beta") is None
+
+
+def test_cli_project_delete_with_yes(cli_env):
+    from typer.testing import CliRunner
+
+    from ontology.cli import app as cli_app
+
+    runner, store = CliRunner(), cli_env["store"]
+    store.create_project("gamma")
+    res = runner.invoke(cli_app, ["project", "delete", "gamma", "--yes", "--json"])
+    assert res.exit_code == 1 and json.loads(res.stdout)["error"] == "project_not_archived"
+    res = runner.invoke(cli_app, ["project", "delete", "beta", "--yes", "--json"])
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.stdout) | {"messages": []} == {
+        "slug": "beta",
+        "sources": 0,
+        "revisions": 0,
+        "messages": [],
+    }
+    assert store.get_project("beta") is None
+    res = runner.invoke(cli_app, ["project", "delete", "default", "--yes"])
+    assert res.exit_code == 1

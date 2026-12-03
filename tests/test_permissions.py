@@ -115,7 +115,8 @@ def test_role_table_is_cumulative():
     assert not set(INSTALLATION_PERMISSIONS) & set(PROJECT_PERMISSIONS)
 
 
-#: (method, path, body, the permission the route needs). The archive pair runs last.
+#: (method, path, body, the permission the route needs). The archive pair runs last, then
+#: the delete (beta is not archived again: an admin gets 409, never a deletion).
 ROUTES = [
     ("GET", f"{BETA}/sources", None, "project.read"),
     ("GET", f"{BETA}/runs", None, "project.read"),
@@ -184,6 +185,7 @@ ROUTES = [
     ("POST", f"{API}/projects", {"slug": "gamma"}, "project.create"),
     ("POST", f"{BETA}/archive", None, "project.manage"),
     ("POST", f"{BETA}/unarchive", None, "project.manage"),
+    ("DELETE", BETA, None, "project.delete"),
 ]
 
 
