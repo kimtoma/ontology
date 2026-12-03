@@ -428,7 +428,9 @@ Markdown, TXT, HTML. 제목이 분명할수록 좋습니다. 리더가 제목을
 
 사이드바 맨 위는 **프로젝트 전환**입니다. 지금 보고 있는 프로젝트이며, 누르면 다른 프로젝트로
 바꾸거나 **새 프로젝트**를 만들거나 **모든 프로젝트**를 엽니다(계정을 켜면 프로젝트는 관리자만
-만들고, 소유자는 여기서 그 프로젝트의 **멤버**와 **감사 로그**도 엽니다). 그 아래는 현재 프로젝트의
+만들고, 소유자는 여기서 그 프로젝트의 **멤버**와 **감사 로그**도 엽니다). **모든 프로젝트**에서 관리자는
+보관된 프로젝트에 **삭제** 버튼을 보며, 프로젝트 이름을 입력하면 그 프로젝트를 소스·리비전·파일과 함께
+영구 삭제합니다. 그 아래는 현재 프로젝트의
 아홉 페이지가 그룹 없이 이어집니다: **개요**, **소스**, **온톨로지**, **그래프**, **검토**(기다리는 항목 수),
 **플레이그라운드**, **평가**, **연결**(외부 에이전트), **설정**. 오른쪽 위의 **상태 배지**를 누르면 사이드바에 없는 **상태** 페이지(서비스, 백엔드, Postgres, 모델, kordoc. 읽기 전용)가 열리며, 소유자는 설정의 **서비스 상태**에서도 엽니다. 계정을 켜면(9장)
 설정과 **사용자**는 관리자에게만 보입니다. 사이드바 아래쪽의 지구본 메뉴(계정을 켰다면 이름을 누르면 열리는 계정 메뉴)로 한국어와 영어를 바꿉니다.
@@ -702,7 +704,7 @@ quickstart 샘플에서 1초 미만입니다(큰 온톨로지에서는 약 1분,
 | 설정 | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(서비스)* |
 | 계정 | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (9장) |
 | 연결 | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
-| 프로젝트 | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>` |
+| 프로젝트 | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>`, `project delete <slug>`(관리자, 보관된 프로젝트만) |
 
 모든 명령은 기본 프로젝트를 다룹니다. 다른 프로젝트는 명령 앞에 이름을 줍니다:
 `uv run onto -p contracts build`(또는 `ONTOLOGY_PROJECT=contracts`를 한 번 설정).
@@ -755,7 +757,7 @@ API 키는 명령줄 인수로 받지 않습니다. `settings set --api-key-stdi
 | **검토자** | 뷰어 + 검토 항목 수락·거절(되돌리기 포함)과 **적용** |
 | **편집자** | 검토자 + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작과 취소, **연결**에서 에이전트 토큰 관리, **플레이그라운드**의 대화 삭제, **평가**의 평가 세트 편집과 평가 실행 |
 | **소유자** | 편집자 + 프로젝트 이름 바꾸기·보관, 멤버 관리, 프로젝트 감사 로그 |
-| **관리자** | 모든 프로젝트의 소유자 + 새 프로젝트 만들기, **설정** 변경과 재시작, 사용자 초대·관리, 전체 감사 로그 |
+| **관리자** | 모든 프로젝트의 소유자 + 새 프로젝트 만들기와 보관된 프로젝트 삭제, **설정** 변경과 재시작, 사용자 초대·관리, 전체 감사 로그 |
 
 역할로 할 수 없는 버튼은 흐리게 꺼지거나(마우스를 올리면 이유가 보임) 숨겨지고, 페이지에도
 "현재 역할(뷰어)로는 검토 항목을 볼 수만 있고 결정하거나 적용할 수 없습니다." 같은 안내가 나옵니다.

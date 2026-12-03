@@ -569,7 +569,11 @@ export ONTOLOGY_PROJECT=contracts                   # the same as -p for every c
 A project can be renamed (`project rename <slug> --name N --slug S`; a new slug also
 moves its exports folder and is refused while one of its runs is active) and archived
 (`project archive <slug>`: read-only and hidden from lists, its data stays; `unarchive`
-undoes it). There is no delete in this version. One build, export or apply runs at a time
+undoes it). An admin can delete an archived project for good (`project delete <slug>` asks
+you to type the slug; `--yes` skips that): its sources are removed first (a files source's
+`ontology_src_*` database is dropped, a database source's own database is never touched),
+then every row of the project and its uploads, exports, run logs and caches; the audit log
+keeps its entries and the slug can be used again. One build, export or apply runs at a time
 across the installation (one engine backend); queries and the playground run per project.
 The same external database cannot be registered in two projects.
 
@@ -649,7 +653,7 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto tools status` | Shows the kordoc engine and the Node binary in use. |
 | `onto tools clear-llm-cache` | Empties the service's LLM response cache (`<home>/cache/llm.db`) and prints how many answers and MB it removed; the next build asks the model again for every call. `doctor` shows its size in the `llm cache` row. |
 | `onto tools prune-connections [NAME ...] [--dry-run] [--include-unowned [--drop-db]]` | Deletes upstream connections named `ontology_src_*` whose database is gone. Connections whose database exists but that no source in this checkout owns are listed and deleted only with `--include-unowned` (another checkout sharing the catalog may use them); `--drop-db` then also drops their databases. |
-| `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` | Lists the projects (latest revision, sources, last build, state), shows one (default: `--project`, else the default project), creates one, changes its name, description or slug (a new slug renames `exports/<slug>/`; 409 while one of its runs is active), archives it (read-only, hidden from lists) or makes it writable again. Changes go through the running service when it is up. |
+| `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` / `delete <slug> [--yes] [--force]` | Lists the projects (latest revision, sources, last build, state), shows one (default: `--project`, else the default project), creates one, changes its name, description or slug (a new slug renames `exports/<slug>/`; 409 while one of its runs is active), archives it (read-only, hidden from lists) or makes it writable again, or deletes an archived project for good (admins; asks you to type the slug unless `--yes`; `--force` as in `source rm`). Changes go through the running service when it is up. |
 | `onto version` | Prints the version. |
 
 Every command that prints a table also takes `--json` (the web API's body). The commands
@@ -689,6 +693,7 @@ installation-wide.
 | `POST /api/projects` | `{slug, name?, description?}` creates a project: 201 with its row; 400 `invalid_slug`, 409 `project_exists`. |
 | `GET /api/projects/{project}`, `PATCH /api/projects/{project}` | One project; `{name?, description?, slug?}` changes it (a new slug renames `exports/<slug>/` too; 409 `run_active`, `project_exists`, `exports_conflict`). |
 | `POST /api/projects/{project}/archive`, `…/unarchive` | Archives a project (read-only, hidden with `include_archived=false`; 409 `default_project` for the default one) or undoes it. |
+| `DELETE /api/projects/{project}[?force=true]` | Deletes an archived project for good (admins: `project.delete`): its sources (documents first; a files source's database is dropped), every row and its files; `{slug, sources, revisions, messages}`. 409 `default_project`, `project_not_archived`, `run_active`, or `remove_failed` (the project stays archived with the sources not yet removed: try again). Audited as `project.delete`. |
 | `GET /api/status` | Version, backend and Postgres health, Ollama models, `kordoc_available`, `ocr_ready`, `vision_model`, `formats` (every supported extension by source kind, with its engine) and a provider summary (never the key): `providers.chat` (`name`, `model`, `available`, `logged_in`, `detail`, `remedy`, `last_test`) and `providers.embed`. |
 | `POST /api/providers/test` | One test call (`{"answer": "pong"}`) through the active chat provider; 409 while another test runs. The result is kept as `last_test`. |
 | `GET /api/settings` | The provider choice `.env` (and the shell) hold now, with each key's origin (`shell`, `.env`, `default`), `locked_keys` (shell-set), the CLI logins, Ollama's models, the stored vectors, `running` (what this process uses), `restart_required` and `service_pid`. Never the API key: `openai.api_key_set`. |
@@ -1245,7 +1250,7 @@ body. Admins are owners of every project.
 | reviewer | + decide and undo review items, apply decisions (a new revision) |
 | editor | + add and remove sources, load samples, start builds and exports, try the sample data, manage evaluation sets and run evaluations, list and manage agent tokens and their usage, delete playground conversations |
 | owner | + rename, archive and unarchive the project, manage its members, read its audit log |
-| admin | + create projects, settings and restart, provider test, users, the whole audit log |
+| admin | + create projects and delete archived ones, settings and restart, provider test, users, the whole audit log |
 
 `GET /api/auth/me` lists the caller's `permissions` per project slug and
 `installation_permissions`. The table lives in `ontology/web/projects.py`

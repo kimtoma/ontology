@@ -460,7 +460,9 @@ Then build: `uv run onto build`, or **Build the ontology** on the Sources page. 
 The sidebar starts with the **project switcher**: the project you are looking at. Click it
 to switch to another project, start a **New project** or open **All projects** (with
 accounts on, only admins create projects, and owners also find the project's **Members**
-and **Audit log** here). Below it are nine pages, flat, each for
+and **Audit log** here). On **All projects**, admins see a **Delete** button on archived
+projects: it removes the project with its sources, revisions and files for good, after you
+type the project's name. Below it are nine pages, flat, each for
 the current project: **Overview**, **Sources**, **Ontology**, **Graph**, **Review** (with the number of
 items waiting), **Playground**, **Evaluation**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
 **Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
@@ -774,7 +776,7 @@ work with it down.
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
 | Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
 | Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
-| Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>` |
+| Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>`, `project delete <slug>` (admins, archived projects only) |
 
 Every command works on the default project unless you name another one before it:
 `uv run onto -p contracts build` (or set `ONTOLOGY_PROJECT=contracts` once).
@@ -832,7 +834,7 @@ all: not in the project switcher, not on the Projects page.
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them |
 | **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, edit the evaluation set and run evaluations on **Evaluation** |
 | **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log |
-| **Admin** | Owner of every project, plus create projects, change **Settings** and restart, invite and manage users, read the whole audit log |
+| **Admin** | Owner of every project, plus create projects and delete archived ones, change **Settings** and restart, invite and manage users, read the whole audit log |
 
 Buttons your role cannot use are disabled (with the reason on hover) or hidden, and pages
 say so, for example "Your role (Viewer) can read the review items but not decide or apply

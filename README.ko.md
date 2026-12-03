@@ -537,7 +537,10 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 
 프로젝트는 이름을 바꿀 수 있고(`project rename <slug> --name N --slug S`; 새 슬러그는 내보내기 폴더도
 옮기며, 그 프로젝트의 실행이 진행 중이면 거부) 보관할 수 있습니다(`project archive <slug>`: 읽기
-전용이 되고 목록에서 숨겨지며 데이터는 유지, `unarchive`로 되돌림). 이번 버전에는 삭제가 없습니다.
+전용이 되고 목록에서 숨겨지며 데이터는 유지, `unarchive`로 되돌림). 보관된 프로젝트는 관리자가 영구 삭제할 수 있습니다(`project delete <slug>`는
+슬러그를 입력하라고 묻고, `--yes`면 묻지 않음): 소스를 먼저 제거하고(파일 소스의 `ontology_src_*`
+데이터베이스는 지우고, 데이터베이스 소스가 가리키는 사용자 데이터베이스는 건드리지 않음), 그다음 프로젝트의
+모든 행과 업로드·내보내기·실행 로그·캐시를 지웁니다. 감사 로그는 남고, 같은 슬러그를 다시 쓸 수 있습니다.
 빌드·내보내기·적용은 설치 전체에서 한 번에 하나만 돌고(엔진 백엔드가 하나), 조회와 플레이그라운드는
 프로젝트별로 따로 돕니다. 같은 외부 데이터베이스를 두 프로젝트에 등록할 수는 없습니다.
 
@@ -617,7 +620,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto tools status` | 사용 중인 kordoc 엔진과 Node 바이너리를 보여 줍니다. |
 | `onto tools clear-llm-cache` | 서비스의 LLM 응답 캐시(`<home>/cache/llm.db`)를 비우고 지운 답변 수와 MB를 출력합니다. 다음 빌드는 모든 호출을 모델에 다시 묻습니다. 크기는 `doctor`의 `llm cache` 행에 나옵니다. |
 | `onto tools prune-connections [NAME ...] [--dry-run] [--include-unowned [--drop-db]]` | 데이터베이스가 사라진 `ontology_src_*` 업스트림 연결을 지웁니다. 데이터베이스는 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 목록에만 나오고 `--include-unowned`일 때만 지웁니다(카탈로그를 공유하는 다른 체크아웃이 쓸 수 있음). 그때 `--drop-db`는 그 데이터베이스도 삭제합니다. |
-| `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` | 프로젝트 목록(최신 리비전, 소스 수, 마지막 빌드, 상태), 하나 보기(기본: `--project`, 없으면 기본 프로젝트), 만들기, 이름·설명·슬러그 변경(새 슬러그는 `exports/<slug>/`도 옮김, 실행 중이면 409), 보관(읽기 전용, 목록에서 숨김)과 되돌리기. 변경은 서비스가 켜져 있으면 서비스를 거칩니다. |
+| `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` / `delete <slug> [--yes] [--force]` | 프로젝트 목록(최신 리비전, 소스 수, 마지막 빌드, 상태), 하나 보기(기본: `--project`, 없으면 기본 프로젝트), 만들기, 이름·설명·슬러그 변경(새 슬러그는 `exports/<slug>/`도 옮김, 실행 중이면 409), 보관(읽기 전용, 목록에서 숨김)과 되돌리기, 보관된 프로젝트의 영구 삭제(관리자; `--yes`가 없으면 슬러그 입력 확인, `--force`는 `source rm`과 같음). 변경은 서비스가 켜져 있으면 서비스를 거칩니다. |
 | `onto version` | 버전을 출력합니다. |
 
 표를 출력하는 명령은 모두 `--json`(웹 API 응답 본문)도 받습니다. `ontology` 아래 명령,
@@ -654,6 +657,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `POST /api/projects` | `{slug, name?, description?}`로 프로젝트를 만듭니다: 201과 그 행, 400 `invalid_slug`, 409 `project_exists`. |
 | `GET /api/projects/{project}`, `PATCH /api/projects/{project}` | 프로젝트 하나. `{name?, description?, slug?}`로 변경(새 슬러그는 `exports/<slug>/`도 옮김; 409 `run_active`, `project_exists`, `exports_conflict`). |
 | `POST /api/projects/{project}/archive`, `…/unarchive` | 보관(읽기 전용, `include_archived=false`에서 숨김; 기본 프로젝트는 409 `default_project`)과 되돌리기. |
+| `DELETE /api/projects/{project}[?force=true]` | 보관된 프로젝트를 영구 삭제합니다(관리자: `project.delete`): 소스(문서 소스 먼저, 파일 소스의 데이터베이스는 지움), 모든 행과 파일. `{slug, sources, revisions, messages}`. 409 `default_project`, `project_not_archived`, `run_active`, `remove_failed`(아직 제거하지 못한 소스와 함께 프로젝트는 보관 상태로 남음: 다시 시도). 감사 로그에 `project.delete`로 남습니다. |
 | `GET /api/status` | 버전, 백엔드와 Postgres 상태, Ollama 모델, `kordoc_available`, `ocr_ready`, `vision_model`, `formats`(소스 종류별로 지원하는 모든 확장자와 그 엔진), 그리고 제공자 요약(키는 절대 포함하지 않음): `providers.chat`(`name`, `model`, `available`, `logged_in`, `detail`, `remedy`, `last_test`)과 `providers.embed`. |
 | `POST /api/providers/test` | 현재 채팅 제공자로 테스트 호출 한 번(`{"answer": "pong"}`). 다른 테스트가 진행 중이면 409. 결과는 `last_test`로 보관됩니다. |
 | `GET /api/settings` | `.env`(와 셸)가 지금 고른 제공자, 키마다의 출처(`shell`, `.env`, `default`), `locked_keys`(셸이 설정한 키), CLI 로그인, Ollama 모델, 저장된 벡터, `running`(이 프로세스가 쓰는 설정), `restart_required`, `service_pid`. API 키는 절대 돌려주지 않고 `openai.api_key_set`만 줍니다. |
@@ -1163,7 +1167,7 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 | reviewer | + 검토 항목 결정·취소, 결정 적용(새 리비전) |
 | editor | + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작, 샘플 데이터 체험, 평가 세트 관리와 평가 실행, 연결 토큰 목록·관리·사용량, 플레이그라운드 대화 삭제 |
 | owner | + 프로젝트 이름 변경·보관·보관 해제, 멤버 관리, 프로젝트 감사 로그 |
-| admin | + 프로젝트 생성, 설정·재시작, 공급자 테스트, 사용자, 전체 감사 로그 |
+| admin | + 프로젝트 생성과 보관된 프로젝트 삭제, 설정·재시작, 공급자 테스트, 사용자, 전체 감사 로그 |
 
 `GET /api/auth/me`는 프로젝트 슬러그별 `permissions`와 `installation_permissions`를 알려
 줍니다. 표는 `ontology/web/projects.py`(`PROJECT_PERMISSIONS`)에 있습니다. 프로젝트를 만든

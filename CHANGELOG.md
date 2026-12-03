@@ -9,6 +9,17 @@ behaviour).
 
 ### Added
 
+- **Delete a project**: admins can delete an archived project for good,
+  `DELETE /api/projects/{project}[?force=true]` and `onto project delete <slug> [--yes]
+  [--force]` (asks you to type the slug), with the new installation permission
+  `project.delete`. Its sources are removed first (documents, then files with their
+  `ontology_src_*` database, then database sources, whose own database is never touched),
+  then every row of the project in one transaction and its uploads, exports, run logs and
+  caches; the audit log keeps its entries (`project.delete`) and the slug can be used
+  again. Refused for the default project, an unarchived project and while a run or an
+  evaluation is active; a failed source removal keeps the project (409 `remove_failed`)
+  and a retry continues.
+
 - **Try with sample data**: one click on an empty project (a card on the setup page, or the
   new **Start with sample data** checkbox of the New project dialog) registers the
   quickstart sample, loads a matching 20-claim evaluation set and builds it in about two

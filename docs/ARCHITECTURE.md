@@ -48,6 +48,19 @@ belong to the default project (`prj_default`), whose slug is the workspace's
   A slug rename (`PATCH /api/projects/{project}`) renames `exports/<old>/` to
   `exports/<new>/` together with the store row (both or neither), and is refused while a
   run of that project is active.
+- **Delete.** Only an archived, non-default project, by an admin (`project.delete`;
+  `DELETE /api/projects/{project}`, `web/projects.py::delete_project`). Under the same
+  claim, engine gate and `WORKSPACE_LEASE` as a slug rename, and only with no active run
+  (stale ones reaped) and no running evaluation: (1) each source through `remove_source`,
+  documents sources first (their synonyms come off Terms of the project's structured
+  sources), then files (`ontology_src_*` dropped via the one `assert_source_database`
+  site) and database sources (only the engine connection goes); a failure stops with 409
+  `remove_failed` and keeps the project, and a retry continues; (2)
+  `Store.delete_project` deletes every row of the project in one transaction
+  (`PROJECT_DELETE_TABLES`: child rows without a `project_id` first, the audit log kept);
+  (3) best effort, the uploads folder, its `exports/<slug>/` revision folders, the
+  playground Turtle cache, its run logs and its runs' `exports/<source>/<run id>/`
+  report folders. The slug is free again.
 - **Uploads** of the default project stay in `<home>/uploads/<name>/`; other projects'
   go to `<home>/uploads/.projects/<project id>/<name>/`.
 - **Locks.** Run-manager keys and store leases are per project; v1 adds a global engine
@@ -140,8 +153,8 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   `agent.tokens`, `playground.manage`) < owner (`project.manage`, `members.manage`,
   `audit.read`).
 - Installation routes call `require_installation` (admins only): `project.create`,
-  `settings.manage` (settings, provider test, restart), `users.manage`, `audit.read_all`.
-- Archived projects refuse writes (409 `project_archived`) except archive/unarchive,
+  `project.delete` (archived projects), `settings.manage` (settings, provider test, restart), `users.manage`, `audit.read_all`.
+- Archived projects refuse writes (409 `project_archived`) except archive/unarchive, delete,
   playground questions and the read-only POST `/verify`;
   `ONTOLOGY_ARCHIVED_PLAYGROUND=deny` refuses the playground questions too.
 - Agent evidence (`web/agent_api.py::AgentService.basis`, `ontology/trust.py`): every tool
@@ -192,7 +205,8 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
 **Audit log** (`audit_log`, written by `ProjectContext.audit` / `projects.audit` and the
 sign-in routes): sign-ins and failures, password changes, users, members, agent tokens,
 run starts and cancels, review decisions and undos, sources, samples, settings changes and
-restarts, project create/rename/archive/unarchive, each with the user, project, client IP
+restarts, project create/rename/archive/unarchive/delete (written after the delete, with
+the deleted project's id), each with the user, project, client IP
 and a JSON detail. It has no foreign keys, so it outlives the users and projects it names.
 `GET /api/audit` pages newest first (`before_id`); owners must name a project they own,
 admins see everything. CLI entries carry `user_id` NULL and `actor: cli` unless `--as`
