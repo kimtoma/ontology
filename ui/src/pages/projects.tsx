@@ -152,7 +152,11 @@ function DeleteProjectDialog({ project, onClose }: { project: Project | null; on
       setTyped("")  // a prop-driven close fires no onOpenChange
       onClose()
     },
-    onError: (e) => toast.error(t("projects.deleteFailed"), { description: projectErrorMessage(e) }),
+    onError: (e) => {
+      // a partial remove_failed already dropped some sources: refresh the counts
+      qc.invalidateQueries({ queryKey: keys.projects })
+      toast.error(t("projects.deleteFailed"), { description: projectErrorMessage(e) })
+    },
   })
   const ready = !!project && typed === project.slug
   return (

@@ -582,6 +582,10 @@ def _delete_held(api: Api, ctx: ProjectContext, *, force: bool) -> dict[str, Any
     from ontology.web.api import ApiError, mask
 
     _refuse_if_busy(api, ctx)
+    # re-read: an owner may have unarchived the project since the request started
+    fresh = api.store.get_project(ctx.id)
+    if fresh is None or not fresh.archived:
+        raise ApiError(409, "project_not_archived", f"project {ctx.slug!r} is no longer archived")
     view = ctx.store
     # what the files cleanup needs, read before the rows go: (source name, run id) of
     # every run (a source's runs go with the source)
@@ -613,7 +617,12 @@ def _delete_held(api: Api, ctx: ProjectContext, *, force: bool) -> dict[str, Any
         if is_upload and upload.is_dir() and not upload.is_symlink():
             shutil.rmtree(upload, ignore_errors=True)
     removed = len(sources)
-    counts = view.root.delete_project(ctx.id)
+    from ontology.store.db import ProjectNotArchived
+
+    try:
+        counts = view.root.delete_project(ctx.id)
+    except ProjectNotArchived as exc:
+        raise ApiError(409, "project_not_archived", str(exc)) from exc
     with api._freshness_lock:
         api._fresh.pop(ctx.id, None)
     _delete_project_files(api, ctx, runs)
@@ -808,8 +817,19 @@ def build_router(api: Api, prefix: str) -> APIRouter:
     @router.post("/{project}/unarchive")
     @allowed_when_archived
     def unarchive_project(ctx: ProjectContext = Depends(ctx_dep)) -> dict[str, Any]:  # noqa: B008
+        from ontology.web.runs import WORKSPACE, RunStartError
+
         ctx.require("project.manage")
-        project = api.store.unarchive_project(ctx.id)
+        try:  # not while a delete (or build) holds the workspace
+            api.runs.claim(WORKSPACE, "unarchive", project=ctx.id)
+        except RunStartError as exc:
+            raise ApiError(
+                409, "run_active", f"{exc}; unarchive the project when it has finished"
+            ) from exc
+        try:
+            project = api.store.unarchive_project(ctx.id)
+        finally:
+            api.runs.release(WORKSPACE, project=ctx.id)
         ctx.audit("project.unarchive", target=ctx.slug)
         return project_dict(api, project)
 

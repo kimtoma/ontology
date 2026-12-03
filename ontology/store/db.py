@@ -1475,6 +1475,10 @@ class ProjectNotFound(LookupError):
     """No project with that id or slug."""
 
 
+class ProjectNotArchived(ValueError):
+    """The project to delete is not archived (it was unarchived meanwhile)."""
+
+
 def validate_slug(slug: str) -> str:
     if isinstance(slug, str) and SLUG_RE.fullmatch(slug) and RESERVED_SLUG_RE.fullmatch(slug):
         raise ValueError(
@@ -1821,6 +1825,11 @@ class Store:
         pid = current.id
         counts: dict[str, int] = {}
         with self._immediate() as conn:
+            row = conn.execute("SELECT archived_at FROM projects WHERE id = ?", (pid,)).fetchone()
+            if row is None:
+                raise ProjectNotFound(f"unknown project {str(ref)[:80]!r}")
+            if row[0] is None:  # unarchived since the caller looked: refuse, delete nothing
+                raise ProjectNotArchived(f"project {current.slug!r} is not archived")
             conn.execute(
                 "DELETE FROM eval_results WHERE run_id IN "
                 "(SELECT id FROM eval_runs WHERE project_id = ?)",

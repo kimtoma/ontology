@@ -481,7 +481,7 @@ describe("deleting a project", () => {
 
   it("keeps the card and shows the error when removal fails", async () => {
     const user = userEvent.setup()
-    mockFetch(routes([MAIN, OLD], {
+    const fetched = mockFetch(routes([MAIN, OLD], {
       "DELETE /projects/old": () => new Response(JSON.stringify({ error: "remove_failed", detail: "hanbit failed" }),
                                                   { status: 409, headers: { "content-type": "application/json" } }),
     }))
@@ -489,10 +489,14 @@ describe("deleting a project", () => {
     await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
     await screen.findByRole("alertdialog")
     await user.type(slugField(), "old")
+    const listCalls = () => fetched.calls.filter((c) => c.method === "GET" && c.path === "/projects").length
+    const before = listCalls()
     await user.click(confirmBtn())
     expect(await screen.findByText("Could not delete the project")).toBeInTheDocument()
     expect(screen.getByText(/Some sources could not be removed/)).toBeInTheDocument()
     expect(document.querySelector("[data-project-row=old]")).not.toBeNull()
+    // a partial remove_failed changes source counts: the list is refetched
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before))
   })
 })
 

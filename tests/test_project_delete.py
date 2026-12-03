@@ -183,6 +183,7 @@ def test_delete_project_removes_every_project_scoped_row(isolated_env):
     # every table the test fills has a row (the test really covers it)
     assert {t for t, n in before_gone.items() if n == 0} == set(), before_gone
 
+    store.archive_project("gone")
     counts = store.delete_project("gone")
 
     assert counts["revisions"] == 1 and counts["sources"] == 1
@@ -228,6 +229,17 @@ def test_project_view_has_no_self_scoped_delete(isolated_env):
     assert "delete_project" not in store_db._project_scoped_methods(Store)
     view = store.create_project("beta")
     assert isinstance(view, ProjectStore)
+
+
+def test_delete_project_refuses_a_project_that_is_not_archived(isolated_env):
+    store = Store.for_home(Path(isolated_env) / "home")
+    store.create_project("live")
+    with pytest.raises(store_db.ProjectNotArchived):
+        store.delete_project("live")
+    assert store.get_project("live") is not None
+    store.archive_project("live")
+    store.delete_project("live")
+    assert store.get_project("live") is None
 
 
 # --- API -----------------------------------------------------------------------------------
@@ -540,3 +552,42 @@ def test_an_unexpected_error_while_removing_a_source_keeps_the_project(web_env, 
     assert resp.status_code == 409 and resp.json()["error"] == "remove_failed"
     assert "disk went away" in resp.json()["detail"]
     assert [s.name for s in store.project("beta").list_sources()] == ["docs"]
+
+
+def test_delete_rechecks_the_archive_state_before_removing_any_source(web_env, monkeypatch):
+    from ontology.structured import remove
+    from ontology.web import projects
+
+    c, store = web_env["c"], web_env["store"]
+    store.project("beta").add_source(
+        name="docs", kind="documents", locator=json.dumps({"path": "/y"})
+    )
+    assert c.post(f"{BETA}/archive").status_code == 200
+    removed = []
+    monkeypatch.setattr(remove, "remove_source", lambda *a, **kw: removed.append(a))
+    real = projects._refuse_if_busy
+
+    def unarchive_after(api, ctx):
+        real(api, ctx)
+        store.unarchive_project("beta")  # an owner unarchives mid-delete
+
+    monkeypatch.setattr(projects, "_refuse_if_busy", unarchive_after)
+    resp = c.delete(BETA)
+    assert resp.status_code == 409 and resp.json()["error"] == "project_not_archived", resp.text
+    assert removed == [] and store.get_project("beta") is not None
+
+
+def test_unarchive_is_refused_while_the_workspace_is_claimed(web_env):
+    from ontology.web.runs import WORKSPACE
+
+    c, store = web_env["c"], web_env["store"]
+    assert c.post(f"{BETA}/archive").status_code == 200
+    api = c.app.state.api
+    api.runs.claim(WORKSPACE, "delete", project=store.get_project("beta").id)
+    try:
+        resp = c.post(f"{BETA}/unarchive")
+        assert resp.status_code == 409 and resp.json()["error"] == "run_active", resp.text
+        assert store.get_project("beta").archived
+    finally:
+        api.runs.release(WORKSPACE, project=store.get_project("beta").id)
+    assert c.post(f"{BETA}/unarchive").status_code == 200
