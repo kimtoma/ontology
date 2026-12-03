@@ -57,7 +57,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
     </Button>
   )
   return (
-    <Card className={cn("grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_18rem] md:items-center lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_auto]",
+    <Card className={cn("grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_18rem] md:items-center lg:col-span-3 lg:grid-cols-subgrid",
                         p.archived && "bg-muted/40")}
           data-project-row={p.slug} data-archived={p.archived || undefined}>
       <div className="grid min-w-0 gap-1">
@@ -217,7 +217,7 @@ export default function ProjectsPage() {
             ? <EmptyState icon={FolderKanban} title={t("projects.none.title")} hint={t("projects.none.hint")} />
             : <EmptyState title={t("projects.empty")} />)
             : (
-              <div className="grid gap-3" id="project-list">
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_auto]" id="project-list">
                 {sorted.map((p) => <ProjectRow key={p.slug} p={p} onEdit={setEditing} onArchive={setConfirm} onDelete={setDeleting} />)}
               </div>
             )}
