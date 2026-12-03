@@ -14,7 +14,7 @@ export const ROLES = ["viewer", "reviewer", "editor", "owner"] as const
 export type Role = (typeof ROLES)[number]
 
 /** Installation-wide permissions (admins only); `INSTALLATION_PERMISSIONS` in web/projects.py. */
-export const INSTALLATION_PERMISSIONS = ["project.create", "settings.manage", "users.manage", "audit.read_all"] as const
+export const INSTALLATION_PERMISSIONS = ["project.create", "settings.manage", "users.manage", "audit.read_all", "project.delete"] as const
 export type InstallationPermission = (typeof INSTALLATION_PERMISSIONS)[number]
 
 export type ProjectPermission =

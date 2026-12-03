@@ -63,7 +63,7 @@ function me(role: RoleName | null, extra: Partial<Me> = {}): Me {
     is_admin: admin,
     memberships: admin ? [] : [{ project_id: "id-main", slug: "main", name: "Main", archived: false, role: r, permissions: PERMS[r] }],
     permissions: { main: PERMS[r] },
-    installation_permissions: admin ? ["project.create", "settings.manage", "users.manage", "audit.read_all"] : [],
+    installation_permissions: admin ? ["project.create", "settings.manage", "users.manage", "audit.read_all", "project.delete"] : [],
     magic_link_enabled: false, session_expires_at: "2026-11-25T00:00:00Z", ...extra,
   }
 }
