@@ -639,6 +639,16 @@ PROJECT_DELETE_TABLES = (
 )
 #: Tables with a ``project_id`` whose rows outlive the project on purpose.
 PROJECT_TABLES_KEPT = {"audit_log"}
+#: What :meth:`Store.project_delete_impact` counts: ``{key: table}``, each table one of
+#: :data:`PROJECT_DELETE_TABLES` (the rows :meth:`Store.delete_project` removes).
+PROJECT_IMPACT_TABLES = {
+    "revisions": "ontology_snapshots",
+    "review_decisions": "review_decisions",
+    "playground_conversations": "playground_conversations",
+    "eval_items": "eval_items",
+    "agent_proposals": "agent_proposals",
+    "members": "memberships",
+}
 
 
 def project_slug_from_workspace(workspace: str) -> str:
@@ -1854,6 +1864,21 @@ class Store:
             "revisions": counts["ontology_snapshots"],
             "runs": counts["runs"],
         }
+
+    def project_delete_impact(self, ref: str) -> dict[str, int]:
+        """Row counts of the project *ref* (an id or a slug) that :meth:`delete_project`
+        would remove, keyed as :data:`PROJECT_IMPACT_TABLES`. Reads only. (The parameter is
+        not named ``project_id``, as in :meth:`delete_project`.)"""
+        pid = self._require_project(ref).id
+        with self._conn() as conn:
+            return {
+                key: int(
+                    conn.execute(
+                        f"SELECT count(*) FROM {table} WHERE project_id = ?", (pid,)
+                    ).fetchone()[0]
+                )
+                for key, table in PROJECT_IMPACT_TABLES.items()
+            }
 
     # --- connections ----------------------------------------------------------
 

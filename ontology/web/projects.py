@@ -547,6 +547,54 @@ def delete_project(api: Api, ctx: ProjectContext, *, force: bool = False) -> dic
         api.runs.release(WORKSPACE, project=ctx.id)
 
 
+def delete_impact(api: Api, ctx: ProjectContext) -> dict[str, Any]:
+    """What deleting the project of *ctx* affects (``GET .../delete-impact``): its agent
+    tokens (the active ones with their calls of the last 30 days; the revoked or expired
+    ones counted), its sources by kind (a files source's ``ontology_src_*`` database, a
+    database source's masked locator -- that database itself is kept) and the row counts
+    of :meth:`Store.project_delete_impact` plus the exported revisions. Reads only."""
+    from ontology.structured import pipeline
+    from ontology.web.api import export_listing, mask
+
+    tokens = ctx.store.agent_tokens()
+    calls = {row["token_id"]: int(row["calls"]) for row in tokens.usage(30)["by_token"]}
+    active: list[dict[str, Any]] = []
+    inactive = 0
+    for token in tokens.list_tokens():
+        if token.status != "active":
+            inactive += 1
+            continue
+        active.append(
+            {
+                "id": token.id,
+                "name": token.name,
+                "scopes": list(token.scopes),
+                "last_used_at": token.last_used_at,
+                "expires_at": token.expires_at,
+                "calls_30d": calls.get(token.id, 0),
+            }
+        )
+    files: list[dict[str, Any]] = []
+    databases: list[dict[str, Any]] = []
+    documents = 0
+    for source in ctx.store.list_sources():
+        if source.kind == "files":
+            files.append({"name": source.name, "database": pipeline.catalog_database_name(source)})
+        elif source.kind == "database":
+            databases.append(
+                {"name": source.name, "locator": mask(pipeline.display_locator(source))}
+            )
+        elif source.kind == "documents":
+            documents += 1
+    counts = ctx.store.root.project_delete_impact(ctx.id)
+    counts["exported_revisions"] = len(export_listing(api.settings, ctx.store))
+    return {
+        "tokens": {"active": active, "inactive": inactive},
+        "sources": {"files": files, "database": databases, "documents": documents},
+        "counts": counts,
+    }
+
+
 def _refuse_if_busy(api: Api, ctx: ProjectContext) -> None:
     """409 ``run_active`` while a run of the project (any process; stale ones are reaped
     first) or an evaluation run this service works on is active."""
@@ -720,7 +768,7 @@ def _perms(actor: Any, role: str) -> list[str]:
 
 def build_router(api: Api, prefix: str) -> APIRouter:
     """``/api/projects`` (list, create) and ``/api/projects/{project}`` (show, patch,
-    archive, unarchive, delete). Archive keeps everything; only an archived project can be
+    archive, unarchive, delete and its ``delete-impact`` preview). Archive keeps everything; only an archived project can be
     deleted, by an admin (:func:`delete_project`)."""
     from ontology.web.api import ApiError
 
@@ -832,6 +880,14 @@ def build_router(api: Api, prefix: str) -> APIRouter:
             api.runs.release(WORKSPACE, project=ctx.id)
         ctx.audit("project.unarchive", target=ctx.slug)
         return project_dict(api, project)
+
+    @router.get("/{project}/delete-impact")
+    def delete_impact_route(
+        request: Request,
+        ctx: ProjectContext = Depends(ctx_dep),  # noqa: B008
+    ) -> dict[str, Any]:
+        require_installation(request, "project.delete")
+        return delete_impact(api, ctx)
 
     @router.delete("/{project}")
     @allowed_when_archived

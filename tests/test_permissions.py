@@ -183,6 +183,7 @@ ROUTES = [
     ("GET", f"{API}/settings", None, "settings.manage"),
     ("POST", f"{API}/providers/test", None, "settings.manage"),
     ("POST", f"{API}/projects", {"slug": "gamma"}, "project.create"),
+    ("GET", f"{BETA}/delete-impact", None, "project.delete"),
     ("POST", f"{BETA}/archive", None, "project.manage"),
     ("POST", f"{BETA}/unarchive", None, "project.manage"),
     ("DELETE", BETA, None, "project.delete"),

@@ -591,3 +591,140 @@ def test_unarchive_is_refused_while_the_workspace_is_claimed(web_env):
     finally:
         api.runs.release(WORKSPACE, project=store.get_project("beta").id)
     assert c.post(f"{BETA}/unarchive").status_code == 200
+
+
+# --- delete impact -----------------------------------------------------------------------------
+
+
+def test_delete_impact_counts_what_delete_project_removes(isolated_env):
+    store = Store.for_home(Path(isolated_env) / "home")
+    gone = _populate(store, "gone")
+    _populate(store, "kept")
+    impact = store.project_delete_impact("gone")
+    with sqlite3.connect(store.path) as conn:
+        rows = _rows_of(conn, gone)
+    assert impact == {
+        "revisions": rows["ontology_snapshots"],
+        "review_decisions": rows["review_decisions"],
+        "playground_conversations": rows["playground_conversations"],
+        "eval_items": rows["eval_items"],
+        "agent_proposals": rows["agent_proposals"],
+        "members": rows["memberships"],
+    }
+    assert all(n == 1 for n in impact.values()), impact
+    # never a self-scoped call through a project view
+    assert "project_delete_impact" not in store_db._project_scoped_methods(Store)
+    assert set(store_db.PROJECT_IMPACT_TABLES.values()) <= set(store_db.PROJECT_DELETE_TABLES)
+    store.archive_project("gone")
+    assert store.delete_project("gone")["revisions"] == impact["revisions"]
+
+
+def _impact_project(store: Store) -> ProjectStore:
+    """Project beta with active, revoked and expired tokens and one source of each kind."""
+    beta = store.project("beta")
+    tokens = beta.agent_tokens()
+    _raw, busy = tokens.create("claude-desktop", scopes=("read", "propose"))
+    tokens.record_call(busy.id, "mcp", "concepts", True, 3)
+    tokens.record_call(busy.id, "rest", "search", True, 4)
+    tokens.touch(busy.id)
+    _raw, idle = tokens.create("idle-agent", expires_days=30)
+    _raw, revoked = tokens.create("old")
+    tokens.record_call(revoked.id, "rest", "search", True, 4)
+    tokens.revoke(revoked.id)
+    _raw, expired = tokens.create("expired", expires_days=1)
+    with sqlite3.connect(store.path) as conn:
+        conn.execute(
+            "UPDATE agent_tokens SET expires_at = '2020-01-01T00:00:00.000+00:00' WHERE id = ?",
+            (expired.id,),
+        )
+    beta.add_source(
+        name="crm",
+        kind="database",
+        locator="postgresql://reader:s3cret-pw@db.example.com:5432/crm",
+    )
+    beta.add_source(
+        name="sheets",
+        kind="files",
+        locator=json.dumps({"path": "/data/sheets"}),
+        pg_database="ontology_src_sheets",
+    )
+    beta.add_source(name="manuals", kind="documents", locator=json.dumps({"path": "/y"}))
+    beta.add_source(name="memos", kind="documents", locator=json.dumps({"path": "/z"}))
+    return beta
+
+
+def test_delete_impact_lists_tokens_sources_and_counts(web_env, monkeypatch):
+    from ontology.engine.export_job import project_exports_dir
+    from ontology.structured import remove
+
+    c, settings, store = web_env["c"], web_env["settings"], web_env["store"]
+    beta = _impact_project(store)
+    _snapshot(beta)
+    _write(project_exports_dir(settings, beta) / "r0001" / "ontology.ttl")
+    _write(project_exports_dir(settings, beta) / "r0002" / "ontology.ttl")
+    assert c.post(f"{BETA}/archive").status_code == 200
+
+    resp = c.get(f"{BETA}/delete-impact")
+    assert resp.status_code == 200, resp.text
+    assert "s3cret-pw" not in resp.text
+    body = resp.json()
+    active = {t["name"]: t for t in body["tokens"]["active"]}
+    assert set(active) == {"claude-desktop", "idle-agent"}
+    assert body["tokens"]["inactive"] == 2
+    busy = active["claude-desktop"]
+    assert busy["calls_30d"] == 2 and busy["last_used_at"] and busy["expires_at"] is None
+    assert busy["scopes"] == ["read", "propose"] and busy["id"].startswith("tok_")
+    idle = active["idle-agent"]
+    assert idle["calls_30d"] == 0 and idle["last_used_at"] is None and idle["expires_at"]
+    assert set(busy) == {"id", "name", "scopes", "last_used_at", "expires_at", "calls_30d"}
+    assert body["sources"]["files"] == [{"name": "sheets", "database": "ontology_src_sheets"}]
+    [db] = body["sources"]["database"]
+    assert db["name"] == "crm" and "db.example.com" in db["locator"]
+    assert "***" in db["locator"]
+    assert body["sources"]["documents"] == 2
+    counts = body["counts"]
+    assert counts["revisions"] == 1 and counts["exported_revisions"] == 2
+    assert counts == {
+        "revisions": 1,
+        "exported_revisions": 2,
+        "review_decisions": 0,
+        "playground_conversations": 0,
+        "eval_items": 0,
+        "agent_proposals": 0,
+        "members": 0,
+    }
+
+    def fake(settings, view, src, *, drop_db=False, force=False, notify=None, **_kw):
+        view.delete_source(src.id)
+
+    monkeypatch.setattr(remove, "remove_source", fake)
+    deleted = c.delete(BETA).json()
+    assert deleted["revisions"] == counts["revisions"]
+    assert deleted["sources"] == 4  # files + database + documents
+
+
+def test_delete_impact_of_an_empty_project(web_env):
+    c = web_env["c"]
+    body = c.get(f"{BETA}/delete-impact").json()  # active projects answer too
+    assert body["tokens"] == {"active": [], "inactive": 0}
+    assert body["sources"] == {"files": [], "database": [], "documents": 0}
+    assert set(body["counts"].values()) == {0}
+    assert c.get(f"{API}/projects/nope/delete-impact").status_code == 404
+
+
+def test_delete_impact_needs_an_admin_with_accounts(isolated_env, monkeypatch):
+    from tests.test_permissions import Env
+
+    env = Env(monkeypatch)
+    assert env.admin.post(f"{BETA}/archive").status_code == 200
+    resp = env.client(None).get(f"{BETA}/delete-impact")
+    assert resp.status_code == 401 and resp.json()["error"] == "login_required"
+    owner = env.client("owner@example.com", role="owner")
+    resp = owner.get(f"{BETA}/delete-impact")
+    assert resp.status_code == 403 and resp.json()["permission"] == "project.delete"
+    resp = env.client("stranger@example.com").get(f"{BETA}/delete-impact")
+    assert resp.status_code == 404 and resp.json()["error"] == "unknown_project"
+    resp = env.admin.get(f"{BETA}/delete-impact")
+    assert resp.status_code == 200, resp.text
+    # the owner and the admin are members of beta
+    assert resp.json()["counts"]["members"] == 2
