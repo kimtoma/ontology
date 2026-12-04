@@ -136,3 +136,35 @@ def test_list_source_grades_is_project_scoped(store):
     assert set(store.list_source_grades()) == {mine.id}
     assert set(other.list_source_grades()) == {theirs.id}
     assert other.list_source_grades()[theirs.id]["detected"] == "S"
+
+
+def test_detection_incomplete_replaces_detected_and_keeps_confirmed(store):
+    src = _src(store)
+    store.set_detected_grade(src.id, "C", {"columns": [{"x": 1}]})
+    store.confirm_source_grades({src.id: "S"}, by="o")
+    store.set_detection_incomplete(src.id, "failed")
+    row = store.get_source_grade(src.id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "failed"}
+    assert row["detected_at"] and row["confirmed"] == "S" and row["confirmed_by"] == "o"
+
+
+def test_detection_incomplete_creates_a_row(store):
+    src = _src(store)
+    store.set_detection_incomplete(src.id, "empty")
+    row = store.get_source_grade(src.id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "empty"}
+    assert row["confirmed"] is None
+
+
+def test_confirm_uses_an_immediate_transaction(store, monkeypatch):
+    src = _src(store)
+    used = []
+    original = store._immediate
+
+    def spy():
+        used.append(1)
+        return original()
+
+    monkeypatch.setattr(store, "_immediate", spy)
+    store.confirm_source_grades({src.id: "S"}, by="u")
+    assert used

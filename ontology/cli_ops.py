@@ -811,7 +811,7 @@ def sources_grade(
     grade: str = typer.Option(..., "--set", help=msg("help.sources.grade.set")),
     as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
 ) -> None:
-    payload = {"grades": dict.fromkeys(names, grade)}
+    payload = {"grades": dict.fromkeys(names, grade.strip().upper())}
     body = _guard(lambda: _local().call("PUT", "/sources/grades", json=payload), as_json=as_json)
     if as_json:
         _json(body)

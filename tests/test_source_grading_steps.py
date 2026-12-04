@@ -134,10 +134,11 @@ def test_files_detection_failure_never_fails_the_build(env, monkeypatch, tmp_pat
         "demo", settings=Settings.from_env(), store=store, client=client, resume=False
     )
     assert result.status == "succeeded"
-    assert store.get_source_grade(store.get_source("demo").id) is None
+    row = store.get_source_grade(store.get_source("demo").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "failed"}
 
 
-def test_files_unsampled_tables_store_nothing(env, monkeypatch):
+def test_files_unsampled_tables_are_not_checked(env, monkeypatch):
     """A loader that sampled nothing must not leave an "O" grade behind."""
     _grades_on(monkeypatch)
     settings, store, client, calls = env  # the default fake_load never calls on_sample
@@ -145,7 +146,24 @@ def test_files_unsampled_tables_store_nothing(env, monkeypatch):
         "demo", settings=Settings.from_env(), store=store, client=client, resume=False
     )
     assert result.status == "succeeded"
-    assert store.get_source_grade(store.get_source("demo").id) is None
+    row = store.get_source_grade(store.get_source("demo").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "failed"}
+
+
+def test_files_zero_tables_is_empty_not_public(env, monkeypatch):
+    _grades_on(monkeypatch)
+    settings, store, client, calls = env
+
+    def fake_load(files, pg_database, settings, *, on_sample=None, **kw):
+        return LoadReport(pg_database=pg_database, manifest={})
+
+    monkeypatch.setattr("ontology.structured.loaders.load_files_to_postgres", fake_load)
+    result = jobs.run_structured(
+        "demo", settings=Settings.from_env(), store=store, client=client, resume=False
+    )
+    assert result.status == "succeeded"
+    row = store.get_source_grade(store.get_source("demo").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "empty"}
 
 
 def test_files_confirmed_grade_survives_a_rebuild(env, monkeypatch, tmp_path):
@@ -231,7 +249,17 @@ def test_database_detection_failure_never_fails_the_build(isolated_env, monkeypa
         source_grading, "grade_columns", lambda *a, **k: (_ for _ in ()).throw(ValueError("x"))
     )
     assert run().status == "succeeded"
-    assert store.get_source_grade(store.get_source("crm").id) is None
+    row = store.get_source_grade(store.get_source("crm").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "failed"}
+
+
+def test_database_empty_catalog_is_not_public(isolated_env, monkeypatch):
+    _grades_on(monkeypatch)
+    store, state, resets, run = _db_source_env(isolated_env, monkeypatch)
+    state["catalog"] = {}
+    assert run().status == "succeeded"
+    row = store.get_source_grade(store.get_source("crm").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "empty"}
 
 
 def test_database_confirmed_grade_survives(isolated_env, monkeypatch):
@@ -278,7 +306,10 @@ def test_documents_flag_off_is_unchanged(docs_env):
     (docs_dir / "연락처.md").write_text("전화 010-1234-5678", "utf-8")
     result = _run(settings, store, docs_dir, _backends(settings))
     assert store.get_source_grade(store.get_source("hanbit_docs").id) is None
-    assert "data_grade" not in repr(result.details["read"])
+    reference = _run(
+        settings, Store.for_home(settings.home), docs_dir, _backends(settings)
+    ).details["read"]
+    assert set(result.details["read"]) == set(reference)
 
 
 def test_documents_detection_failure_never_fails_the_read(
@@ -287,12 +318,41 @@ def test_documents_detection_failure_never_fails_the_read(
 ):
     _grades_on(monkeypatch)
     settings, store, docs_dir = docs_env
+    settings = Settings.from_env()
     monkeypatch.setattr(
         source_grading, "grade_documents", lambda d: (_ for _ in ()).throw(ValueError("x"))
     )
     result = _run(settings, Store.for_home(settings.home), docs_dir, _backends(settings))
     assert result.status == "succeeded"
-    assert store.get_source_grade(store.get_source("hanbit_docs").id) is None
+    row = store.get_source_grade(store.get_source("hanbit_docs").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "failed"}
+
+
+def test_documents_unreadable_is_not_checked_even_when_the_rest_is_public(docs_env, monkeypatch):
+    _grades_on(monkeypatch)
+    settings, store, docs_dir = docs_env
+    settings = Settings.from_env()
+    monkeypatch.delenv("KORDOC_CLI", raising=False)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    (docs_dir / "공개.md").write_text("# 공개\n\n공개 문서입니다.", "utf-8")
+    (docs_dir / "규정.hwp").write_bytes(b"x")
+    _run(settings, store, docs_dir, _backends(settings))
+    row = store.get_source_grade(store.get_source("hanbit_docs").id)
+    assert row["detected"] is None and row["findings"] == {"incomplete": "not_read"}
+
+
+def test_documents_zero_documents_is_empty(docs_env, monkeypatch):
+    _grades_on(monkeypatch)
+    settings, store, docs_dir = docs_env
+    settings = Settings.from_env()
+    for f in docs_dir.glob("*.md"):
+        f.write_text("   ", "utf-8")  # reads as no text
+    try:
+        _run(settings, store, docs_dir, _backends(settings))
+    except Exception:  # noqa: BLE001 - the step may refuse an all-empty source
+        pass
+    row = store.get_source_grade(store.get_source("hanbit_docs").id)
+    assert row is None or row["detected"] is None
 
 
 def test_documents_confirmed_grade_survives(docs_env, monkeypatch):

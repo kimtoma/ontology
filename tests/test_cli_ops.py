@@ -305,6 +305,25 @@ def test_source_list_shows_unconfirmed_and_detected(two_revisions, monkeypatch):
     assert "Restricted (unconfirmed)" in out
 
 
+def test_source_list_shows_not_checked_and_stale_upward(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    names = _source_names()
+    store = Store.for_home(Settings.from_env().home)
+    store.set_detection_incomplete(store.get_source(names[0]).id, "not_read")
+    other = store.get_source(names[1]).id
+    store.set_detected_grade(other, "R", {})
+    store.confirm_source_grades({other: "O"}, by="t")
+    out = _ok(["source", "list"]).output
+    assert "Restricted (unconfirmed, not checked)" in out
+    assert "Public (confirmed; last build detected Restricted)" in out
+
+
+def test_source_grade_accepts_a_lowercase_padded_grade(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    name = _source_names()[0]
+    assert runner.invoke(app, ["source", "grade", name, "--set", " c "]).exit_code == 0
+
+
 def test_source_grade_rejects_a_bad_grade_and_unknown_source(two_revisions, monkeypatch):
     monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
     name = _source_names()[0]

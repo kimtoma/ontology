@@ -126,6 +126,7 @@ def test_archived_projects_are_read_only(web_env, isolated_env):
         ("POST", f"{BETA}/eval/items/import", {"items": []}),
         ("POST", f"{BETA}/eval/sample", None),
         ("POST", f"{BETA}/eval/runs", None),
+        ("PUT", f"{BETA}/sources/grades", {"grades": {"docs": "S"}}),
         ("PATCH", BETA, {"name": "B"}),
     ):
         resp = c.request(method, path, json=body)

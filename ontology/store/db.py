@@ -2195,6 +2195,19 @@ class Store:
                 (source_id, grade, json.dumps(findings, ensure_ascii=False), now_iso()),
             )
 
+    def set_detection_incomplete(self, source_id: str, reason: str) -> None:
+        """Record that the last check could not finish (*reason*: ``failed``, ``not_read`` or
+        ``empty``): no detected grade, so an older one does not stand. A confirmed grade is
+        left untouched."""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO source_grades (source_id, detected_grade, findings_json, "
+                "detected_at) VALUES (?, NULL, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
+                "detected_grade = NULL, findings_json = excluded.findings_json, "
+                "detected_at = excluded.detected_at",
+                (source_id, json.dumps({"incomplete": reason}), now_iso()),
+            )
+
     def confirm_source_grades(
         self, grades_by_source: dict[str, str], *, by: str
     ) -> dict[str, str | None]:
@@ -2206,7 +2219,7 @@ class Store:
         if not grades_by_source:
             return previous
         ts = now_iso()
-        with self._conn() as conn:
+        with self._immediate() as conn:
             for source_id, grade in grades_by_source.items():
                 row = conn.execute(
                     "SELECT confirmed_grade FROM source_grades WHERE source_id = ?",

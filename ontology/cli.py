@@ -619,9 +619,20 @@ def source_list() -> None:
 
 def _grade_label(row: dict | None) -> str:
     """The grade column of ``source list``: confirmed, else restricted until confirmed."""
+    from ontology import grades
+
     if row and row["confirmed"]:
-        return msg("grade.confirmed", label=msg(f"grade.{row['confirmed']}"))
+        label = msg("grade.confirmed", label=msg(f"grade.{row['confirmed']}"))
+        if row["detected"] and grades.rank(row["detected"]) > grades.rank(row["confirmed"]):
+            label = msg(
+                "grade.confirmed_higher",
+                label=msg(f"grade.{row['confirmed']}"),
+                detected=msg(f"grade.{row['detected']}"),
+            )
+        return label
     label = msg("grade.R")
+    if row and (row.get("findings") or {}).get("incomplete") and not row["detected"]:
+        return msg("grade.unconfirmed_incomplete", label=label)
     if row and row["detected"]:
         return msg(
             "grade.unconfirmed_detected", label=label, detected=msg(f"grade.{row['detected']}")

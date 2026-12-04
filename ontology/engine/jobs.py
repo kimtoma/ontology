@@ -550,13 +550,16 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
 
 
 def _grade_files(ctx: _Ctx, report: Any, sampled: dict[str, tuple[list[str], list[tuple]]]) -> None:
-    """Detect the grade of a files source from the rows sampled while loading. Nothing is
-    stored when a table could not be sampled: a partial result would under-grade."""
+    """Detect the grade of a files source from the rows sampled while loading. A table that
+    could not be sampled, or no table at all, is recorded as "not checked": a partial or
+    empty result would under-grade."""
 
     def detect() -> tuple[str, dict[str, Any]]:
         names = [t.name for t in report.tables]
+        if not names:
+            raise source_grading.Incomplete("empty")
         if any(n not in sampled for n in names):
-            raise RuntimeError("some tables were not sampled")
+            raise source_grading.Incomplete("failed")
         originals = {
             (t.name, c["name"]): c["original"]
             for t in report.tables
@@ -629,6 +632,8 @@ def _grade_database(ctx: _Ctx) -> None:
 
     def detect() -> tuple[str, dict[str, Any]]:
         snapshot = catalog_snapshot(ctx.database_name, ctx.settings)
+        if not snapshot:
+            raise source_grading.Incomplete("empty")
         tables = [
             (table, [(column, ()) for column in entry.get("columns", {})])
             for table, entry in snapshot.items()

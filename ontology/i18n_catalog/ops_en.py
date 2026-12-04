@@ -64,6 +64,8 @@ MESSAGES: dict[str, str] = {
     "grade.confirmed": "{label} (confirmed)",
     "grade.unconfirmed": "{label} (unconfirmed)",
     "grade.unconfirmed_detected": "{label} (unconfirmed, detected {detected})",
+    "grade.unconfirmed_incomplete": "{label} (unconfirmed, not checked)",
+    "grade.confirmed_higher": "{label} (confirmed; last build detected {detected})",
     "help.sources.refresh": "Accepted for UI parity: the CLI always computes it now.",
     "help.samples": "The bundled sample sets: list them, register one (without building).",
     "help.samples.list": "List the sample sets, their sources and whether they are registered.",

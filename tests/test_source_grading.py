@@ -68,7 +68,7 @@ def test_record_stores_and_failure_is_swallowed(isolated_env, caplog):
 
     with caplog.at_level(logging.WARNING):
         sg.record(store, other.id, boom, what="o")
-    assert store.get_source_grade(other.id) is None
+    assert store.get_source_grade(other.id)["findings"] == {"incomplete": "failed"}
     assert "o" in caplog.text and "secret-cell-value" not in caplog.text
     assert "010-1234-5678" not in caplog.text
 
@@ -77,7 +77,46 @@ def test_record_swallows_store_errors(isolated_env):
     store = _store(isolated_env)
     src = store.add_source(name="s", kind="files", locator="/x")
     sg.record(store, src.id, lambda: ("bogus", {}), what="s")  # invalid grade: ValueError
-    assert store.get_source_grade(src.id) is None
+    assert store.get_source_grade(src.id)["findings"] == {"incomplete": "failed"}
+
+
+def test_record_incomplete_stores_the_reason(isolated_env):
+    store = _store(isolated_env)
+    src = store.add_source(name="s", kind="files", locator="/x")
+    for reason in ("not_read", "empty", "failed"):
+
+        def detect(reason=reason):
+            raise sg.Incomplete(reason)
+
+        sg.record(store, src.id, detect, what="s")
+        row = store.get_source_grade(src.id)
+        assert row["detected"] is None and row["findings"] == {"incomplete": reason}
+
+
+def test_failed_recheck_replaces_an_older_detected_grade(isolated_env):
+    store = _store(isolated_env)
+    src = store.add_source(name="s", kind="files", locator="/x")
+    sg.record(store, src.id, lambda: ("O", {"columns": []}), what="s")
+    assert store.get_source_grade(src.id)["detected"] == "O"
+
+    def boom():
+        raise RuntimeError("x")
+
+    sg.record(store, src.id, boom, what="s")
+    assert store.get_source_grade(src.id)["detected"] is None
+
+
+def test_record_swallows_a_failing_incomplete_write(isolated_env, caplog):
+    class Broken:
+        def set_detected_grade(self, *a):
+            raise ValueError("x")
+
+        def set_detection_incomplete(self, *a):
+            raise OSError("db locked")
+
+    with caplog.at_level(logging.WARNING):
+        sg.record(Broken(), "id", lambda: ("O", {}), what="s")
+    assert "s" in caplog.text
 
 
 def _plan(name, cols, sql):

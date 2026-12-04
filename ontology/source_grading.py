@@ -18,6 +18,16 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+class Incomplete(Exception):
+    """The source could not be checked completely (*reason*: ``failed``, ``not_read`` or
+    ``empty``): it is recorded as "not checked", never as Public."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 #: rows read per table for value rules (column_grade looks at the first 200 non-empty values)
 SAMPLE_ROWS = 1000
 
@@ -68,12 +78,22 @@ def record(
     *,
     what: str,
 ) -> None:
-    """Run *detect* and store its result; any failure is logged (names only) and ignored."""
+    """Run *detect* and store its result. An incomplete or failed check is stored as "not
+    checked" (replacing an older grade); any failure is logged (names only) and ignored."""
     try:
         grade, findings = detect()
         store.set_detected_grade(source_id, grade, findings)
+        return
+    except Incomplete as exc:
+        reason = exc.reason
+        logger.warning("  data grade of %s not detected (%s)", what, reason)
     except Exception as exc:  # noqa: BLE001 - detection must never fail a build
+        reason = "failed"
         logger.warning("  data grade of %s not detected (%s)", what, type(exc).__name__)
+    try:
+        store.set_detection_incomplete(source_id, reason)
+    except Exception as exc:  # noqa: BLE001 - still never fail a build
+        logger.warning("  data grade of %s not recorded (%s)", what, type(exc).__name__)
 
 
 def snapshot_source_grades(sources: Iterable[Mapping[str, Any]]) -> dict[str, str] | None:

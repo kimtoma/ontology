@@ -455,7 +455,7 @@ def _step_read(ctx: _ExtractCtx) -> dict[str, Any]:
             ", ".join(display_path(f["path"]) for f in failed),
         )
     if ctx.settings.data_grades:
-        _grade_documents(ctx)
+        _grade_documents(ctx, not_read=bool(failed or needs_kordoc or needs_ocr))
     return {
         "documents": documents,
         "failed": failed,
@@ -480,17 +480,24 @@ def _grade_name(ctx: _ExtractCtx, path: str) -> str:
         return Path(path).name
 
 
-def _grade_documents(ctx: _ExtractCtx) -> None:
+def _grade_documents(ctx: _ExtractCtx, *, not_read: bool = False) -> None:
     """Grade every current document of the source from its stored chunk text (a rebuild
-    keeps cached reads, so only this covers all of them). Text is never kept or logged."""
+    keeps cached reads, so only this covers all of them), one document at a time. Text is
+    never kept or logged. Documents that could not be read, or no document at all, mean
+    "not checked"."""
 
     def detect() -> tuple[str, dict[str, Any]]:
-        texts: dict[str, list[str]] = {}
-        for chunk in ctx.docs.chunks_for_source(ctx.source.id):
-            texts.setdefault(chunk.doc_id, []).append(chunk.text)
+        if not_read:
+            raise source_grading.Incomplete("not_read")
+        documents = ctx.docs.list_documents(ctx.source.id)
+        if not documents:
+            raise source_grading.Incomplete("empty")
         return source_grading.grade_documents(
-            (_grade_name(ctx, d.path), "\n".join(texts.get(d.id, [])))
-            for d in ctx.docs.list_documents(ctx.source.id)
+            (
+                _grade_name(ctx, d.path),
+                "\n".join(c.text for c in ctx.docs.chunks_for_document(d.id)),
+            )
+            for d in documents
         )
 
     source_grading.record(ctx.store, ctx.source.id, detect, what=ctx.source.name)
