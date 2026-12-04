@@ -76,6 +76,29 @@ def test_effective_and_valid():
         ("birthday", ("C", "birth")),
         ("생년월일", ("C", "birth")),
         ("card_tel", ("R", "financial")),
+        ("jumin_no", ("R", "rrn")),
+        ("acct_no", ("R", "financial")),
+        ("accountNumber", ("R", "financial")),
+        ("bank_account", ("R", "financial")),
+        ("passport_no", ("R", "id_document")),
+        ("driver_license", ("R", "id_document")),
+        ("여권번호", ("R", "id_document")),
+        ("운전면허번호", ("R", "id_document")),
+        ("외국인등록번호", ("R", "rrn")),
+        ("HP", ("C", "phone")),
+        ("hp_no", ("C", "phone")),
+        ("telephone", ("C", "phone")),
+        ("cellphone", ("C", "phone")),
+        ("연락처", ("C", "phone")),
+        ("cust_nm", ("C", "name")),
+        ("customer_nm", ("C", "name")),
+        ("first_name", ("C", "name")),
+        ("last_name", ("C", "name")),
+        ("full_name", ("C", "name")),
+        ("고객이름", ("C", "name")),
+        ("brth_dt", ("C", "birth")),
+        ("zip_code", ("C", "address")),
+        ("우편번호", ("C", "address")),
     ],
 )
 def test_name_rules(name, expected):
@@ -94,6 +117,12 @@ def test_name_rules(name, expected):
         "filename",
         "memo",
         "",
+        "product_nm",
+        "account_type",
+        "account_status",
+        "php_version",
+        "shipment",
+        "cellar",
     ],
 )
 def test_name_no_false_positive(name):
@@ -109,23 +138,41 @@ def test_value_rules():
     assert column_grade("memo") == ("O", "")
 
 
+def test_value_rules_widened_and_placeholders():
+    assert column_grade("memo", ["9001015234567"] * 5) == ("R", "rrn")
+    assert column_grade("memo", ["+82 10 1234 5678"] * 5) == ("C", "phone")
+    assert column_grade("memo", ["010.1234.5678"] * 5) == ("C", "phone")
+    assert column_grade("memo", ["010-1234-5678"] * 5 + ["a@b.com"] * 5) == ("C", "phone")
+    assert column_grade("memo", ["900101-1234567"] * 5 + ["n/a"] * 5) == ("R", "rrn")
+    phone = "010-1234-5678"
+    assert column_grade("memo", [phone] * 59 + ["-"] * 41) == ("C", "phone")
+    assert column_grade("memo", ["a@b.com"] * 3 + ["010-1234-5678"] * 2) == ("C", "email")
+
+
+def test_rrn_value_thresholds():
+    rrn = "900101-1234567"
+    assert column_grade("memo", [rrn] * 3 + [f"v{i}" for i in range(197)]) == ("O", "")
+    assert column_grade("memo", [rrn] * 5 + [f"v{i}" for i in range(195)]) == ("R", "rrn")
+    assert column_grade("memo", [rrn] * 2 + [f"v{i}" for i in range(18)]) == ("R", "rrn")
+
+
 def test_threshold_boundary():
     phone = "010-1234-5678"
-    assert column_grade("memo", [phone] * 6 + ["x"] * 4) == ("C", "phone")
-    assert column_grade("memo", [phone] * 5 + ["x"] * 5) == ("O", "")
+    assert column_grade("memo", [phone] * 6 + ["abc"] * 4) == ("C", "phone")
+    assert column_grade("memo", [phone] * 5 + ["abc"] * 5) == ("O", "")
 
 
 def test_sample_limit_and_skips():
     phone = "010-1234-5678"
-    assert column_grade("memo", ["x"] * 200 + [phone] * 300) == ("O", "")
+    assert column_grade("memo", ["abc"] * 200 + [phone] * 300) == ("O", "")
     vals = [None, "", "  "] * 50 + [phone] * 10
     assert column_grade("memo", vals) == ("C", "phone")
-    vals = [None, ""] * 300 + ["x"] * 199 + [phone] * 5
+    vals = [None, ""] * 300 + ["abc"] * 199 + [phone] * 5
     assert column_grade("memo", vals) == ("O", "")
 
 
 def test_name_rule_wins_over_values():
-    assert column_grade("phone", ["x"]) == ("C", "phone")
+    assert column_grade("phone", ["abc"]) == ("C", "phone")
     assert column_grade("card", ["010-1234-5678"] * 5) == ("R", "financial")
 
 
@@ -159,6 +206,34 @@ def test_text_tokens():
     )
     both = text_grade("대외비 내부용")
     assert both == ("C", ["marked_confidential", "marked_internal"])
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        ("010-1234-5678로 연락", "phone"),
+        ("900101-1234567이고", "rrn"),
+        ("주민 900101-1234567.", "rrn"),
+        ("tel.010-1234-5678", "phone"),
+        ("번호010-1234-5678", "phone"),
+        ("+82 10 1234 5678", "phone"),
+        ("문의: a@b.co.kr입니다", "email"),
+        ("Internal Use Only", "marked_internal"),
+    ],
+)
+def test_text_bounded_search(text, rule):
+    assert rule in text_grade(text)[1]
+
+
+@pytest.mark.parametrize(
+    "text", ["12345900101123456789", "2024-01-15", "주문 12345678901 확인", "x" * 30000]
+)
+def test_text_no_false_positive(text):
+    assert text_grade(text) == ("O", [])
+
+
+def test_text_searches_whole_text():
+    assert text_grade("word " * 50000 + "010-1234-5678") == ("C", ["phone"])
 
 
 def test_text_plain():

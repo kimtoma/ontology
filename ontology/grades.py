@@ -16,8 +16,6 @@ TOP = "R"
 SAMPLE_SIZE = 200
 VALUE_THRESHOLD = 0.6
 
-_TEXT_TOKEN_LIMIT = 20000
-
 
 def valid(grade: object) -> bool:
     """True only for a string that is one of CODES."""
@@ -71,16 +69,50 @@ def _any_sub(name: str, subs: tuple[str, ...]) -> bool:
     return any(s in name for s in subs)
 
 
+def _before_after(tokens: list[str], first: set[str], later: set[str]) -> bool:
+    """True when a token of *first* is followed, anywhere later, by a token of *later*."""
+    for i, t in enumerate(tokens):
+        if t in first and any(u in later for u in tokens[i + 1 :]):
+            return True
+    return False
+
+
 def _name_rule(name: str) -> tuple[str, str]:
     low = name.lower()
     toks = _tokens(name)
     tset = set(toks)
 
-    if "주민" in name or tset & {"resident", "ssn", "rrn"}:
+    def other(token: str, companions: set[str]) -> bool:
+        return token in tset and bool((tset - {token}) & companions)
+
+    if "주민" in name or "외국인등록" in name or tset & {"resident", "ssn", "rrn", "jumin", "jmn"}:
         return "R", "rrn"
-    if _any_sub(name, ("카드번호", "계좌")) or "card" in tset or _has_seq(toks, ("account", "no")):
+    if (
+        _any_sub(name, ("카드번호", "계좌"))
+        or "card" in tset
+        or _has_seq(toks, ("account", "no"))
+        or _before_after(toks, {"acct", "account"}, {"no", "num", "number", "nbr"})
+        or ("bank" in tset and bool(tset & {"account", "acct"}))
+        or "iban" in tset
+    ):
         return "R", "financial"
-    if _any_sub(name, ("전화", "휴대")) or tset & {"phone", "mobile", "tel", "msisdn"}:
+    if (
+        "passport" in tset
+        or (tset & {"driver", "drivers", "driving"} and tset & {"license", "licence"})
+        or _any_sub(name, ("여권", "운전면허"))
+    ):
+        return "R", "id_document"
+    if _any_sub(name, ("전화", "휴대", "연락처", "핸드폰")) or tset & {
+        "phone",
+        "mobile",
+        "tel",
+        "msisdn",
+        "hp",
+        "telephone",
+        "handphone",
+        "cellphone",
+        "cell",
+    }:
         return "C", "phone"
     if tset & {"imsi", "imei", "iccid"}:
         return "C", "subscriber_id"
@@ -88,13 +120,34 @@ def _name_rule(name: str) -> tuple[str, str]:
         return "C", "email"
     if (
         low.strip() in ("name", "이름")
-        or any(_has_seq(toks, (a, "name")) for a in ("customer", "user", "person"))
-        or _any_sub(name, ("성명", "고객명"))
+        or any(
+            _has_seq(toks, (a, "name"))
+            for a in ("customer", "user", "person", "first", "last", "full")
+        )
+        or other("nm", {"cust", "customer", "user", "emp", "employee", "member", "person"})
+        or other("name", {"cust", "emp", "employee", "member"})
+        or _any_sub(name, ("성명", "고객명", "고객이름", "회원명", "사원명", "담당자명"))
     ):
         return "C", "name"
-    if "주소" in name or tset & {"address", "addr"}:
+    if (
+        "주소" in name
+        or "우편번호" in name
+        or tset
+        & {
+            "address",
+            "addr",
+            "zip",
+            "zipcode",
+            "postal",
+            "postcode",
+        }
+    ):
         return "C", "address"
-    if "생년" in name or tset & {"birth", "dob"} or any(t.startswith("birth") for t in toks):
+    if (
+        "생년" in name
+        or tset & {"birth", "dob", "brth"}
+        or any(t.startswith("birth") for t in toks)
+    ):
         return "C", "birth"
     return "O", ""
 
@@ -102,11 +155,21 @@ def _name_rule(name: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 # Value rules
 
+_RRN = r"\d{6}-?[1-8]\d{6}"
+_PHONE = r"(?:\+82[-. ]?)?0?1[016789][-. ]?\d{3,4}[-. ]?\d{4}"
+_EMAIL = r"[\w.+-]+@[\w-]+\.[\w.-]+"
+
 _VALUE_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
-    ("R", "rrn", re.compile(r"^\d{6}-?[1-4]\d{6}$")),
-    ("C", "phone", re.compile(r"^01[016789]-?\d{3,4}-?\d{4}$")),
-    ("C", "email", re.compile(r"^[\w.+-]+@[\w-]+\.[\w.]+$")),
+    ("R", "rrn", re.compile(_RRN)),
+    ("C", "phone", re.compile(_PHONE)),
+    ("C", "email", re.compile(_EMAIL)),
 )
+
+_PLACEHOLDERS = frozenset(
+    ("-", "--", "n/a", "na", "null", "none", "nil", ".", "?", "x", "없음", "해당없음", "미상")
+)
+_RRN_MIN_HITS = 5
+_RRN_RATIO = 0.1
 
 
 def column_grade(name: str, values: Iterable[object] = ()) -> tuple[str, str]:
@@ -120,34 +183,42 @@ def column_grade(name: str, values: Iterable[object] = ()) -> tuple[str, str]:
             if v is None:
                 continue
             s = str(v).strip()
-            if s:
+            if s and s.lower() not in _PLACEHOLDERS:
                 yield s
 
     sample = list(islice(non_empty(), SAMPLE_SIZE))
     if not sample:
         return "O", ""
-    for g, key, pattern in _VALUE_RULES:
-        hits = sum(1 for s in sample if pattern.fullmatch(s))
-        if hits / len(sample) >= VALUE_THRESHOLD:
-            return g, key
+    counts = {
+        key: sum(1 for s in sample if pattern.fullmatch(s)) for _g, key, pattern in _VALUE_RULES
+    }
+    rrn = counts["rrn"]
+    if rrn >= 1 and (rrn >= _RRN_MIN_HITS or rrn / len(sample) >= _RRN_RATIO):
+        return "R", "rrn"
+    phone, email = counts["phone"], counts["email"]
+    if (phone + email) / len(sample) >= VALUE_THRESHOLD:
+        return "C", "phone" if phone >= email else "email"
     return "O", ""
 
 
 # ---------------------------------------------------------------------------
 # Document text
 
-_TEXT_TOKEN = re.compile(r"[\w.+@-]{6,}")
+_TEXT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("R", "rrn", re.compile(rf"(?<!\d){_RRN}(?!\d)")),
+    ("C", "phone", re.compile(rf"(?<!\d){_PHONE}(?!\d)")),
+    ("C", "email", re.compile(_EMAIL)),
+)
 _CONFIDENTIAL = re.compile(r"대외비|confidential", re.IGNORECASE)
-_INTERNAL = re.compile(r"내부용|사내한")
+_INTERNAL = re.compile(r"내부용|사내한|internal use only", re.IGNORECASE)
 
 
 def text_grade(text: str) -> tuple[str, list[str]]:
     """Grade document text; returns (grade, sorted unique rule keys)."""
     grade = "O"
     rules: set[str] = set()
-    tokens = list(islice(_TEXT_TOKEN.finditer(text), _TEXT_TOKEN_LIMIT))
-    for g, key, pattern in _VALUE_RULES:
-        if any(pattern.fullmatch(m.group()) for m in tokens):
+    for g, key, pattern in _TEXT_RULES:
+        if pattern.search(text):
             grade = max_grade(grade, g)
             rules.add(key)
     if _CONFIDENTIAL.search(text):
