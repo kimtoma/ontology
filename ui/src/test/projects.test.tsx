@@ -338,8 +338,18 @@ describe("archived project", () => {
   })
 })
 
+async function openMore(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: `More actions for ${name}` }))
+  return screen.findByRole("menu")
+}
+async function pick(user: ReturnType<typeof userEvent.setup>, project: string, item: string) {
+  await openMore(user, project)
+  await user.click(await screen.findByRole("menuitem", { name: item }))
+}
+
 describe("projects page", () => {
   it("lists every project with its revision, sources and state", async () => {
+    const user = userEvent.setup()
     mockFetch(routes([MAIN, OLD, SIDE]))
     renderApp("/projects")
     const row = await screen.findByText("Main ontology", { selector: "a" })
@@ -347,12 +357,32 @@ describe("projects page", () => {
     expect(within(main).getByText("r3")).toBeInTheDocument()
     expect(within(main).getByText("Default")).toBeInTheDocument()
     expect(within(main).getByRole("link", { name: "Open Main ontology" })).toHaveAttribute("href", "/p/main")
-    // the default project cannot be archived
-    expect(within(main).getByRole("button", { name: "Archive Main ontology" })).toBeDisabled()
     const old = document.querySelector<HTMLElement>("[data-project-row=old]")!
     expect(within(old).getByText("Archived", { selector: "[data-badge]" })).toBeInTheDocument()
-    expect(within(old).getByRole("button", { name: "Unarchive Old contracts" })).toBeEnabled()
     expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument()
+    await openMore(user, "Old contracts")
+    expect(screen.getByRole("menuitem", { name: "Unarchive" })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("keeps Open and Edit visible and puts Archive and Delete in the More menu", async () => {
+    mockFetch(routes([MAIN, OLD, SIDE]))
+    renderApp("/projects")
+    const side = (await screen.findByText("Side project", { selector: "a" })).closest<HTMLElement>("[data-project-row]")!
+    expect(within(side).getByRole("link", { name: "Open Side project" })).toBeInTheDocument()
+    expect(within(side).getByRole("button", { name: "Edit Side project" })).toBeInTheDocument()
+    expect(within(side).getByRole("button", { name: "More actions for Side project" })).toHaveAttribute("data-project-actions", "side")
+    expect(screen.queryByRole("button", { name: /^(Archive|Unarchive|Delete) / })).toBeNull()
+  })
+
+  it("disables Archive for the default project and says why", async () => {
+    const user = userEvent.setup()
+    mockFetch(routes([MAIN, SIDE]))
+    renderApp("/projects")
+    const menu = await openMore(user, "Main ontology")
+    const item = within(menu).getByRole("menuitem", { name: /Archive/ })
+    expect(item).toHaveAttribute("data-disabled")
+    expect(item).toHaveAttribute("aria-disabled", "true")
+    expect(within(item).getByText("The default project cannot be archived")).toBeInTheDocument()
   })
 
   it("renames a project's slug and opens it at the new address", async () => {
@@ -398,12 +428,14 @@ describe("projects page", () => {
       "POST /projects/side/archive": () => { list[1] = { ...SIDE, archived: true }; return list[1] },
     }))
     renderApp("/projects")
-    await user.click(await screen.findByRole("button", { name: "Archive Side project" }))
+    await pick(user, "Side project", "Archive")
     const confirm = await screen.findByRole("alertdialog")
     expect(within(confirm).getByText(/becomes read-only/)).toBeInTheDocument()
     await user.click(within(confirm).getByRole("button", { name: "Archive" }))
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/projects/side/archive")).toBe(true))
-    expect(await screen.findByRole("button", { name: "Unarchive Side project" })).toBeInTheDocument()
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"))
+    await openMore(user, "Side project")
+    expect(await screen.findByRole("menuitem", { name: "Unarchive" })).toBeInTheDocument()
   })
 })
 
@@ -425,26 +457,43 @@ describe("deleting a project", () => {
   const slugField = () => document.getElementById("delete-project-confirm") as HTMLInputElement
   const confirmBtn = () => document.getElementById("btn-confirm-delete") as HTMLButtonElement
 
-  it("shows Delete on archived cards only, for administrators", async () => {
+  it("shows Delete in the menu of archived cards only, for administrators", async () => {
+    const user = userEvent.setup()
     mockFetch(routes([MAIN, OLD, SIDE], { "GET /auth/me": ADMIN_ME }))
     renderApp("/projects")
-    expect(await screen.findByRole("button", { name: "Delete Old contracts" })).toHaveAttribute("data-action", "delete")
-    expect(screen.queryByRole("button", { name: "Delete Side project" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Delete Main ontology" })).toBeNull()
+    await openMore(user, "Old contracts")
+    expect(await screen.findByRole("menuitem", { name: "Delete" })).toHaveAttribute("data-action", "delete")
+    await user.keyboard("{Escape}")
+    await openMore(user, "Side project")
+    expect(screen.getByRole("menuitem", { name: "Archive" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull()
+    await user.keyboard("{Escape}")
+    await openMore(user, "Main ontology")
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull()
   })
 
   it("is hidden from non-admins in accounts mode", async () => {
+    const user = userEvent.setup()
     mockFetch(routes([MAIN, OLD], { "GET /auth/me": USER_ME }))
     renderApp("/projects")
-    await screen.findByRole("button", { name: "Unarchive Old contracts" })
-    expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull()
+    await openMore(user, "Old contracts")
+    expect(screen.getByRole("menuitem", { name: "Unarchive" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull()
+  })
+
+  it("gives a user who can neither manage nor delete no More menu", async () => {
+    mockFetch(routes([MAIN, OLD], { "GET /auth/me": USER_ME }))
+    renderApp("/projects")
+    await screen.findByRole("button", { name: "More actions for Old contracts" })
+    // main: the user is only a reader there
+    expect(screen.queryByRole("button", { name: "More actions for Main ontology" })).toBeNull()
   })
 
   it("enables the confirm button only when the slug is typed exactly", async () => {
     const user = userEvent.setup()
     mockFetch(routes([MAIN, OLD]))
     renderApp("/projects")
-    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await pick(user, "Old contracts", "Delete")
     const dialog = await screen.findByRole("alertdialog")
     expect(within(dialog).getByText("Delete Old contracts permanently?")).toBeInTheDocument()
     expect(confirmBtn()).toBeDisabled()
@@ -468,7 +517,7 @@ describe("deleting a project", () => {
       "DELETE /projects/old": () => { list = [MAIN]; return { slug: "old", sources: 2, revisions: 5 } },
     }))
     renderApp("/projects")
-    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await pick(user, "Old contracts", "Delete")
     await screen.findByRole("alertdialog")
     await user.type(slugField(), "old")
     await user.click(confirmBtn())
@@ -486,7 +535,7 @@ describe("deleting a project", () => {
                                                   { status: 409, headers: { "content-type": "application/json" } }),
     }))
     renderApp("/projects")
-    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await pick(user, "Old contracts", "Delete")
     await screen.findByRole("alertdialog")
     await user.type(slugField(), "old")
     const listCalls = () => fetched.calls.filter((c) => c.method === "GET" && c.path === "/projects").length
@@ -531,7 +580,7 @@ describe("what deleting a project affects", () => {
   async function openDialog() {
     const user = userEvent.setup()
     renderApp("/projects")
-    await user.click(await screen.findByRole("button", { name: "Delete Old contracts" }))
+    await pick(user, "Old contracts", "Delete")
     return { user, dialog: await screen.findByRole("alertdialog") }
   }
 
@@ -539,7 +588,8 @@ describe("what deleting a project affects", () => {
     const { calls } = mockFetch(routes([MAIN, OLD], { "GET /delete-impact": EMPTY }))
     renderApp("/projects")
     const user = userEvent.setup()
-    const button = await screen.findByRole("button", { name: "Delete Old contracts" })
+    await openMore(user, "Old contracts")
+    const button = await screen.findByRole("menuitem", { name: "Delete" })
     expect(calls.some((c) => c.path === "/delete-impact")).toBe(false)
     await user.click(button)
     await waitFor(() => expect(calls.some((c) => c.path === "/delete-impact" && c.project === "old")).toBe(true))

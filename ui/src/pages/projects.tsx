@@ -2,7 +2,7 @@
    open, edit (name, slug, description), archive and unarchive. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, Pencil, Plus, Trash2, Users } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -19,10 +19,12 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { keys, useProjects } from "@/hooks/queries"
 import { fmtDate, fmtNumber, useT } from "@/i18n"
 import { api, type Project, type ProjectList } from "@/lib/api"
@@ -48,14 +50,6 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
   const manage = allows(me, "project.manage", p.slug, p.permissions)
   const members = accounts && allows(me, "members.manage", p.slug, p.permissions)
   const canDelete = useCan("project.delete") && p.archived
-  const archive = (
-    <Button variant="ghost" size="sm" disabled={p.default} onClick={() => onArchive(p)}
-            data-action={p.archived ? "unarchive" : "archive"}
-            aria-label={t(p.archived ? "projects.unarchive.aria" : "projects.archive.aria", { name: projectName(p) })}>
-      {p.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-      {p.archived ? t("projects.unarchive") : t("projects.archive")}
-    </Button>
-  )
   return (
     <Card className={cn("grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_18rem] md:items-center lg:col-span-3 lg:grid-cols-subgrid",
                         p.archived && "bg-muted/40")}
@@ -115,18 +109,33 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
             <Pencil aria-hidden /> {t("projects.edit")}
           </Button>
         )}
-        {!manage ? null : p.default ? (
-          <Tooltip>
-            <TooltipTrigger asChild><span tabIndex={0} data-default-archive>{archive}</span></TooltipTrigger>
-            <TooltipContent>{t("projects.archive.defaultHint")}</TooltipContent>
-          </Tooltip>
-        ) : archive}
-        {canDelete && (
-          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive"
-                  onClick={() => onDelete(p)} data-action="delete"
-                  aria-label={t("projects.delete.aria", { name: projectName(p) })}>
-            <Trash2 aria-hidden /> {t("projects.delete")}
-          </Button>
+        {(manage || canDelete) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" data-project-actions={p.slug}
+                      aria-label={t("projects.more.aria", { name: projectName(p) })}>
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {manage && (
+                <DropdownMenuItem disabled={p.default} onSelect={() => onArchive(p)}
+                                  data-action={p.archived ? "unarchive" : "archive"}>
+                  {p.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                  <span className="grid">
+                    {p.archived ? t("projects.unarchive") : t("projects.archive")}
+                    {p.default && <span className="block text-xs text-muted-foreground">{t("projects.archive.defaultHint")}</span>}
+                  </span>
+                </DropdownMenuItem>
+              )}
+              {manage && canDelete && <DropdownMenuSeparator />}
+              {canDelete && (
+                <DropdownMenuItem variant="destructive" onSelect={() => onDelete(p)} data-action="delete">
+                  <Trash2 aria-hidden /> {t("projects.delete")}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
     </Card>
