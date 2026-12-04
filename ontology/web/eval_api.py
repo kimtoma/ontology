@@ -92,7 +92,7 @@ def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.E
             _, model = api.snapshot(revision, project=view)
         except Exception:  # fabricated-citation check unavailable: the run still scores
             model = None
-        judge = make_judge(llm_of(api))
+        judge = make_judge(llm_of(api, view))
         streak = 0
         for item in items:
             if cancel.is_set():

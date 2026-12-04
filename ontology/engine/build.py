@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ontology import formats, grades
+from ontology import formats, grades, model_route
 from ontology.config import Settings
 from ontology.engine import align as align_job
 from ontology.engine import extract as extract_job
@@ -700,9 +700,19 @@ def run_build(
     if unknown:
         raise JobError(f"unknown source {unknown[0]!r} (see `onto source list`)", log_path=log_path)
     names = [WORKSPACE_LEASE, *(s.name for s in registered)]
+    grade = model_route.project_grade(store, settings)  # "" when routing is off
+    if settings.model_routing:
+        logger.info("data grade of this build: %s", grade)
+        if not model_route.embedding_allowed(grade, settings):
+            raise JobError(
+                f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}",
+                log_path=log_path,
+            )
     with (
         jobs.hold_engine(store, BUILD_KIND, log_path=log_path),
         hold_sources(store, names, BUILD_KIND, log_path=log_path),
+        # the engine's own model calls (in-process and the backend's) carry no header
+        model_route.grade_scope(settings, grade),
     ):
         registered = jobs.verify_sources(store, registered, log_path=log_path)
         refuse_if_active(store, log_path=log_path)

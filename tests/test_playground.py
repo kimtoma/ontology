@@ -1736,3 +1736,141 @@ def test_sql_concurrency_follows_the_setting(client, monkeypatch):
     assert c.post(f"{API}/sql", json={"question": "q"}).status_code == 429
     release()
     assert c.post(f"{API}/sql", json={"question": "q"}).status_code == 200
+
+
+# --- data grade declaration and embedding limit ----------------------------------------------
+
+
+def _grading(app, **kw):
+    """Turn routing on for the app's API and confirm the grade of each seeded source."""
+    import dataclasses
+
+    from ontology.model_route import GRADE_HEADER  # noqa: F401
+
+    api = app.state.api
+    api.settings = dataclasses.replace(
+        api.settings,
+        external_max_grade="S",
+        internal_chat_model="local",
+        internal_base_url="https://internal.example.test/v1",
+        data_grades=True,
+        chat_provider="openai",
+        **kw,
+    )
+    return api
+
+
+def _confirm_all(api, grade, **by_name):
+    view = api.store.project()
+    api.store.confirm_source_grades(
+        {s.id: by_name.get(s.name, grade) for s in view.list_sources()}, by="test"
+    )
+
+
+@pytest.mark.parametrize("grade", ["C", "S"])
+def test_chat_declares_the_project_grade(client, monkeypatch, grade):
+    from ontology.model_route import GRADE_HEADER
+    from ontology.playground.llm import RouterLLM, llm_for
+
+    c, _s, app, _llm, _embed = client
+    api = _grading(app)
+    _confirm_all(api, grade)
+    got = []
+
+    async def stream(self, messages, *, max_tokens=None, fail_on_length=False):
+        got.append(self.headers.get(GRADE_HEADER))
+        yield "answer [E1]"
+
+    monkeypatch.setattr(RouterLLM, "stream", stream)
+    app.state.playground.llm_factory = lambda: llm_for(api.settings)
+    assert c.post(f"{API}/chat", json={"question": "계약이란?"}).status_code == 200
+    assert got == [grade]
+
+
+def test_chat_without_routing_declares_nothing(client, monkeypatch):
+    import dataclasses
+
+    from ontology.model_route import GRADE_HEADER
+    from ontology.playground.llm import RouterLLM, llm_for
+
+    c, _s, app, _llm, _embed = client
+    api = app.state.api
+    got = []
+
+    async def stream(self, messages, *, max_tokens=None, fail_on_length=False):
+        got.append(dict(self.headers))
+        yield "answer"
+
+    monkeypatch.setattr(RouterLLM, "stream", stream)
+    app.state.playground.llm_factory = lambda: llm_for(
+        dataclasses.replace(api.settings, chat_provider="openai")
+    )
+    assert c.post(f"{API}/chat", json={"question": "계약이란?"}).status_code == 200
+    assert got and GRADE_HEADER not in got[0]
+
+
+def test_external_embeddings_above_the_ceiling_are_refused(client):
+    import dataclasses
+
+    c, _s, app, llm, embed = client
+    api = _grading(app, embed_provider="openai", openai_base_url="https://api.x.test/v1")
+    _confirm_all(api, "C")
+    for call in (
+        lambda: c.post(f"{API}/index"),
+        lambda: c.post(f"{API}/chat", json={"question": "계약이란?"}),
+        lambda: c.post(f"{API}/checks/run"),
+    ):
+        res = call()
+        assert res.status_code == 403 and res.json()["error"] == "embedding_not_allowed", res.text
+        assert "ONTOLOGY_OPENAI_BASE_URL" in res.json()["detail"]
+    # within the ceiling, or with Ollama embeddings, the same project is served
+    _confirm_all(api, "S")
+    assert c.post(f"{API}/index").status_code == 200
+    _confirm_all(api, "C")
+    api.settings = dataclasses.replace(api.settings, embed_provider="ollama")
+    assert c.post(f"{API}/index").status_code == 200
+
+
+def _sql_upstream(monkeypatch, status=200, seen=None):
+    from ontology.model_route import scoped_grade
+
+    def handler(request):
+        if seen is not None:
+            seen.append(scoped_grade(seen_home[0]))
+        if status != 200:
+            return httpx.Response(status, json={"detail": "bad"})
+        text = 'data: {"type": "result", "answer": {"response": "ok"}}\n\ndata: [DONE]\n\n'
+        return httpx.Response(200, text=text, headers={"content-type": "text/event-stream"})
+
+    seen_home: list = []
+    monkeypatch.setattr(playground_api, "UPSTREAM_TRANSPORT", httpx.MockTransport(handler))
+    return seen_home
+
+
+def test_sql_stream_is_scoped_to_the_source_grade_and_released(client, monkeypatch):
+    from ontology.model_route import scoped_grade
+
+    c, settings, app, _llm, _embed = client
+    api = _grading(app)
+    _confirm_all(api, "C", hanbit="S")  # the SQL target is the structured source `hanbit`
+    seen: list = []
+    _sql_upstream(monkeypatch, seen=seen).append(settings.home)
+    events = _sse(c.post(f"{API}/sql", json={"question": "고객 수는?"}).text)
+    assert [n for n, _ in events][-1] == "done"
+    assert seen == ["S"]
+    assert scoped_grade(settings.home) is None
+    # an upstream error releases the scope too
+    seen.clear()
+    monkeypatch.undo()
+    _sql_upstream(monkeypatch, status=500, seen=seen).append(settings.home)
+    res = c.post(f"{API}/sql", json={"question": "고객 수는?"})
+    assert res.status_code == 502 and seen == ["S"]
+    assert scoped_grade(settings.home) is None
+
+
+def test_sql_without_routing_opens_no_scope(client, monkeypatch):
+    c, settings, _app, _llm, _embed = client
+    seen: list = []
+    _sql_upstream(monkeypatch, seen=seen).append(settings.home)
+    assert c.post(f"{API}/sql", json={"question": "고객 수는?"}).status_code == 200
+    assert seen == [None] and not (settings.home / "run" / "grade-scope").exists()

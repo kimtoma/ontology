@@ -448,7 +448,9 @@ class SettingsApi:
             app.include_router(build_router(cand, None, registry))
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as c:
-                chat = await probe.router_call(c, cand.upstream_chat_model, TEST_CHAT_TIMEOUT_S)
+                chat = await probe.router_call(
+                    c, cand.upstream_chat_model, TEST_CHAT_TIMEOUT_S, cand
+                )
             embed = await anyio.to_thread.run_sync(probe_embedding, cand, self.running)
             vectors = await anyio.to_thread.run_sync(vector_state, self.running)
         finally:

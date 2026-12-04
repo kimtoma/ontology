@@ -88,6 +88,14 @@ class RouterLLM:
         self.timeout = timeout or proxy_timeout_s() + 30
         self.transport = transport
 
+    def with_grade(self, grade: str | None) -> RouterLLM:
+        """Declare the data grade of what this client sends (no-op without a grade)."""
+        if grade:
+            from ontology.model_route import GRADE_HEADER
+
+            self.headers[GRADE_HEADER] = grade
+        return self
+
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             timeout=httpx.Timeout(self.timeout, connect=5.0),
@@ -219,8 +227,14 @@ class RouterLLM:
         return value
 
 
-def llm_for(settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None) -> RouterLLM:
-    """The selected chat provider through the service's router."""
+def llm_for(
+    settings: Settings,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+    grade: str | None = None,
+) -> RouterLLM:
+    """The selected chat provider through the service's router. *grade* (a data grade code)
+    is declared to the router with routing on; without it the call counts as Restricted."""
     if settings.chat_provider not in ROUTED:
         raise LLMError(
             400,
@@ -228,7 +242,7 @@ def llm_for(settings: Settings, *, transport: httpx.AsyncBaseTransport | None = 
             f"the playground uses the service's chat router ({', '.join(ROUTED)});"
             f" chat provider {settings.chat_provider!r} is not routed there",
         )
-    return RouterLLM(
+    llm = RouterLLM(
         settings.service_url,
         settings.upstream_chat_model,
         provider=settings.chat_provider,
@@ -236,3 +250,11 @@ def llm_for(settings: Settings, *, transport: httpx.AsyncBaseTransport | None = 
         transport=transport,
         headers=internal_headers(settings),
     )
+    return llm.with_grade(grade) if settings.model_routing else llm
+
+
+def graded(llm: Any, grade: str) -> Any:
+    """*llm* declaring *grade* when it is a router client and *grade* is set (routing on);
+    any other client (a test double) comes back unchanged."""
+    with_grade = getattr(llm, "with_grade", None)
+    return with_grade(grade) if with_grade is not None and grade else llm

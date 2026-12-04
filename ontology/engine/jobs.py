@@ -1317,7 +1317,7 @@ def run_ingest_job(
                         source.name,
                     )
                     return None
-                return _run_ingest_held(
+                return _run_ingest_graded(
                     source, database_name, settings=settings, store=store, client=client
                 )
         except JobError as exc:
@@ -1338,7 +1338,31 @@ def run_ingest_job(
         created_at="",
         updated_at="",
     )
-    return _run_ingest_held(source, database_name, settings=settings, store=store, client=client)
+    return _run_ingest_graded(source, database_name, settings=settings, store=store, client=client)
+
+
+def _run_ingest_graded(
+    source: Source,
+    database_name: str,
+    *,
+    settings: Settings,
+    store: Any,
+    client: BackendClient | None,
+) -> RunResult | None:
+    """:func:`_run_ingest_held` declaring the data grade of its source (a connection that is
+    not a registered source counts as Restricted) and refusing external embeddings above
+    the ceiling. Nothing changes with routing off."""
+    from ontology import model_route
+
+    grade = model_route.source_grade(store, settings, source) if source.id else ""
+    if settings.model_routing and not source.id:
+        grade = "R"
+    if settings.model_routing and not model_route.embedding_allowed(grade, settings):
+        raise JobError(f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}")
+    with model_route.grade_scope(settings, grade):
+        return _run_ingest_held(
+            source, database_name, settings=settings, store=store, client=client
+        )
 
 
 def _run_ingest_held(

@@ -52,6 +52,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
+from ontology import model_route
 from ontology.playground.checks import (
     CheckError,
     CheckStore,
@@ -60,7 +61,7 @@ from ontology.playground.checks import (
     expectation,
 )
 from ontology.playground.index import DEFAULT_TOP_K
-from ontology.playground.llm import LLMError, llm_for
+from ontology.playground.llm import LLMError, graded, llm_for
 from ontology.playground.service import (
     STRUCTURED_KINDS,
     EmbedderCache,
@@ -373,6 +374,22 @@ def _routes(
         except PlaygroundError as exc:
             raise _api_error(exc) from exc
 
+    def data_grade(view: ProjectStore) -> str:
+        """The project's data grade ("" with routing off)."""
+        return model_route.project_grade(view, api.settings)
+
+    def require_embeddable(view: ProjectStore) -> str:
+        """The project's data grade; 403 ``embedding_not_allowed`` when its content may not
+        go to the configured embedding endpoint."""
+        grade = data_grade(view)
+        if not model_route.embedding_allowed(grade, api.settings):
+            raise ApiError(
+                403,
+                "embedding_not_allowed",
+                model_route.embedding_refusal(grade, api.settings),
+            )
+        return grade
+
     # --- index / chat -------------------------------------------------------------------
 
     @router.get("/index")
@@ -382,6 +399,7 @@ def _routes(
     @router.post("/index")
     async def index_build(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("playground.ask")
+        require_embeddable(ctx.store)
         s = scope(ctx.store)
         with hold(s):
             try:
@@ -394,6 +412,7 @@ def _routes(
     @playground_question
     async def chat(body: ChatIn, ctx: ProjectContext = Ctx) -> EventSourceResponse:
         ctx.require("playground.ask")
+        grade = require_embeddable(ctx.store)
         s = scope(ctx.store)
         # a new conversation is the caller's; an existing one must be theirs to continue
         s.pg.owner = (ctx.user_id, ctx.actor if ctx.user_id else "")
@@ -412,7 +431,7 @@ def _routes(
                     "this conversation was shared with you: start your own to ask",
                 )
         try:
-            llm = pg().llm_factory()
+            llm = graded(pg().llm_factory(), grade)
         except LLMError as exc:
             raise _api_error(exc) from exc
         stack = hold(s)
@@ -616,6 +635,7 @@ def _routes(
     async def run_checks(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         """Ask every check again on the latest revision and record the results."""
         ctx.require("playground.manage")
+        require_embeddable(ctx.store)
         s = scope(ctx.store)
         store = checks_of(ctx)
 
@@ -651,11 +671,32 @@ def _routes(
         payload: dict[str, Any] = {"question": body.question, "target_db": target_db}
         # held until the stream ends or the client leaves (cleanup), or released below
         release = sql_slots.take(api.settings.sql_concurrency)
+        # the backend's own model calls come back to /v1 without a header: they count as
+        # the grade of the target source for as long as the stream (or its cleanup) lives
+        grade = sql_grade(ctx.store, target_db)
+        held = ExitStack()
+        held.enter_context(model_route.grade_scope(api.settings, grade))
+
+        def release_all() -> None:
+            try:
+                release()
+            finally:
+                held.close()
+
         try:
-            return await _sql_stream(body, payload, target_db, release, ctx.id)
+            return await _sql_stream(body, payload, target_db, release_all, ctx.id, grade)
         except BaseException:
-            release()
+            release_all()
             raise
+
+    def sql_grade(view: ProjectStore, target_db: str) -> str:
+        """The grade of the source behind *target_db*; the project's when none matches."""
+        if not api.settings.model_routing:
+            return ""
+        source = next((x for x in view.list_sources() if x.catalog_database_id == target_db), None)
+        if source is None:
+            return model_route.project_grade(view, api.settings)
+        return model_route.source_grade(view, api.settings, source)
 
     def sql_target(view: ProjectStore, name: str | None) -> str:
         """The catalog database the question targets: *name*'s (a built structured source
@@ -697,6 +738,7 @@ def _routes(
         target_db: str,
         release: Callable[[], None],
         project_id: str,
+        grade: str = "",
     ) -> EventSourceResponse:
         http = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, read=UPSTREAM_READ_TIMEOUT_S), transport=UPSTREAM_TRANSPORT
@@ -823,7 +865,7 @@ def _routes(
                 return
             yield _event("translation", {"type": "translation", "phase": "start", "target": "ko"})
             try:
-                text = await translate_to_korean(pg().llm_factory(), response)
+                text = await translate_to_korean(graded(pg().llm_factory(), grade), response)
             except Exception as exc:  # noqa: BLE001 - optional: the English answer stands
                 reason = exc.message if isinstance(exc, LLMError) else str(exc)
                 logger.warning(

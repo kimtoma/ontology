@@ -154,3 +154,30 @@ def test_the_store_refuses_a_definition_without_text(isolated_env):
         decisions.put(Decision("definition", "c1", "accept", {"text": TEXT})).kind == "definition"
     )
     assert [d.kind for d in decisions.list()] == ["definition"]
+
+
+@pytest.mark.parametrize("grade", ["C", "S"])
+def test_draft_declares_the_project_grade(api, monkeypatch, grade):  # noqa: F811
+    import dataclasses
+
+    seen: list = []
+
+    def fake_llm_for(settings, **kw):
+        seen.append(kw.get("grade"))
+        return FakeLLM({"definition": TEXT, "grounded": True})
+
+    monkeypatch.setattr("ontology.playground.llm.llm_for", fake_llm_for)
+    c = api["api"]
+    a = c.app.state.api
+    a.settings = dataclasses.replace(
+        a.settings,
+        external_max_grade="S",
+        internal_chat_model="m",
+        data_grades=True,
+        internal_base_url="https://internal.example.test/v1",
+    )
+    view = a.store.project()
+    a.store.confirm_source_grades({s.id: grade for s in view.list_sources()}, by="t")
+    item = _thin(c)["items"][0]
+    assert c.post(f"{API}/review/{item['id']}/draft").status_code == 200
+    assert seen == [grade]

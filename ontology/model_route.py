@@ -15,6 +15,8 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 from ontology import grades
 from ontology.config import Settings
@@ -24,6 +26,7 @@ from ontology.web.providers.cache import _alive, _bypass_dir
 GRADE_HEADER = "X-Ontology-Data-Grade"
 #: Folder of the scope markers, next to the cache-bypass folder under ``<home>/run``.
 SCOPE_DIR = "grade-scope"
+GRADE_LABELS = {"O": "Public", "S": "Internal", "C": "Confidential", "R": "Restricted"}
 
 
 @dataclass(frozen=True)
@@ -101,3 +104,76 @@ def scoped_grade(home: Path) -> str | None:
         code = raw if grades.valid(raw) else grades.TOP
         found = code if found is None else grades.max_grade(found, code)
     return found
+
+
+# --- the grade of a project's data ---------------------------------------------------------
+
+
+def _effective(rows: dict[str, dict[str, Any]], source_id: str) -> str:
+    row = rows.get(source_id)
+    return grades.effective(row.get("confirmed") if row else None)
+
+
+def project_grade(store: Any, settings: Settings, *, project_id: str | None = None) -> str:
+    """The highest effective grade among the project's sources: a source without a
+    confirmed grade counts as ``R``, a project without sources is ``O``. ``""`` (and no
+    store query) when routing is off. With data grades off nothing is confirmed, so ``R``."""
+    if not settings.model_routing:
+        return ""
+    from ontology.store.db import scoped
+
+    view = scoped(store, project_id)
+    sources = view.list_sources()
+    rows = view.list_source_grades() if settings.data_grades else {}
+    return grades.max_grade(*[_effective(rows, s.id) for s in sources])
+
+
+def source_grade(store: Any, settings: Settings, source: Any) -> str:
+    """The effective grade of one source (``R`` when unconfirmed); ``""`` when routing is off."""
+    if not settings.model_routing:
+        return ""
+    from ontology.store.db import scoped
+
+    view = scoped(store, getattr(source, "project_id", None))
+    rows = view.list_source_grades() if settings.data_grades else {}
+    return _effective(rows, source.id)
+
+
+# --- embeddings ----------------------------------------------------------------------------
+
+
+def _origin(url: str) -> tuple[str, str, int | None] | None:
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower()
+        if not parts.scheme or not host:
+            return None
+        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme.lower())
+    except ValueError:
+        return None
+    return parts.scheme.lower(), host, port
+
+
+def embedding_allowed(grade: str, settings: Settings) -> bool:
+    """May project content of *grade* be embedded? Embeddings bypass the router: Ollama counts
+    as on-premises, the openai endpoint is external unless it is the internal address."""
+    if not settings.model_routing or settings.embed_provider == "ollama":
+        return True
+    if grades.rank(grade) <= grades.rank(settings.external_ceiling):
+        return True
+    embed, internal = (
+        _origin(settings.openai_base_url),
+        _origin(settings.effective_internal_base_url),
+    )
+    return embed is not None and embed == internal
+
+
+def embedding_refusal(grade: str, settings: Settings) -> str:
+    """The message for a refused embedding."""
+    label = GRADE_LABELS.get(grade, grade)
+    limit_label = GRADE_LABELS.get(settings.external_ceiling, settings.external_ceiling)
+    return (
+        f"this project's data is graded {label}, above the external model limit "
+        f"({limit_label}), and embeddings go to an external address "
+        "(ONTOLOGY_OPENAI_BASE_URL). Use Ollama embeddings or an internal address."
+    )

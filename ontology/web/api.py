@@ -1078,9 +1078,18 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         item = _review(lambda: inbox.item(item_id))
         concept = item["concept"] or {}
         quotes = [str(e.get("quote") or "") for e in item.get("evidence") or []]
+        from ontology import model_route
+
+        grade = await run_in_threadpool(
+            lambda: model_route.project_grade(ctx.store, api.settings) or None
+        )
         try:
             found = await draft(
-                llm_for(api.settings), inbox.model, concept.get("node", ""), concept, quotes
+                llm_for(api.settings, grade=grade),
+                inbox.model,
+                concept.get("node", ""),
+                concept,
+                quotes,
             )
         except LLMError as exc:
             raise ApiError(exc.status, exc.code, exc.message) from exc

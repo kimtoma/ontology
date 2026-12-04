@@ -63,10 +63,19 @@ def make_judge(llm: Any) -> core.Judge:
     return judge
 
 
-def llm_of(api: Any) -> Any:
-    """The chat client for a claim check (tests set ``api.verify_llm_factory``)."""
+def llm_of(api: Any, project: Any = None) -> Any:
+    """The chat client for a claim check (tests set ``api.verify_llm_factory``). With
+    routing on it declares the data grade of *project* (a view); without a project the
+    call stays undeclared, which the router treats as Restricted."""
     factory = getattr(api, "verify_llm_factory", None)
-    return factory() if factory is not None else llm_for(api.settings)
+    if factory is not None:
+        return factory()
+    grade = None
+    if project is not None and api.settings.model_routing:
+        from ontology import model_route
+
+        grade = model_route.project_grade(api._view(project), api.settings)
+    return llm_for(api.settings, grade=grade)
 
 
 def verify_claim(
@@ -102,7 +111,7 @@ def verify_claim(
         envelope,
         text,
         ids,
-        judge or make_judge(llm_of(api)),
+        judge or make_judge(llm_of(api, project)),
         revision=head.revision,
     )
 
