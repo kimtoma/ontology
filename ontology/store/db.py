@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from ontology import grades
+
 if TYPE_CHECKING:
     from ontology.playground.store import PlaygroundStore
     from ontology.store.agent_proposals import AgentProposals
@@ -579,6 +581,23 @@ MIGRATIONS: list[tuple[int, Migration]] = [
             fabricated INTEGER NOT NULL DEFAULT 0,
             ms INTEGER NOT NULL DEFAULT 0,
             UNIQUE (run_id, item_id)
+        )
+        """,
+    ),
+    # Schema v19: the sensitivity grade of a source: detected at build time (with its findings)
+    # and confirmed by a project owner (``ontology/grades.py``). No project_id: the row
+    # cascades from its source, like ``file_manifests``.
+    (
+        19,
+        """
+        CREATE TABLE IF NOT EXISTS source_grades (
+            source_id TEXT PRIMARY KEY REFERENCES sources (id) ON DELETE CASCADE,
+            detected_grade TEXT,
+            findings_json TEXT,
+            detected_at TEXT,
+            confirmed_grade TEXT,
+            confirmed_by TEXT,
+            confirmed_at TEXT
         )
         """,
     ),
@@ -2155,6 +2174,65 @@ class Store:
                 (source_id, json.dumps(manifest, ensure_ascii=False), now_iso()),
             )
 
+    def get_source_grade(self, source_id: str) -> dict[str, Any] | None:
+        """The detected and confirmed grade of a source, or ``None`` without a row."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM source_grades WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return _grade_row(row) if row else None
+
+    def set_detected_grade(self, source_id: str, grade: str, findings: dict[str, Any]) -> None:
+        """Record the grade detected at build time; a confirmed grade is left untouched."""
+        if not grades.valid(grade):
+            raise ValueError(f"invalid grade {grade!r}")
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO source_grades (source_id, detected_grade, findings_json, "
+                "detected_at) VALUES (?, ?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
+                "detected_grade = excluded.detected_grade, "
+                "findings_json = excluded.findings_json, detected_at = excluded.detected_at",
+                (source_id, grade, json.dumps(findings, ensure_ascii=False), now_iso()),
+            )
+
+    def confirm_source_grades(
+        self, grades_by_source: dict[str, str], *, by: str
+    ) -> dict[str, str | None]:
+        """Confirm grades in one transaction; returns each source's previous confirmed grade."""
+        for grade in grades_by_source.values():
+            if not grades.valid(grade):
+                raise ValueError(f"invalid grade {grade!r}")
+        previous: dict[str, str | None] = {}
+        if not grades_by_source:
+            return previous
+        ts = now_iso()
+        with self._conn() as conn:
+            for source_id, grade in grades_by_source.items():
+                row = conn.execute(
+                    "SELECT confirmed_grade FROM source_grades WHERE source_id = ?",
+                    (source_id,),
+                ).fetchone()
+                previous[source_id] = row[0] if row else None
+                conn.execute(
+                    "INSERT INTO source_grades (source_id, confirmed_grade, confirmed_by, "
+                    "confirmed_at) VALUES (?, ?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
+                    "confirmed_grade = excluded.confirmed_grade, "
+                    "confirmed_by = excluded.confirmed_by, "
+                    "confirmed_at = excluded.confirmed_at",
+                    (source_id, grade, by, ts),
+                )
+        return previous
+
+    def list_source_grades(self, *, project_id: str | None = None) -> dict[str, dict[str, Any]]:
+        """``source_id -> grade row`` for the project's sources that have one."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT g.* FROM source_grades g JOIN sources s ON s.id = g.source_id "
+                "WHERE s.project_id = ?",
+                (self._pid(project_id),),
+            ).fetchall()
+        return {r["source_id"]: _grade_row(r) for r in rows}
+
     def _semantic_row(self, source_id: str) -> sqlite3.Row | None:
         with self._conn() as conn:
             return conn.execute(
@@ -2555,6 +2633,17 @@ class Store:
             stop.set()
             thread.join(timeout=5)
             self.release_lease(token)
+
+
+def _grade_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "detected": row["detected_grade"],
+        "findings": json.loads(row["findings_json"]) if row["findings_json"] else {},
+        "detected_at": row["detected_at"],
+        "confirmed": row["confirmed_grade"],
+        "confirmed_by": row["confirmed_by"],
+        "confirmed_at": row["confirmed_at"],
+    }
 
 
 @functools.cache

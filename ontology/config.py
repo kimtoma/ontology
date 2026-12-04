@@ -653,6 +653,8 @@ class Settings:
     base_iri: str = DEFAULT_BASE_IRI
     #: Body rows a CSV/TSV *document* keeps (ONTOLOGY_DOC_TABLE_MAX_ROWS).
     doc_table_max_rows: int = 200
+    #: Data grades: grade sources at build time and show them (ONTOLOGY_DATA_GRADES; default off).
+    data_grades: bool = False
     #: Optional Ollama vision model that captions image documents (ONTOLOGY_VISION_MODEL;
     #: empty = OCR text only).
     vision_model: str = ""
@@ -742,6 +744,7 @@ class Settings:
             workspace=_workspace(env.get("ONTOLOGY_WORKSPACE", "")),
             base_iri=_base_iri(env.get("ONTOLOGY_BASE_IRI", "")),
             doc_table_max_rows=max(1, _int_env("ONTOLOGY_DOC_TABLE_MAX_ROWS", 200)),
+            data_grades=_bool_env("ONTOLOGY_DATA_GRADES", False),
             vision_model=env.get("ONTOLOGY_VISION_MODEL", "").strip(),
             doc_max_bytes=max(1, _int_env("ONTOLOGY_DOC_MAX_BYTES", 50 * 1024 * 1024)),
             samples_dir=Path(env["ONTOLOGY_SAMPLES_DIR"].strip()).expanduser()

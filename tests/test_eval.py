@@ -86,11 +86,12 @@ def store(tmp_path):
 
 
 def test_migration_v18_is_idempotent(store):
-    assert db.MIGRATIONS[-1][0] == 18 and store.schema_version() == 18
+    last = db.MIGRATIONS[-1][0]
+    assert last >= 18 and store.schema_version() == last
     with sqlite3.connect(store.path) as conn:
         conn.executescript("DROP TABLE eval_results; DROP TABLE eval_runs; DROP TABLE eval_items;")
-        conn.execute("DELETE FROM schema_version WHERE version = 18")
-    assert store.migrate() == 18 and store.migrate() == 18
+        conn.execute("DELETE FROM schema_version WHERE version >= 18")
+    assert store.migrate() == last and store.migrate() == last
     with sqlite3.connect(store.path) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(eval_runs)")}
     assert {"revision", "status", "metrics_json", "done", "total", "error"} <= cols

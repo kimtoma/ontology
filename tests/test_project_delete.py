@@ -728,3 +728,17 @@ def test_delete_impact_needs_an_admin_with_accounts(isolated_env, monkeypatch):
     assert resp.status_code == 200, resp.text
     # the owner and the admin are members of beta
     assert resp.json()["counts"]["members"] == 2
+
+
+def test_delete_project_leaves_no_source_grades(isolated_env):
+    store = Store.for_home(Path(isolated_env) / "home")
+    gone = _populate(store, "gone")
+    kept = _populate(store, "kept")
+    store.set_detected_grade(gone["source"], "C", {"k": "v"})
+    store.confirm_source_grades({kept["source"]: "C"}, by="owner")
+    store.archive_project("gone")
+    store.delete_project("gone")
+    with sqlite3.connect(store.path) as conn:
+        ids = [r[0] for r in conn.execute("SELECT source_id FROM source_grades")]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert ids == [kept["source"]]
