@@ -385,6 +385,17 @@ describe("projects page", () => {
     expect(within(item).getByText("The default project cannot be archived")).toBeInTheDocument()
   })
 
+  it("returns focus to the More trigger when the archive dialog is dismissed", async () => {
+    const user = userEvent.setup()
+    mockFetch(routes([MAIN, SIDE]))
+    renderApp("/projects")
+    await pick(user, "Side project", "Archive")
+    await screen.findByRole("alertdialog")
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-project-actions=side]")))
+  })
+
   it("renames a project's slug and opens it at the new address", async () => {
     const user = userEvent.setup()
     const list = [MAIN, SIDE]
@@ -487,6 +498,17 @@ describe("deleting a project", () => {
     await screen.findByRole("button", { name: "More actions for Old contracts" })
     // main: the user is only a reader there
     expect(screen.queryByRole("button", { name: "More actions for Main ontology" })).toBeNull()
+  })
+
+  it("returns focus to the More trigger when the delete dialog is dismissed", async () => {
+    const user = userEvent.setup()
+    mockFetch(routes([MAIN, OLD]))
+    renderApp("/projects")
+    await pick(user, "Old contracts", "Delete")
+    await screen.findByRole("alertdialog")
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-project-actions=old]")))
   })
 
   it("enables the confirm button only when the slug is typed exactly", async () => {

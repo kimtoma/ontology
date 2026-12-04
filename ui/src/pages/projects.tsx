@@ -3,7 +3,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
 
@@ -142,7 +142,15 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
   )
 }
 
-function DeleteProjectDialog({ project, onClose }: { project: Project | null; onClose: () => void }) {
+/** Hand focus back to the project's More trigger (the menu item that opened the dialog is gone). */
+function restoreFocus(ref: { current: HTMLElement | null }, e: Event) {
+  const el = ref.current
+  if (el?.isConnected) { e.preventDefault(); el.focus() }
+}
+
+function DeleteProjectDialog({ project, onClose, returnFocus }: {
+  project: Project | null; onClose: () => void; returnFocus: { current: HTMLElement | null }
+}) {
   const t = useT()
   const qc = useQueryClient()
   const [typed, setTyped] = useState("")
@@ -171,7 +179,7 @@ function DeleteProjectDialog({ project, onClose }: { project: Project | null; on
   const ready = !!project && typed === project.slug
   return (
     <AlertDialog open={!!project} onOpenChange={(o) => { if (!o && !remove.isPending) { setTyped(""); onClose() } }}>
-      <AlertDialogContent id="delete-project-dialog" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <AlertDialogContent id="delete-project-dialog" onCloseAutoFocus={(e) => restoreFocus(returnFocus, e)} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{project && t("projects.delete.title", { name: projectName(project) })}</AlertDialogTitle>
           <AlertDialogDescription>{t("projects.delete.body")}</AlertDialogDescription>
@@ -203,6 +211,10 @@ export default function ProjectsPage() {
   const [editing, setEditing] = useState<Project | null>(null)
   const [confirm, setConfirm] = useState<Project | null>(null)
   const [deleting, setDeleting] = useState<Project | null>(null)
+  const trigger = useRef<HTMLElement | null>(null)
+  const remember = (p: Project) => {
+    trigger.current = document.querySelector<HTMLElement>(`[data-project-actions="${CSS.escape(p.slug)}"]`)
+  }
   const toggle = useMutation({
     mutationFn: (p: Project) => (p.archived ? api.projects.unarchive(p.slug) : api.projects.archive(p.slug)),
     onSuccess: (p) => {
@@ -227,14 +239,14 @@ export default function ProjectsPage() {
             : <EmptyState title={t("projects.empty")} />)
             : (
               <div className="grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)_auto]" id="project-list">
-                {sorted.map((p) => <ProjectRow key={p.slug} p={p} onEdit={setEditing} onArchive={setConfirm} onDelete={setDeleting} />)}
+                {sorted.map((p) => <ProjectRow key={p.slug} p={p} onEdit={setEditing} onArchive={(p) => { remember(p); setConfirm(p) }} onDelete={(p) => { remember(p); setDeleting(p) }} />)}
               </div>
             )}
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
       <EditProjectDialog project={editing} onClose={() => setEditing(null)} />
-      <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} />
+      <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} returnFocus={trigger} />
       <AlertDialog open={!!confirm} onOpenChange={(o) => { if (!o && !toggle.isPending) setConfirm(null) }}>
-        <AlertDialogContent id="archive-dialog">
+        <AlertDialogContent id="archive-dialog" onCloseAutoFocus={(e) => restoreFocus(trigger, e)}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirm && t(confirm.archived ? "projects.unarchive.title" : "projects.archive.title", { name: projectName(confirm) })}
