@@ -577,6 +577,22 @@ keeps its entries and the slug can be used again. One build, export or apply run
 across the installation (one engine backend); queries and the playground run per project.
 The same external database cannot be registered in two projects.
 
+### Data grades
+
+Set `ONTOLOGY_DATA_GRADES=1` in `.env` and restart (`onto down && onto up`) to label how sensitive each source is. There are four grades: Public, Internal, Confidential and Restricted (in Korean 공개, 내부, 대외비, 극비). Every build checks each source and records a detected grade; rules are in `ontology/grades.py`:
+
+| Source | What is checked |
+|---|---|
+| files | column names and a sample of values |
+| database | column names only; rows are not read |
+| documents | the text of each document |
+
+Resident registration numbers and card or account numbers give Restricted. Phone numbers, subscriber identifiers (IMSI, IMEI, ICCID), e-mail addresses, person names, addresses and dates of birth give Confidential. A document marked "대외비" or "confidential" is Confidential, one marked "내부용" or "사내한" is Internal. Only names, grades and rule keys are stored; no cell value or document text is.
+
+Detection is a proposal. Until a project owner confirms a grade, the source counts as Restricted whatever was detected; the owner may confirm any grade, also one lower than detected. A confirmed grade stays through later builds and is dropped with the source (adding a removed source again starts over). The Sources page shows a grade chip per source; owners tick sources and confirm them together (**Confirm detected grades** or **Set grade to...**), and a click on a source's name opens a panel with the columns or documents that matched a rule and why. From a terminal: `onto source grade <name>... --set O|S|C|R [--json]`, and `onto source list` gains a GRADE column. Each confirmation is audited as `source.grade` (previous, new and detected grade), and each revision records the grade its sources had when it was built.
+
+In this version grades are shown and recorded only: they do not change which model is used or who can see what.
+
 ## Reference
 
 ### Architecture
@@ -626,7 +642,8 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto restart [--only backend]` | Restarts the service and the backend so both load the current `.env` (what the Settings page does after a save). Like `down` + `up`, it does not wait for a running build (the Settings page refuses then). |
 | `onto ui [--no-browser]` | Prints the web UI URL and opens it. |
 | `onto source add <path\|db-url> --name N [--kind structured\|documents] [--recursive]` | Registers a source. Structured sources are loaded into `ontology_src_<name>`. |
-| `onto source list` | Lists the sources. |
+| `onto source list` | Lists the sources (with data grades on, a GRADE column). |
+| `onto source grade <name>... --set O\|S\|C\|R [--json]` | Confirms the data grade of the named sources in one step (Public, Internal, Confidential, Restricted). Owners only; needs `ONTOLOGY_DATA_GRADES=1`. |
 | `onto source rm N [--drop-db] [--force]` | Removes a source; `--drop-db` also drops its database. For a documents source it first removes, from the upstream Terms, the synonyms that source's alignments added (manual aliases, other sources' aliases and aliases still covered by another source's accepted `same` alignment are kept). This needs the engine database; if it fails, the source is kept unless `--force` is given. When `--force` cannot delete the upstream connection (backend down), `--drop-db` keeps the database and tells you to run `tools prune-connections <database> --include-unowned --drop-db` later. |
 | `onto build [--source N ...] [--resume] [--no-cache]` | Builds every source into one snapshot. `--source` rebuilds only the named sources (align, merge and snapshot still cover all of them). `--resume` continues the latest build and keeps steps whose inputs did not change (see [Resuming a build](#resuming-a-build)). `--no-cache` asks the model again for every call of this build: the service's LLM response cache is neither read nor written while it runs (the engine's own calls included; other builds running at the same time bypass it too). |
 | `onto ontology [--revision R] [--json]` | Shows a snapshot (default: the latest): revision, sources and counts. |
@@ -705,7 +722,8 @@ installation-wide.
 | `GET /api/samples` | The sample sets in `samples/` (`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, durations}]`; `durations` is the expected first-build time per chat provider, `{provider: {text, measured}}`. |
 | `POST /api/samples/try` | `{"set": "quickstart"}` (the web UI's **Try with sample data**): registers the set, imports its evaluation set and starts a build run (202 `{run_id, ...}`) whose model calls are answered from the recorded answers where there are any (a miss is a live call). Needs `sources.write`, `runs.start` and `playground.manage`; 400 `unknown_sample_set`, 409 `provider_not_ready`, `project_not_empty` or `run_active`, all before anything changes. |
 | `POST /api/samples/load` | `{"set": "quickstart"}` registers that set's sources like `onto demo` (returns them with `action`: `created`, `kept` or `replaced`); 400 for an unknown set or a body that is not a JSON object, 409 while a run is active, and 409 `sample_conflict` (with `conflicts`: the differing locators) when a source with a sample name holds other data, unless the body has `"replace": true`. |
-| `GET /api/sources` | Lists the sources. |
+| `GET /api/sources` | Lists the sources (with `ONTOLOGY_DATA_GRADES=1`, each carries a `grade`). |
+| `PUT /api/sources/grades` | `{"grades": {"<name>": "C"}}` (codes `O`, `S`, `C`, `R`): confirms the data grades of the named sources, all or none. Needs `sources.grade` (owner); 404 `data_grades_off` while `ONTOLOGY_DATA_GRADES` is off. |
 | `POST /api/sources` | Adds a source: JSON `{name, kind: files\|database\|documents, locator, recursive?}`, or a multipart upload. |
 | `DELETE /api/sources/{name}` | Removes a source (`?drop_db=true` also drops its database; `&force=true` removes it locally even when the engine's graph deletion or the alias cleanup fails or does not finish, like `source rm --force`). A documents source's alias additions are removed from the upstream Terms first, as with `source rm`. |
 | `POST /api/runs` | Starts a run: `{kind: "build", sources?, resume?}`, `{kind: "export", revision?, format?}` or `{kind: "apply", force?}` (the review decisions into a new revision, no model call; merge and snapshot are skipped when nothing is pending; 404 `no_snapshot` before the first build). |
@@ -1030,6 +1048,7 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `KORDOC_NODE` | `node` on PATH | Node binary for kordoc. |
 | `ONTOLOGY_KORDOC_TIMEOUT` | `300` | Seconds per document (kordoc always runs offline). |
 | `ONTOLOGY_DOC_TABLE_MAX_ROWS` | `200` | Rows a CSV/TSV document keeps. |
+| `ONTOLOGY_DATA_GRADES` | `0` | `1` grades every source at build time and shows the grade on the Sources page, in `onto source list` and in the API (see [Data grades](#data-grades)). Off: nothing changes anywhere. |
 | `ONTOLOGY_DOC_MAX_BYTES` | `52428800` (50 MB) | Largest CSV/TSV, text, Markdown, HTML or `.doc` document the native readers accept; larger files fail with `FILE_TOO_LARGE`. |
 | `ONTOLOGY_SQL_TRANSLATE` | `1` | Playground SQL: an English answer to a Korean question is translated into Korean by the chat provider (one call, 30 s limit; the original is kept; answers over 1500 characters or a translation cut at its token budget stay in English). `0` turns it off. |
 | `ONTOLOGY_SQL_MAX_TOOL_CALLS` | `12` | Tool calls the engine's ReAct SQL agent may make per question (each one a chat call that resends the whole transcript); exported as the engine's `TEXT_TO_SQL_REACT_MAX_TOOL_CALLS` (engine default 24) unless you set that yourself. |
@@ -1250,7 +1269,7 @@ body. Admins are owners of every project.
 | viewer | read everything in the project, download exports, ask the playground (chat in the web UI; SQL and SPARQL through the CLI and API; reading conversations), read evaluation sets and runs |
 | reviewer | + decide and undo review items, apply decisions (a new revision) |
 | editor | + add and remove sources, load samples, start builds and exports, try the sample data, manage evaluation sets and run evaluations, list and manage agent tokens and their usage, delete playground conversations |
-| owner | + rename, archive and unarchive the project, manage its members, read its audit log |
+| owner | + rename, archive and unarchive the project, manage its members, read its audit log, confirm data grades (`sources.grade`) |
 | admin | + create projects and delete archived ones, settings and restart, provider test, users, the whole audit log |
 
 `GET /api/auth/me` lists the caller's `permissions` per project slug and

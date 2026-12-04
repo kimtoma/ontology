@@ -727,6 +727,26 @@ not asked again about a concept a person decided.
 
 ![Review page](screenshots/review.png)
 
+### Data grades
+
+Data grades tell you how sensitive each source is: **Public**, **Internal**, **Confidential** or **Restricted**. They are off by default. To turn them on, add `ONTOLOGY_DATA_GRADES=1` to `.env` and restart with `uv run onto down && uv run onto up`. While the setting is off nothing in the app changes.
+
+With grades on, every build checks each source and records the grade it detected:
+
+- a **files** source: the column names and a sample of the values;
+- a **database** source: the column names only; its rows are not read;
+- a **documents** source: the text of each document.
+
+Resident registration numbers and card or account numbers make a source Restricted. Phone numbers, subscriber identifiers (IMSI, IMEI, ICCID), e-mail addresses, person names, addresses and dates of birth make it Confidential. A document marked "대외비" or "confidential" counts as Confidential, one marked "내부용" or "사내한" as Internal. Nothing but names, grades and rule names is stored: never a cell value or a piece of document text.
+
+**Reading the chip.** The **Sources** page has a **Grade** column. A source nobody has confirmed shows **Restricted · unconfirmed**, with what the build detected under it (for example *Detected: Confidential*) or *Not built yet*. Until an owner confirms a grade, the source is treated as Restricted whatever was detected: the safe default. Once confirmed, the chip shows the grade, and hovering it says who confirmed it and when.
+
+**Confirming (project owners).** Tick one or more sources, or the box in the header for all of them. A bar appears with **Confirm detected grades** (each source gets the grade the build detected) and **Set grade to...** (one grade for all selected). A dialog lists the result before anything is saved; a grade lower than the detected one is flagged "Lower than the detected grade". You may confirm any grade, including a lower one: you know the data, the rules only look at names and patterns. Sources with nothing detected yet cannot be confirmed with **Confirm detected grades**; build first, or set a grade by hand. A confirmed grade stays through later builds. Removing a source and adding it again starts over. With accounts off there is no role check.
+
+**Why this grade.** Click a source's name. The side panel shows the confirmation (who and when) or "Not confirmed", the detected grade and the date of that build, and under **Why** a table of the columns (table, column, grade, reason) or documents that matched a rule. It never shows a value. If nothing matched it says so, and a note tells how this kind of source is checked.
+
+Every confirmation is written to the audit log (`source.grade`), and each new revision records the grade its sources had when it was built. In this version grades are shown and recorded only: they do not yet change which model is used or who can see what.
+
 ### Apply
 
 Decisions do not change the ontology until you **apply** them. The banner on the Review
@@ -765,7 +785,7 @@ work with it down.
 |---|---|
 | Overview | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
-| Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
+| Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `source grade <name>... --set O\|S\|C\|R` *(owners; data grades on)*, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
 | Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
 | Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
 | Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
@@ -833,7 +853,7 @@ all: not in the project switcher, not on the Projects page.
 | **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph), download exports, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, read the evaluation results |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them |
 | **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, edit the evaluation set and run evaluations on **Evaluation** |
-| **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log |
+| **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, confirm the data grade of sources |
 | **Admin** | Owner of every project, plus create projects and delete archived ones, change **Settings** and restart, invite and manage users, read the whole audit log |
 
 Buttons your role cannot use are disabled (with the reason on hover) or hidden, and pages
@@ -895,7 +915,7 @@ uv run onto -p contracts member list                                # role <emai
 
 Who did what, and when: sign-ins (and failed attempts), changes to users and members,
 agent tokens, started and cancelled builds, exports and applies, review decisions and
-undos, sources and samples, settings changes and restarts, and project changes, each with
+undos, sources and samples (with data grades on, each grade confirmation), settings changes and restarts, and project changes, each with
 the person, the project and the client address. Owners read their project's log from the
 Members page (**Audit log**, `/ui/p/<project>/audit`); admins read everything under
 **Users → Audit log** (`/ui/users/audit`). Filter by action and by email; **Load more**

@@ -544,6 +544,22 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 빌드·내보내기·적용은 설치 전체에서 한 번에 하나만 돌고(엔진 백엔드가 하나), 조회와 플레이그라운드는
 프로젝트별로 따로 돕니다. 같은 외부 데이터베이스를 두 프로젝트에 등록할 수는 없습니다.
 
+### 데이터 등급
+
+`.env`에 `ONTOLOGY_DATA_GRADES=1`을 넣고 서비스를 다시 시작하면(`onto down && onto up`) 소스마다 민감도 등급을 붙입니다. 등급은 공개, 내부, 대외비, 극비 네 가지입니다. 빌드할 때마다 소스를 검사해 판정 등급을 기록하며, 규칙은 `ontology/grades.py`에 있습니다.
+
+| 소스 | 검사 대상 |
+|---|---|
+| files | 컬럼 이름과 값 표본 |
+| database | 컬럼 이름만 (행은 읽지 않음) |
+| documents | 각 문서의 본문 |
+
+주민등록번호와 카드·계좌번호는 극비, 전화번호·가입자 식별번호(IMSI, IMEI, ICCID)·이메일·이름·주소·생년월일은 대외비로 판정합니다. 문서에 "대외비"(또는 confidential)가 적혀 있으면 대외비, "내부용"이나 "사내한"이 적혀 있으면 내부입니다. 저장하는 것은 이름·등급·규칙 키뿐이며 셀 값이나 문서 본문은 저장하지 않습니다.
+
+판정은 제안일 뿐입니다. 프로젝트 소유자가 등급을 확정하기 전까지는 판정과 상관없이 극비로 취급하며, 소유자는 판정보다 낮은 등급을 포함해 어떤 등급이든 확정할 수 있습니다. 확정한 등급은 이후 빌드에서도 유지되고 소스를 삭제하면 함께 사라집니다(삭제한 소스를 다시 추가하면 처음부터). 소스 페이지에는 소스마다 등급 칩이 보이고, 소유자는 소스를 여러 개 선택해 한꺼번에 확정하며(**판정 등급으로 확정** 또는 **등급 지정...**), 소스 이름을 누르면 규칙에 걸린 컬럼이나 문서와 그 이유를 보여 주는 패널이 열립니다. 터미널에서는 `onto source grade <name>... --set O|S|C|R [--json]`이며, `onto source list`에 GRADE 열이 생깁니다. 확정은 모두 `source.grade`로 감사 로그에 남고(이전·새 등급과 판정 등급), 리비전마다 빌드 당시 소스의 등급을 기록합니다.
+
+이 버전에서 등급은 표시와 기록만 합니다. 어떤 모델을 쓸지, 누가 무엇을 볼 수 있는지는 바꾸지 않습니다.
+
 ## 레퍼런스
 
 ### 아키텍처
@@ -593,7 +609,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto restart [--only backend]` | 서비스와 백엔드를 재시작해 둘 다 현재 `.env`를 읽게 합니다(설정 페이지가 저장 후 하는 일). `down` + `up`처럼 진행 중인 빌드를 기다리지 않습니다(설정 페이지는 그때 거절). |
 | `onto ui [--no-browser]` | 웹 UI URL을 출력하고 엽니다. |
 | `onto source add <path\|db-url> --name N [--kind structured\|documents] [--recursive]` | 소스를 등록합니다. 정형 소스는 `ontology_src_<name>`에 적재됩니다. |
-| `onto source list` | 소스 목록을 보여 줍니다. |
+| `onto source list` | 소스 목록을 보여 줍니다(데이터 등급을 켜면 GRADE 열 포함). |
+| `onto source grade <name>... --set O\|S\|C\|R [--json]` | 지정한 소스의 데이터 등급을 한 번에 확정합니다(공개, 내부, 대외비, 극비). 소유자 전용이며 `ONTOLOGY_DATA_GRADES=1`이 필요합니다. |
 | `onto source rm N [--drop-db] [--force]` | 소스를 제거합니다. `--drop-db`는 그 데이터베이스도 삭제합니다. 문서 소스라면 먼저 그 소스의 매칭이 업스트림 용어에 추가한 동의어를 지웁니다(수동 별칭, 다른 소스의 별칭, 다른 소스의 수용된 `same` 매칭이 여전히 덮는 별칭은 유지). 이 작업에는 엔진 데이터베이스가 필요하며, 실패하면 `--force`를 주지 않는 한 소스를 유지합니다. `--force`로도 업스트림 연결을 지우지 못하면(백엔드 꺼짐) `--drop-db`는 데이터베이스를 남기고, 나중에 `tools prune-connections <database> --include-unowned --drop-db`를 실행하라고 안내합니다. |
 | `onto build [--source N ...] [--resume] [--no-cache]` | 모든 소스를 스냅샷 하나로 빌드합니다. `--source`는 지정한 소스만 다시 빌드합니다(align, merge, snapshot은 여전히 전체를 대상으로 합니다). `--resume`은 최근 빌드를 이어 가며, 입력이 바뀌지 않은 단계는 유지합니다([빌드 이어 가기](#빌드-이어-가기) 참고). `--no-cache`는 이 빌드의 모든 호출을 모델에 다시 묻습니다. 빌드가 도는 동안 서비스의 LLM 응답 캐시를 읽지도 쓰지도 않습니다(엔진 자체의 호출 포함, 동시에 도는 다른 빌드도 우회). |
 | `onto ontology [--revision R] [--json]` | 스냅샷(기본: 최신)의 리비전, 소스, 개수를 보여 줍니다. |
@@ -669,7 +686,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/samples` | `samples/`의 샘플 세트(`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, durations}]`. `durations`는 채팅 제공자별 예상 첫 빌드 시간 `{provider: {text, measured}}`입니다. |
 | `POST /api/samples/try` | `{"set": "quickstart"}`(웹 UI의 **샘플 데이터로 바로 해 보기**): 세트를 등록하고 평가 세트를 가져온 뒤 빌드 실행을 시작합니다(202 `{run_id, ...}`). 빌드의 모델 호출은 녹화된 답이 있으면 그것으로 처리합니다(없는 호출은 실제 호출). `sources.write`, `runs.start`, `playground.manage` 필요. 400 `unknown_sample_set`, 409 `provider_not_ready`·`project_not_empty`·`run_active`는 모두 아무것도 바꾸기 전에 반환합니다. |
 | `POST /api/samples/load` | `{"set": "quickstart"}`: 그 세트의 소스를 `onto demo`와 똑같이 등록합니다(`action`: `created`, `kept`, `replaced`와 함께 반환). 모르는 세트나 JSON 객체가 아닌 본문은 400, 실행이 진행 중이면 409, 샘플 이름의 소스가 다른 데이터를 가지고 있으면 본문에 `"replace": true`가 없는 한 409 `sample_conflict`(`conflicts`에 서로 다른 위치). |
-| `GET /api/sources` | 소스 목록. |
+| `GET /api/sources` | 소스 목록(`ONTOLOGY_DATA_GRADES=1`이면 소스마다 `grade`가 붙습니다). |
+| `PUT /api/sources/grades` | `{"grades": {"<name>": "C"}}`(코드는 `O`, `S`, `C`, `R`): 지정한 소스의 데이터 등급을 모두 확정하거나 하나도 확정하지 않습니다. `sources.grade`(owner) 필요, `ONTOLOGY_DATA_GRADES`가 꺼져 있으면 404 `data_grades_off`. |
 | `POST /api/sources` | 소스 추가: JSON `{name, kind: files\|database\|documents, locator, recursive?}` 또는 multipart 업로드. |
 | `DELETE /api/sources/{name}` | 소스 제거(`?drop_db=true`는 데이터베이스도 삭제, `&force=true`는 `source rm --force`처럼 엔진의 그래프 삭제나 별칭 정리가 실패하거나 끝나지 않아도 로컬에서 제거). 문서 소스는 `source rm`과 마찬가지로 먼저 업스트림 용어에서 그 소스가 추가한 별칭을 지웁니다. |
 | `POST /api/runs` | 실행 시작: `{kind: "build", sources?, resume?}`, `{kind: "export", revision?, format?}` 또는 `{kind: "apply", force?}`(검토 결정을 새 리비전에 반영, 모델 호출 없음; 대기 결정이 없으면 merge·snapshot을 건너뜀; 첫 빌드 전에는 404 `no_snapshot`). |
@@ -961,6 +979,7 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `KORDOC_NODE` | PATH의 `node` | kordoc용 Node 바이너리. |
 | `ONTOLOGY_KORDOC_TIMEOUT` | `300` | 문서당 초(kordoc은 항상 오프라인으로 실행). |
 | `ONTOLOGY_DOC_TABLE_MAX_ROWS` | `200` | CSV/TSV 문서가 담는 행 수. |
+| `ONTOLOGY_DATA_GRADES` | `0` | `1`이면 빌드할 때 모든 소스에 등급을 매기고 소스 페이지, `onto source list`, API에 보여 줍니다([데이터 등급](#데이터-등급) 참고). 꺼 두면 아무것도 달라지지 않습니다. |
 | `ONTOLOGY_DOC_MAX_BYTES` | `52428800`(50 MB) | 기본 리더가 받아들이는 CSV/TSV, 텍스트, Markdown, HTML, `.doc` 문서의 최대 크기. 이보다 큰 파일은 `FILE_TOO_LARGE`로 실패합니다. |
 | `ONTOLOGY_SQL_TRANSLATE` | `1` | 플레이그라운드 SQL: 한국어 질문에 영어로 답하면 채팅 프로바이더가 한국어로 옮깁니다(한 번 호출, 30초 제한, 원문 유지. 1500자를 넘는 답이나 토큰 한도에서 잘린 번역은 영어로 둡니다). `0`이면 끕니다. |
 | `ONTOLOGY_SQL_MAX_TOOL_CALLS` | `12` | 엔진의 ReAct SQL 에이전트가 질문 하나에 쓸 수 있는 도구 호출 수(호출마다 전체 대화를 다시 보내는 채팅 호출). 엔진의 `TEXT_TO_SQL_REACT_MAX_TOOL_CALLS`(엔진 기본값 24)로 넘기며, 그 값을 직접 설정했다면 그대로 둡니다. |
@@ -1167,7 +1186,7 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 | viewer | 프로젝트 전체 읽기, 내보내기 내려받기, 플레이그라운드 질문(웹 UI는 채팅, SQL·SPARQL은 CLI와 API, 대화 읽기), 평가 세트와 실행 읽기 |
 | reviewer | + 검토 항목 결정·취소, 결정 적용(새 리비전) |
 | editor | + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작, 샘플 데이터 체험, 평가 세트 관리와 평가 실행, 연결 토큰 목록·관리·사용량, 플레이그라운드 대화 삭제 |
-| owner | + 프로젝트 이름 변경·보관·보관 해제, 멤버 관리, 프로젝트 감사 로그 |
+| owner | + 프로젝트 이름 변경·보관·보관 해제, 멤버 관리, 프로젝트 감사 로그, 데이터 등급 확정(`sources.grade`) |
 | admin | + 프로젝트 생성과 보관된 프로젝트 삭제, 설정·재시작, 공급자 테스트, 사용자, 전체 감사 로그 |
 
 `GET /api/auth/me`는 프로젝트 슬러그별 `permissions`와 `installation_permissions`를 알려

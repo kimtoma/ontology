@@ -553,6 +553,7 @@ item changes; a run needs the service.
 | `source_leases` | Leases that keep builds, exports and deletes from overlapping. |
 | `runs`, `steps` | Build, export and apply runs and their steps, with details, timings and `inputs_sha`. |
 | `file_manifests`, `semantic_baselines` | Input manifests and the catalog schema a semantic layer was compiled from. |
+| `source_grades` | Schema v19, one row per source (cascades with it): `detected_grade` and `findings_json` (column or document names and rule keys, never a value) written at build time by `ontology/source_grading.py` (rules in `ontology/grades.py`, only with `ONTOLOGY_DATA_GRADES=1`), and the owner's `confirmed_grade`, `confirmed_by`, `confirmed_at` (`PUT /sources/grades`, permission `sources.grade`). A source without a confirmed grade is treated as Restricted. |
 | `documents`, `chunks` | Read documents (sha256, reader) and their chunks. |
 | `concepts`, `relations`, `evidence` | Extracted and consolidated document knowledge. |
 | `term_embeddings` | Cached Term passage embeddings, by text hash and model. |
