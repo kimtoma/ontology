@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ontology import formats
+from ontology import formats, grades
 from ontology.config import Settings
 from ontology.engine import align as align_job
 from ontology.engine import extract as extract_job
@@ -461,7 +461,12 @@ class _Build:
     def snapshot(self) -> dict[str, Any]:
         if self.model is None:  # merge was reused from an earlier pass of this run
             self.merge()
-        sources = snapshot_sources(self.store, [self.fresh(s) for s in self.sources], self.model)
+        sources = snapshot_sources(
+            self.store,
+            [self.fresh(s) for s in self.sources],
+            self.model,
+            with_grades=self.settings.data_grades,
+        )
         revision = self.store.save_snapshot(self.run.id, self.model, sources=sources)
         applied = self.mark_decisions(revision)
         counts = self.model.counts()
@@ -508,8 +513,13 @@ class _Build:
         return decisions.mark_applied(done, revision) if done else 0
 
 
-def snapshot_sources(store: Store, sources: list[Source], model: Any) -> list[dict[str, Any]]:
-    """The ``sources`` list of a snapshot: name, kind and what the model holds of each."""
+def snapshot_sources(
+    store: Store, sources: list[Source], model: Any, *, with_grades: bool = False
+) -> list[dict[str, Any]]:
+    """The ``sources`` list of a snapshot: name, kind and what the model holds of each.
+
+    *with_grades* adds each source's effective grade (confirmed, else ``"R"``)."""
+    source_grades = store.list_source_grades() if with_grades else {}
     by_source = model.counts().get("by_source", {})
     included = set(model.structured_sources) | set(model.documents_sources)
     out = []
@@ -525,6 +535,9 @@ def snapshot_sources(store: Store, sources: list[Source], model: Any) -> list[di
             entry["database"] = pipeline.catalog_database_name(s)
         else:
             entry["documents"] = len(DocumentStore(store).list_documents(s.id))
+        if with_grades:
+            row = source_grades.get(s.id)
+            entry["grade"] = grades.effective(row["confirmed"] if row else None)
         out.append(entry)
     return out
 

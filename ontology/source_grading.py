@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ontology import grades
+
+if TYPE_CHECKING:
+    from ontology.ontology.model import MergedOntology
 
 logger = logging.getLogger(__name__)
 
@@ -71,3 +74,31 @@ def record(
         store.set_detected_grade(source_id, grade, findings)
     except Exception as exc:  # noqa: BLE001 - detection must never fail a build
         logger.warning("  data grade of %s not detected (%s)", what, type(exc).__name__)
+
+
+def snapshot_source_grades(sources: Iterable[Mapping[str, Any]]) -> dict[str, str] | None:
+    """``{source name: grade}`` from a snapshot's ``sources``; ``None`` when none carries a grade
+    (built with data grades off: not graded, which is not the same as Public)."""
+    found = {str(s["name"]): str(s["grade"]) for s in sources if s.get("grade")}
+    return found or None
+
+
+def concept_grades(model: MergedOntology, source_grades: Mapping[str, str]) -> dict[str, str]:
+    """``{local: grade}`` of every class and individual: the highest grade among the sources it
+    draws on. A source with no recorded grade, or a concept with no source, is ``"R"``."""
+    merged: dict[str, list[str]] = {}
+    for m in model.merges:
+        merged.setdefault(m.term_local, []).append(m.documents_source)
+
+    def grade_of(*names: str) -> str:
+        used = [n for n in names if n]
+        if not used:
+            return "R"
+        return grades.max_grade(*(source_grades.get(n) for n in used))
+
+    out = {
+        local: grade_of(c.structured_source, c.documents_source, *merged.get(local, ()))
+        for local, c in model.classes.items()
+    }
+    out.update({local: grade_of(i.documents_source) for local, i in model.individuals.items()})
+    return out

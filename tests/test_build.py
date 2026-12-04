@@ -2,6 +2,7 @@
 """The unified build (``engine/build.py``), the snapshot store and the export from a
 snapshot, with fake upstream/LLM backends."""
 
+import dataclasses
 import io
 import json
 import os
@@ -1895,3 +1896,23 @@ def test_table_format_marks_only_csv_and_tsv_reads(env, monkeypatch):
     with_csv = bj.input_fingerprint(source, reader=reader)
     monkeypatch.setattr(ex, "TABLE_FORMAT", "other")
     assert bj.input_fingerprint(source, reader=reader) not in ("", with_csv)
+
+
+def test_snapshot_records_source_grades_only_when_enabled(env):
+    from ontology import source_grading as sg
+
+    add_structured(env)
+    add_documents(env)
+    result = run(env)
+    off = env["store"].latest_snapshot()
+    assert all("grade" not in s for s in off.sources)
+    assert sg.snapshot_source_grades(off.sources) is None
+
+    src = env["store"].get_source("hanbit")
+    env["store"].confirm_source_grades({src.id: "S"}, by="t")
+    env["settings"] = dataclasses.replace(env["settings"], data_grades=True)
+    run(env)
+    on = env["store"].latest_snapshot()
+    assert on.revision == result.revision + 1
+    assert sg.snapshot_source_grades(on.sources) == {"hanbit": "S", "hanbit-docs": "R"}
+    assert on.model == off.model  # the model JSON does not carry grades

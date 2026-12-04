@@ -104,3 +104,79 @@ def test_sample_tables_calls_back_per_table_with_limit():
 
 def test_sample_rows_constant():
     assert sg.SAMPLE_ROWS == 1000
+
+
+# --- snapshot grades -----------------------------------------------------------------------
+
+
+def test_snapshot_source_grades():
+    assert sg.snapshot_source_grades(
+        [{"name": "a", "grade": "S"}, {"name": "b", "grade": "R"}]
+    ) == {
+        "a": "S",
+        "b": "R",
+    }
+    assert sg.snapshot_source_grades([{"name": "a"}, {"name": "b"}]) is None
+    assert sg.snapshot_source_grades([]) is None
+    assert sg.snapshot_source_grades([{"name": "a", "grade": "C"}, {"name": "b"}]) == {"a": "C"}
+
+
+def _model():
+    from ontology.ontology.model import MergedOntology, OClass, OIndividual, OMerge
+
+    def cls(local, structured="", documents=""):
+        return OClass(
+            local=local,
+            label=local,
+            source="structured",
+            structured_source=structured,
+            documents_source=documents,
+        )
+
+    model = MergedOntology(name="m", base="http://x/")
+    model.classes = {
+        "Plain": cls("Plain", structured="db"),
+        "Folded": cls("Folded", structured="db", documents="d1"),
+        "Missing": cls("Missing", structured="ghost"),
+        "Orphan": cls("Orphan"),
+    }
+    model.individuals = {
+        "ind": OIndividual(local="ind", label="i", type="Concept", kind="x", documents_source="d2")
+    }
+    model.merges = [
+        OMerge("c1", "c1", "k", "Folded", None, documents_source="d1"),
+        OMerge("c2", "c2", "k", "Folded", None, documents_source="d2"),
+        OMerge("c3", "c3", "k", "Plain", None, documents_source=""),
+    ]
+    return model
+
+
+def test_concept_grades():
+    got = sg.concept_grades(_model(), {"db": "O", "d1": "S", "d2": "C"})
+    assert got == {"Plain": "O", "Folded": "C", "Missing": "R", "Orphan": "R", "ind": "C"}
+
+
+def test_concept_grades_unknown_source_is_restricted():
+    got = sg.concept_grades(_model(), {"db": "O"})
+    assert got["Plain"] == "O" and got["Folded"] == "R" and got["ind"] == "R"
+
+
+def test_snapshot_sources_grades_only_when_asked(isolated_env):
+    from ontology.engine import build as bj
+
+    store = _store(isolated_env)
+    a = store.add_source(name="a", kind="files", locator="/a")
+    b = store.add_source(name="b", kind="files", locator="/b")
+    c = store.add_source(name="c", kind="files", locator="/c")
+    store.set_detected_grade(a.id, "C", {})
+    store.confirm_source_grades({a.id: "S"}, by="t")
+    store.set_detected_grade(b.id, "C", {})  # detected, never confirmed; c has no row
+    model = _model()
+    plain = bj.snapshot_sources(store, [a, b, c], model)
+    assert all("grade" not in e for e in plain)
+    assert {frozenset(e) for e in plain} == {
+        frozenset({"name", "kind", "source_kind", "included", "counts", "database"})
+    }
+    graded = bj.snapshot_sources(store, [a, b, c], model, with_grades=True)
+    assert [e["grade"] for e in graded] == ["S", "R", "R"]
+    assert [{k: v for k, v in e.items() if k != "grade"} for e in graded] == plain
