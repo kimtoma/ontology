@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react"
+import { Loader2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { GradeLabel } from "@/components/grade-chip"
@@ -36,6 +36,17 @@ export function LowerWarning({ detected, className }: { detected: GradeCode; cla
   return (
     <p className={cn("text-xs text-amber-900", className)}>
       {t("sources.grade.lower", { detected: t(`grade.${detected}` as MessageKey) })}
+    </p>
+  )
+}
+
+/** The warning line for a later build that detected a higher grade than the confirmed one. */
+export function DetectedHigher({ detected, className }: { detected: GradeCode; className?: string }) {
+  const t = useT()
+  return (
+    <p className={cn("flex items-start gap-1 text-xs text-amber-900", className)}>
+      <TriangleAlert className="mt-px size-3 shrink-0" aria-hidden />
+      <span>{t("grade.detectedHigher", { label: t(`grade.${detected}` as MessageKey) })}</span>
     </p>
   )
 }

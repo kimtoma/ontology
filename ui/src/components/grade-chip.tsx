@@ -6,7 +6,7 @@ import { GRADE_TONE } from "@/lib/grade-tone"
 import { fmtTime } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 
-const isCode = (c: unknown): c is GradeCode => typeof c === "string" && c in GRADE_TONE
+const isCode = (c: unknown): c is GradeCode => typeof c === "string" && Object.hasOwn(GRADE_TONE, c)
 
 /** A plain tone chip with the grade name (no tooltip), for tables inside the side panel. */
 export function GradeLabel({ code, className }: { code: GradeCode | string; className?: string }) {

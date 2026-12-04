@@ -20,6 +20,10 @@ export function useConfirmGrades(onDone?: () => void) {
   })
 }
 
+/** True when the last build detected a higher grade than the confirmed one. */
+export const isStaleUpward = (confirmed: GradeCode | null, detected: GradeCode | null) =>
+  !!confirmed && !!detected && gradeRank(detected) > gradeRank(confirmed)
+
 /** True when *chosen* is below what the rules detected. */
 export const isLower = (chosen: GradeCode, detected: GradeCode | null | undefined) =>
   !!detected && gradeRank(chosen) < gradeRank(detected)

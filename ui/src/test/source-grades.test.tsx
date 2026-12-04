@@ -8,6 +8,7 @@ import type { Me } from "@/lib/auth"
 import { AuthContext } from "@/lib/auth"
 import type { Project, Source, SourceGrade } from "@/lib/api"
 import { ProjectContext } from "@/lib/project"
+import { GradeLabel } from "@/components/grade-chip"
 import SourcesPage from "@/pages/sources"
 import { mockFetch, renderPage } from "@/test/utils"
 
@@ -132,7 +133,7 @@ describe("Source panel", () => {
     const panel = await screen.findByRole("dialog")
     expect(within(panel).getByText("rrn_no")).toBeInTheDocument()
     expect(within(panel).getByText("Resident registration number")).toBeInTheDocument()
-    expect(within(panel).getByText("E-mail address")).toBeInTheDocument()
+    expect(within(panel).getByText("Email address")).toBeInTheDocument()
     expect(within(panel).getByText("weird_rule")).toBeInTheDocument()
     expect(within(panel).getByText("Checked from column names and a sample of values.")).toBeInTheDocument()
     expect(within(panel).getByRole("button", { name: "Confirm" })).toBeInTheDocument()
@@ -158,10 +159,100 @@ describe("Source panel", () => {
     await user.click(await screen.findByRole("button", { name: "Details of e" }))
     const panel = await screen.findByRole("dialog")
     expect(within(panel).getByText("No column or document matched a personal-data rule.")).toBeInTheDocument()
-    expect(within(panel).getByText("Database sources are checked by column name only.")).toBeInTheDocument()
+    expect(within(panel).getByText("Checked from column names only.")).toBeInTheDocument()
     await user.click(within(panel).getByRole("button", { name: "Confirm" }))
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true))
     expect(JSON.parse(String(calls.find((c) => c.method === "PUT")!.init?.body))).toEqual({ grades: { e: "O" } })
+  })
+})
+
+describe("Not checked and stale-upward states", () => {
+  const INCOMPLETE = SRC("n", "documents", grade({
+    detected: null, detected_at: "2026-12-03T01:00:00Z", findings: { incomplete: "not_read" } }))
+  const STALE = SRC("s", "files", grade({
+    effective: "O", confirmed: "O", detected: "R", confirmed_by: "kim@example.com",
+    confirmed_at: "2026-12-03T02:00:00Z" }))
+
+  it("shows 'could not be checked' instead of 'not built yet' in the table", async () => {
+    mockFetch({ "GET /sources": { sources: [INCOMPLETE, GRADED[3]] } })
+    renderPage(<SourcesPage />)
+    await screen.findByText("Could not be checked")
+    const rowD = document.querySelector("[data-source=d]") as HTMLElement
+    expect(within(rowD).getByText("Not built yet")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["not_read", "Some documents could not be read, so this source was not checked. Fix the reading problem and build again."],
+    ["empty", "There was nothing to check in this source at the last build."],
+    ["failed", "The check did not finish at the last build. Build again."],
+  ] as const)("explains %s in the panel and keeps confirm-detected disabled", async (reason, text) => {
+    const user = userEvent.setup()
+    mockFetch({ "GET /sources": { sources: [SRC("n", "documents", grade({
+      detected: null, findings: { incomplete: reason } }))] } })
+    renderPage(<SourcesPage />)
+    await user.click(await screen.findByRole("button", { name: "Details of n" }))
+    const panel = await screen.findByRole("dialog")
+    expect(within(panel).getByText(text)).toBeInTheDocument()
+    expect(within(panel).queryByText(/Nothing detected yet/)).toBeNull()
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("checkbox", { name: "Select n" }))
+    expect(screen.getByRole("button", { name: "Confirm detected grades" })).toBeDisabled()
+  })
+
+  it("warns in the table, and the panel says it only once, when the build detected a higher grade", async () => {
+    const user = userEvent.setup()
+    mockFetch({ "GET /sources": { sources: [STALE] } })
+    renderPage(<SourcesPage />)
+    const row = (await screen.findByText("Last build detected Restricted")).closest("tr") as HTMLElement
+    expect(row.querySelector("svg[aria-hidden=true]")).not.toBeNull()
+    await user.click(screen.getByRole("button", { name: "Details of s" }))
+    const panel = await screen.findByRole("dialog")
+    // the select's own warning already says it: no second line for the same fact
+    expect(within(panel).getByText("Lower than the detected grade (Restricted)")).toBeInTheDocument()
+    expect(within(panel).queryByText("Last build detected Restricted")).toBeNull()
+  })
+
+  it("shows no stale warning when the confirmed grade is not lower", async () => {
+    mockFetch({ "GET /sources": { sources: [GRADED[2]] } })
+    renderPage(<SourcesPage />)
+    await screen.findByText("Confidential")
+    expect(screen.queryByText(/Last build detected/)).toBeNull()
+  })
+
+  it("shows the panel confirm button as confirming while pending", async () => {
+    const user = userEvent.setup()
+    const { fn } = mockFetch({ "GET /sources": { sources: [GRADED[0]] }, "PUT /sources/grades": { sources: [] } })
+    const inner = fn.getMockImplementation()!
+    vi.stubGlobal("fetch", vi.fn(async (i: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "PUT") await new Promise((r) => setTimeout(r, 300))
+      return inner(i, init)
+    }))
+    renderPage(<SourcesPage />)
+    await user.click(await screen.findByRole("button", { name: "Details of a" }))
+    const panel = await screen.findByRole("dialog")
+    await user.click(within(panel).getByRole("button", { name: "Confirm" }))
+    expect(await within(panel).findByRole("button", { name: /Confirming/ })).toBeInTheDocument()
+  })
+
+  it("does not promise access control in the dialog and labels the passport rule", async () => {
+    const user = userEvent.setup()
+    mockFetch({ "GET /sources": { sources: [SRC("p", "files", grade({ findings: { columns: [
+      { table: "t", column: "passport_no", grade: "R", rule: "id_document" }] } })), GRADED[0]] } })
+    renderPage(<SourcesPage />)
+    await user.click(await screen.findByRole("button", { name: "Details of p" }))
+    const panel = await screen.findByRole("dialog")
+    expect(within(panel).getByText("Passport or driving licence number")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await user.click(await screen.findByRole("checkbox", { name: "Select a" }))
+    await user.selectOptions(screen.getByRole("combobox"), "S")
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).queryByText(/who may see/)).toBeNull()
+    expect(within(dialog).getByText("Each source gets the grade shown below. You can change it again later.")).toBeInTheDocument()
+  })
+
+  it("renders a prototype property name as plain text, not a grade", () => {
+    renderPage(<GradeLabel code="constructor" />)
+    expect(screen.getByText("constructor").closest("[data-grade]")).toBeNull()
   })
 })
 

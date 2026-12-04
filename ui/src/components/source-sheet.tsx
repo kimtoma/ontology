@@ -2,23 +2,23 @@ import { Loader2 } from "lucide-react"
 import { useState } from "react"
 
 import { GradeChip, GradeLabel } from "@/components/grade-chip"
+import { KindBadge } from "@/components/kind-badge"
 import { NativeSelect } from "@/components/native-select"
-import { LowerWarning } from "@/components/source-grades"
+import { DetectedHigher, LowerWarning } from "@/components/source-grades"
 import { Button } from "@/components/ui/button"
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { KindBadge } from "@/pages/sources"
 import { useT, type MessageKey } from "@/i18n"
 import type { GradeCode, Source } from "@/lib/api"
-import { isLower, useConfirmGrades } from "@/hooks/use-confirm-grades"
+import { isLower, isStaleUpward, useConfirmGrades } from "@/hooks/use-confirm-grades"
 import { useCan } from "@/lib/auth"
 import { GRADE_CODES } from "@/lib/grade-tone"
 import { KIND_LABEL, fmtTime } from "@/lib/labels"
 import { useArchived } from "@/lib/project"
 
-const RULES = ["rrn", "financial", "phone", "subscriber_id", "email", "name", "address", "birth",
+const RULES = ["rrn", "financial", "id_document", "phone", "subscriber_id", "email", "name", "address", "birth",
                "marked_confidential", "marked_internal"]
 
 /** An unknown rule key shows the key itself. */
@@ -73,8 +73,13 @@ function SourceSheetBody({ source }: { source: Source }) {
           <p className="text-xs text-muted-foreground">
             {grade.detected
               ? t("sourceSheet.detected", { label: t(`grade.${grade.detected}` as MessageKey), date: fmtTime(grade.detected_at) })
-              : t("sourceSheet.notBuilt")}
+              : grade.findings.incomplete
+                ? t(`sourceSheet.incomplete.${grade.findings.incomplete}` as MessageKey)
+                : t("sourceSheet.notBuilt")}
           </p>
+          {isStaleUpward(grade.confirmed, grade.detected) && !(canGrade && isLower(choice, grade.detected)) && (
+            <DetectedHigher detected={grade.detected!} />
+          )}
           {canGrade && (
             <div className="grid gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -84,7 +89,7 @@ function SourceSheetBody({ source }: { source: Source }) {
                 </NativeSelect>
                 <Button disabled={confirm.isPending} onClick={() => confirm.mutate({ [source.name]: choice })}>
                   {confirm.isPending && <Loader2 className="animate-spin" aria-hidden />}
-                  {t("sources.grade.confirm")}
+                  {confirm.isPending ? t("sources.grade.confirming") : t("sources.grade.confirm")}
                 </Button>
               </div>
               {isLower(choice, grade.detected) && <LowerWarning detected={grade.detected!} />}

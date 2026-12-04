@@ -6,15 +6,15 @@ import { toast } from "sonner"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import { GradeChip } from "@/components/grade-chip"
+import { KindBadge } from "@/components/kind-badge"
 import { RunSheet } from "@/components/run-sheet"
-import { GradeCheckbox, GradeSelectionBar } from "@/components/source-grades"
+import { DetectedHigher, GradeCheckbox, GradeSelectionBar } from "@/components/source-grades"
 import { SourceSheet } from "@/components/source-sheet"
 import { StatusChip } from "@/components/status-chip"
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -28,9 +28,10 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { isStaleUpward } from "@/hooks/use-confirm-grades"
 import { keys, useSources, useStatus } from "@/hooks/queries"
 import { api, errorMessage, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
-import { familyOf, FAMILY_LABEL, fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
+import { fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 import { t, tn, tx, useT, type MessageKey } from "@/i18n"
 import { FilePreview, FolderCheck, type PickedName } from "@/components/file-preview"
@@ -45,19 +46,6 @@ import {
 
 /** Server default of ONTOLOGY_UPLOAD_MAX_MB when /status has not answered yet. */
 const DEFAULT_UPLOAD_MAX_MB = 200
-
-export function KindBadge({ kind }: { kind: string }) {
-  const family = familyOf(kind)
-  const Icon = family === "documents" ? FileText : Database
-  return (
-    <Badge variant="outline" data-kind={family}
-           className={cn("font-normal", family === "documents"
-             ? "border-purple-400 bg-purple-100 text-purple-900"
-             : "border-blue-400 bg-blue-100 text-blue-900")}>
-      <Icon aria-hidden /> {FAMILY_LABEL[family]}
-    </Badge>
-  )
-}
 
 function LastRun({ s }: { s: Source }) {
   if (s.active_run) {
@@ -188,8 +176,11 @@ export default function SourcesPage() {
                                   <span className="text-xs text-muted-foreground">
                                     {s.grade.detected
                                       ? t("grade.detected", { label: t(`grade.${s.grade.detected}` as MessageKey) })
-                                      : t("grade.notBuilt")}
+                                      : s.grade.findings.incomplete ? t("grade.notChecked") : t("grade.notBuilt")}
                                   </span>
+                                )}
+                                {isStaleUpward(s.grade.confirmed, s.grade.detected) && (
+                                  <DetectedHigher detected={s.grade.detected!} />
                                 )}
                               </div>
                             )}

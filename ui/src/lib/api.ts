@@ -120,6 +120,8 @@ export interface SourceGrade {
   findings: {
     columns?: { table: string; column: string; grade: string; rule: string }[]
     documents?: { document: string; grade: string; rules: string[] }[]
+    /** Set when the last check could not finish: the source stays unchecked (and Restricted). */
+    incomplete?: "failed" | "not_read" | "empty"
   }
 }
 
