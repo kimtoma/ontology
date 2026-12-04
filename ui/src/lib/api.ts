@@ -104,6 +104,23 @@ export interface Source {
   active_run: { id: string; kind: string } | null
   documents?: number
   concepts?: number
+  /** Present only when the server's data-grade setting is on. */
+  grade?: SourceGrade
+}
+
+export type GradeCode = "O" | "S" | "C" | "R"
+
+export interface SourceGrade {
+  effective: GradeCode
+  detected: GradeCode | null
+  detected_at: string | null
+  confirmed: GradeCode | null
+  confirmed_by: string | null
+  confirmed_at: string | null
+  findings: {
+    columns?: { table: string; column: string; grade: string; rule: string }[]
+    documents?: { document: string; grade: string; rules: string[] }[]
+  }
 }
 
 /* --- runs --------------------------------------------------------------------------------- */
@@ -1162,6 +1179,8 @@ export const api = {
   deleteSource: (name: string, dropDb: boolean) =>
     request<{ removed: string; messages: string[] }>(
       `/sources/${enc(name)}${dropDb ? "?drop_db=true" : ""}`, { method: "DELETE" }),
+  confirmGrades: (grades: Record<string, GradeCode>) =>
+    request<{ sources: Source[] }>("/sources/grades", json("PUT", { grades })),
   runs: (limit = 40) => request<{ runs: Run[] }>(`/runs?limit=${limit}`).then((r) => r.runs),
   run: (id: string) => request<Run>(`/runs/${enc(id)}`),
   startRun: (body: RunRequest) => request<{ run_id: string }>("/runs", json("POST", body)),

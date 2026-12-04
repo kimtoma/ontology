@@ -5,7 +5,10 @@ import { toast } from "sonner"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
+import { GradeChip } from "@/components/grade-chip"
 import { RunSheet } from "@/components/run-sheet"
+import { GradeCheckbox, GradeSelectionBar } from "@/components/source-grades"
+import { SourceSheet } from "@/components/source-sheet"
 import { StatusChip } from "@/components/status-chip"
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -29,7 +32,7 @@ import { keys, useSources, useStatus } from "@/hooks/queries"
 import { api, errorMessage, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
 import { familyOf, FAMILY_LABEL, fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
 import { cn } from "@/lib/utils"
-import { t, tn, tx, useT } from "@/i18n"
+import { t, tn, tx, useT, type MessageKey } from "@/i18n"
 import { FilePreview, FolderCheck, type PickedName } from "@/components/file-preview"
 import { Code } from "@/components/provider-card"
 import { useCan } from "@/lib/auth"
@@ -81,6 +84,9 @@ export default function SourcesPage() {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Source | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
+  const [openName, setOpenName] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const canGradeRole = useCan("sources.grade")
   const canRunsStart = useCan("runs.start")
   const qc = useQueryClient()
   const build = useMutation({
@@ -92,6 +98,13 @@ export default function SourcesPage() {
     },
     onError: (e) => toast.error(t("home.runFailed", { kind: RUN_LABEL.build }), { description: errorMessage(e) }),
   })
+  const graded = (sources ?? []).some((s) => s.grade)
+  const gradeArchived = useArchived()
+  const canSelect = graded && canGradeRole && !gradeArchived
+  // only names still in the list count as selected
+  const picked = (sources ?? []).filter((s) => selected.has(s.name))
+  const toggle = (name: string, on: boolean) =>
+    setSelected((prev) => { const next = new Set(prev); if (on) next.add(name); else next.delete(name); return next })
   const building = build.isPending || (sources ?? []).some((s) => s.active_run?.kind === "build")
 
   return (
@@ -115,13 +128,23 @@ export default function SourcesPage() {
                       action={<Button onClick={() => setAdding(true)} disabled={archived}><Plus aria-hidden /> {t("sources.add")}</Button>} />
         ) : (
           <>
+            {canSelect && <GradeSelectionBar selected={picked} onClear={() => setSelected(new Set())} />}
             <Card className="py-0">
               <CardContent className="px-0">
                 <Table id="sources-table">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="pl-4">{t("sources.col.name")}</TableHead>
+                      {canSelect && (
+                        <TableHead className="w-10 pl-4">
+                          <GradeCheckbox label={t("sources.grade.selectAll")}
+                                         checked={picked.length === sources.length}
+                                         indeterminate={picked.length > 0 && picked.length < sources.length}
+                                         onChange={(on) => setSelected(on ? new Set(sources.map((s) => s.name)) : new Set())} />
+                        </TableHead>
+                      )}
+                      <TableHead className={canSelect ? undefined : "pl-4"}>{t("sources.col.name")}</TableHead>
                       <TableHead>{t("sources.col.kind")}</TableHead>
+                      {graded && <TableHead>{t("sources.col.grade")}</TableHead>}
                       <TableHead className="hidden lg:table-cell">{t("sources.col.location")}</TableHead>
                       <TableHead className="hidden md:table-cell">{t("sources.col.state")}</TableHead>
                       <TableHead className="hidden sm:table-cell">{t("sources.col.lastRun")}</TableHead>
@@ -131,8 +154,20 @@ export default function SourcesPage() {
                   <TableBody>
                     {sources.map((s) => (
                       <TableRow key={s.name} data-source={s.name}>
-                        <TableCell className="max-w-48 pl-4 whitespace-normal">
-                          <div className="font-medium break-all">{s.name}</div>
+                        {canSelect && (
+                          <TableCell className="pl-4">
+                            <GradeCheckbox label={t("sources.grade.select", { name: s.name })}
+                                           checked={selected.has(s.name)} onChange={(on) => toggle(s.name, on)} />
+                          </TableCell>
+                        )}
+                        <TableCell className={cn("max-w-48 whitespace-normal", !canSelect && "pl-4")}>
+                          {graded ? (
+                            <button type="button" aria-label={t("sources.grade.open", { name: s.name })}
+                                    onClick={() => setOpenName(s.name)}
+                                    className="rounded-sm text-left font-medium break-all hover:underline focus-visible:focus-ring">
+                              {s.name}
+                            </button>
+                          ) : <div className="font-medium break-all">{s.name}</div>}
                           {s.database && <div className="text-xs break-all text-muted-foreground">{s.database}</div>}
                           <div className="text-xs text-muted-foreground md:hidden">{sourceState(s)}</div>
                         </TableCell>
@@ -144,6 +179,22 @@ export default function SourcesPage() {
                             </span>
                           </div>
                         </TableCell>
+                        {graded && (
+                          <TableCell>
+                            {s.grade && (
+                              <div className="flex flex-col items-start gap-1">
+                                <GradeChip grade={s.grade} />
+                                {!s.grade.confirmed && (
+                                  <span className="text-xs text-muted-foreground">
+                                    {s.grade.detected
+                                      ? t("grade.detected", { label: t(`grade.${s.grade.detected}` as MessageKey) })
+                                      : t("grade.notBuilt")}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </TableCell>
+                        )}
                         <TableCell className="hidden max-w-72 lg:table-cell">
                           <span className="block truncate text-label-12-mono" title={s.locator}>{s.locator}</span>
                         </TableCell>
@@ -177,6 +228,7 @@ export default function SourcesPage() {
         )}
       <NewSourceDialog open={adding} onOpenChange={setAdding} />
       <RunSheet runId={runId} onClose={() => setRunId(null)} />
+      <SourceSheet source={(sources ?? []).find((s) => s.name === openName) ?? null} onClose={() => setOpenName(null)} />
       <DeleteSourceDialog key={removing?.name ?? ""} source={removing} onClose={() => setRemoving(null)} />
     </>
   )
