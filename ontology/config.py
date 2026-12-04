@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
+from ontology.grades import CODES as GRADE_CODES
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 #: The docker-compose.yml services ONTOLOGY_COMPOSE_SERVICES may name.
 COMPOSE_SERVICES = ("db", "ollama")
@@ -627,6 +629,15 @@ class Settings:
     openai_api_key: str = field(default="", repr=False)
     openai_chat_model: str = ""
     openai_embed_model: str = ""
+    #: Grade-based model routing: highest data grade the external chat model may receive
+    #: (ONTOLOGY_EXTERNAL_MAX_GRADE: O|S|C|R; empty = routing off; an invalid value is kept
+    #: as given and fails closed, see ``external_ceiling``).
+    external_max_grade: str = ""
+    #: Optional on-prem chat model for data above that ceiling (ONTOLOGY_INTERNAL_CHAT_MODEL),
+    #: its OpenAI-compatible base URL (empty = ``<ollama endpoint>/v1``) and bearer key.
+    internal_chat_model: str = ""
+    internal_base_url: str = ""
+    internal_api_key: str = field(default="", repr=False)
     #: Whole-request timeout of the router's openai passthrough (ONTOLOGY_OPENAI_TIMEOUT_S).
     openai_timeout_s: float = DEFAULT_OPENAI_TIMEOUT_S
     #: Subscription CLI providers (ONTOLOGY_CLAUDE_MODEL / ONTOLOGY_CODEX_MODEL).
@@ -726,6 +737,10 @@ class Settings:
             openai_chat_model=env.get("ONTOLOGY_OPENAI_CHAT_MODEL", "").strip(),
             openai_embed_model=env.get("ONTOLOGY_OPENAI_EMBED_MODEL", "").strip(),
             openai_timeout_s=_float_env("ONTOLOGY_OPENAI_TIMEOUT_S", DEFAULT_OPENAI_TIMEOUT_S),
+            external_max_grade=env.get("ONTOLOGY_EXTERNAL_MAX_GRADE", "").strip().upper(),
+            internal_chat_model=env.get("ONTOLOGY_INTERNAL_CHAT_MODEL", "").strip(),
+            internal_base_url=env.get("ONTOLOGY_INTERNAL_BASE_URL", "").strip().rstrip("/"),
+            internal_api_key=env.get("ONTOLOGY_INTERNAL_API_KEY", "").strip(),
             claude_model=env.get("ONTOLOGY_CLAUDE_MODEL", "").strip()
             or CLI_DEFAULT_CHAT_MODELS["claude"],
             codex_model=env.get("ONTOLOGY_CODEX_MODEL", "").strip()
@@ -770,6 +785,27 @@ class Settings:
                 if s in COMPOSE_SERVICES
             ),
         )
+
+    @property
+    def model_routing(self) -> bool:
+        """Grade-based model routing is on (a ceiling is set, valid or not)."""
+        return bool(self.external_max_grade)
+
+    @property
+    def external_ceiling(self) -> str:
+        """Highest grade the external model may receive; an invalid setting fails closed
+        to ``O`` (empty when routing is off)."""
+        if not self.external_max_grade:
+            return ""
+        return self.external_max_grade if self.external_max_grade in GRADE_CODES else "O"
+
+    @property
+    def internal_model_ready(self) -> bool:
+        return bool(self.internal_chat_model)
+
+    @property
+    def effective_internal_base_url(self) -> str:
+        return self.internal_base_url.rstrip("/") or f"{self.ollama_root_url}/v1"
 
     @property
     def accounts_enabled(self) -> bool:
@@ -1033,6 +1069,12 @@ def resolve_triplet_field(models: dict[str, str], prefix: str, field_name: str) 
 def model_profile_warnings(settings: Settings) -> list[str]:
     """Configurations that run but probably not as intended (doctor shows them as WARN)."""
     warnings: list[str] = []
+    if settings.external_max_grade and settings.external_max_grade not in GRADE_CODES:
+        warnings.append(
+            f"ONTOLOGY_EXTERNAL_MAX_GRADE {settings.external_max_grade[:20]!r} is not one of "
+            "O, S, C, R: model routing is on with the ceiling O (only public data goes to the "
+            "external model)"
+        )
     model = settings.ollama_chat_model
     if settings.chat_provider == "ollama" and not model.startswith("openai/"):
         warnings.append(

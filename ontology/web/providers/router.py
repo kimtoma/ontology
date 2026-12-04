@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import inspect
 import json
 import logging
@@ -44,7 +45,16 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from ontology.config import CHAT_MODEL_RE, CLI_MODEL_PREFIXES, CLI_PROVIDERS, Settings
+from ontology import model_route
+from ontology.config import (
+    CHAT_MODEL_RE,
+    CLI_MODEL_PREFIXES,
+    CLI_PROVIDERS,
+    INTERNAL_HEADER,
+    Settings,
+    derived_key,
+    engine_api_key,
+)
 from ontology.web.providers import cache as llm_cache
 from ontology.web.providers import replay as llm_replay
 from ontology.web.providers.base import ProviderStatus
@@ -66,6 +76,8 @@ logger = logging.getLogger("ontology.providers")
 ROUTED_PREFIXES: dict[str, str] = {"claude": "claude", "codex": "codex", "chatgpt": "codex"}
 #: split_model's provider for names without a CLI prefix (the raw passthrough).
 PASSTHROUGH = ""
+#: Registry key (and provider name) of the on-prem model of grade routing.
+INTERNAL = "internal"
 
 
 def split_model(name: str) -> tuple[str, str]:
@@ -109,6 +121,16 @@ class Registry:
             }
         else:
             self.providers = {"ollama": OllamaProvider(settings, transport)}
+        if providers is None and settings.internal_model_ready:
+            # grade routing: data above the external ceiling; never the "active" provider
+            self.providers[INTERNAL] = OpenAIProvider(
+                settings,
+                transport,
+                base_url=settings.effective_internal_base_url,
+                api_key=settings.internal_api_key,
+                chat_model=settings.internal_chat_model,
+                name=INTERNAL,
+            )
 
     @property
     def active(self) -> Any:
@@ -202,6 +224,34 @@ async def until_disconnected(request: Request, coro: Any) -> Any:
                 pending.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await watcher
+
+
+def _trusts_grade_header(settings: Settings, request: Request) -> bool:
+    """Whether the request's grade header may be believed. Accounts off: every caller is the
+    local operator. Accounts on: only the engine's key or the local key (a signed-in admin
+    session passes ``/v1``'s gate too, but may not lower its own grade)."""
+    if not settings.accounts_enabled:
+        return True
+    scheme, _, raw = (request.headers.get("authorization") or "").partition(" ")
+    if scheme.lower() == "bearer" and hmac.compare_digest(
+        raw.strip().encode(), engine_api_key(settings).encode()
+    ):
+        return True
+    sent = request.headers.get(INTERNAL_HEADER) or ""
+    return (
+        bool(sent)
+        and len(sent) <= 200
+        and hmac.compare_digest(sent.encode(), derived_key(settings, "local").encode())
+    )
+
+
+def _request_grade(settings: Settings, request: Request) -> str | None:
+    """Header (when trusted) -> scope markers -> None (= the top grade)."""
+    if _trusts_grade_header(settings, request):
+        sent = request.headers.get(model_route.GRADE_HEADER)
+        if sent is not None:
+            return model_route.normalize(sent)
+    return model_route.scoped_grade(settings.home)
 
 
 def _error(exc: ProviderError) -> JSONResponse:
@@ -309,8 +359,21 @@ def build_router(
             )
         name = str(body.get("model") or "")
         llm_replay.debug_dump(body)
+        tag = ""
         try:
-            provider, model = registry.resolve(name)
+            if settings.model_routing:
+                grade = await asyncio.to_thread(_request_grade, settings, request)
+                route = model_route.decide(grade, settings)
+                tag = f" route={route.target} grade={route.grade}"
+                if route.target == "refuse":
+                    return _refuse(route)
+                if route.target == "internal":
+                    body = {**body, "model": settings.internal_chat_model}
+                    provider, model = registry.get(INTERNAL), settings.internal_chat_model
+                else:
+                    provider, model = registry.resolve(name)
+            else:
+                provider, model = registry.resolve(name)
         except ProviderError as exc:
             return _error(exc)
         use_cache = (
@@ -319,7 +382,7 @@ def build_router(
             and not llm_cache.bypass_active(settings.home)
         )
         if isinstance(provider, PassthroughProvider):
-            return await _passthrough(provider, model, body, request, use_cache)
+            return await _passthrough(provider, model, body, request, use_cache, tag)
         if not CHAT_MODEL_RE.fullmatch(model):
             return _error(
                 ProviderError(
@@ -344,7 +407,7 @@ def build_router(
                 served = recorded is not None and not recorded.tool_calls
                 await asyncio.to_thread(llm_replay.count_call, settings.home, hit=served)
                 if recorded is not None and served:
-                    logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                    logger.info("%s %s: 0.0s, cache=replay%s", provider.name, model, tag)
                     answer = ChatResponse(
                         content=recorded.content, model=model, schema_checked=True
                     )
@@ -357,11 +420,12 @@ def build_router(
                 hit = _response_from_json(raw) if raw is not None else None
                 if hit is not None:
                     logger.info(
-                        "%s %s: 0.0s, tokens %d/%d, cache=hit",
+                        "%s %s: 0.0s, tokens %d/%d, cache=hit%s",
                         provider.name,
                         model,
                         hit.prompt_tokens,
                         hit.completion_tokens,
+                        tag,
                     )
                     await _record(body, hit.content)
                     return _cli_answer(chat, hit, name, cached=True)
@@ -375,7 +439,7 @@ def build_router(
             )
             return _error(exc)
         logger.info(
-            "%s %s: %.1fs, tokens %d/%d%s, cache=%s",
+            "%s %s: %.1fs, tokens %d/%d%s, cache=%s%s",
             provider.name,
             model,
             resp.duration_s,
@@ -383,6 +447,7 @@ def build_router(
             resp.completion_tokens,
             f", list-price equivalent ${resp.cost_usd:.4f}" if resp.cost_usd is not None else "",
             "miss" if key else "off",
+            tag,
         )
         if _cli_storable(chat, resp):
             await _record(body, resp.content)
@@ -390,6 +455,29 @@ def build_router(
                 assert cache is not None
                 await cache.aput(key, provider.name, model, _response_json(resp))
         return _cli_answer(chat, resp, name, cached=False)
+
+    def _refuse(route: model_route.Route) -> Response:
+        names = {"O": "Public", "S": "Internal", "C": "Confidential", "R": "Restricted"}
+        ceiling = settings.external_ceiling
+        message = (
+            f"data graded {names[route.grade]} may not go to the external model "
+            f"(limit: {names[ceiling]}) and no internal model is configured"
+        )
+        logger.warning(
+            "model routing refused a call: grade=%s limit=%s reason=%s",
+            route.grade,
+            ceiling,
+            route.reason,
+        )
+        return _error(
+            ProviderError(
+                403,
+                "model_not_allowed",
+                message,
+                "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise "
+                "ONTOLOGY_EXTERNAL_MAX_GRADE",
+            )
+        )
 
     async def _record(
         body: dict[str, Any], content: str, tool_calls: list[Any] | None = None
@@ -418,6 +506,7 @@ def build_router(
         body: dict[str, Any],
         request: Request,
         use_cache: bool,
+        tag: str = "",
     ) -> Response:
         """Forward to Ollama / the OpenAI-compatible endpoint. Non-streaming requests are
         cached (the upstream body as received); streaming ones are relayed uncached."""
@@ -438,7 +527,7 @@ def build_router(
                 served = await asyncio.to_thread(llm_cache.passthrough_storable, check, content)
             await asyncio.to_thread(llm_replay.count_call, settings.home, hit=served)
             if recorded is not None and served:
-                logger.info("%s %s: 0.0s, cache=replay", provider.name, model)
+                logger.info("%s %s: 0.0s, cache=replay%s", provider.name, model, tag)
                 return Response(
                     content=content,
                     media_type="application/json",
@@ -450,7 +539,7 @@ def build_router(
             key = llm_cache.cache_key(provider.name, model, payload, _identity(provider))
             raw = await cache.aget(key)
             if raw is not None:
-                logger.info("%s %s: 0.0s, cache=hit", provider.name, model)
+                logger.info("%s %s: 0.0s, cache=hit%s", provider.name, model, tag)
                 await _record_passthrough(body, raw)
                 return Response(
                     content=raw, media_type="application/json", headers={llm_cache.HEADER: "hit"}
@@ -458,12 +547,13 @@ def build_router(
         resp = await provider.forward(body, request)
         state = "miss" if key else ("stream" if body.get("stream") else "off")
         logger.info(
-            "%s %s: %.1fs, status %d, cache=%s",
+            "%s %s: %.1fs, status %d, cache=%s%s",
             provider.name,
             model,
             time.monotonic() - start,
             resp.status_code,
             state,
+            tag,
         )
         if key and resp.status_code == 200 and not isinstance(resp, StreamingResponse):
             assert cache is not None

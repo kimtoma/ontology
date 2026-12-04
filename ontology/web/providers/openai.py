@@ -30,11 +30,23 @@ class OpenAIProvider(PassthroughProvider):
     label = "the OpenAI-compatible endpoint"
 
     def __init__(
-        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        settings: Settings,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        chat_model: str | None = None,
+        name: str | None = None,
     ) -> None:
-        super().__init__(settings.openai_base_url, transport)
+        """The optional overrides make a second instance for another endpoint (the
+        grade-routing ``internal`` model); without them it reads ``settings.openai_*``."""
+        super().__init__(settings.openai_base_url if base_url is None else base_url, transport)
         self.settings = settings
-        self._key = settings.openai_api_key
+        self._key = settings.openai_api_key if api_key is None else api_key
+        self._chat_model = settings.openai_chat_model if chat_model is None else chat_model
+        if name is not None:
+            self.name = name
 
     def timeout_s(self) -> float:
         return self.settings.openai_timeout_s
@@ -44,7 +56,7 @@ class OpenAIProvider(PassthroughProvider):
         model = str(out.get("model") or "")
         # Upstream always sends one router prefix; a body without a model gets the
         # configured name as-is (it was never prefixed, so nothing is stripped).
-        out["model"] = strip_router_prefix(model) if model else self.settings.openai_chat_model
+        out["model"] = strip_router_prefix(model) if model else self._chat_model
         return out
 
     def headers(self, request: Request | None) -> dict[str, str]:
@@ -57,7 +69,7 @@ class OpenAIProvider(PassthroughProvider):
         return [self._key] if self._key else []
 
     def models(self) -> list[str]:
-        return [self.settings.openai_chat_model] if self.settings.openai_chat_model else []
+        return [self._chat_model] if self._chat_model else []
 
     def status(self, *, refresh: bool = False) -> ProviderStatus:
         if not self.base:
@@ -68,7 +80,7 @@ class OpenAIProvider(PassthroughProvider):
                 "ONTOLOGY_OPENAI_BASE_URL is not set",
                 "set ONTOLOGY_OPENAI_BASE_URL in .env",
             )
-        detail = f"{self.base} model {self.settings.openai_chat_model or '(unset)'}"
+        detail = f"{self.base} model {self._chat_model or '(unset)'}"
         return ProviderStatus(
             self.name,
             True,
