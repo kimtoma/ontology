@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ontology import source_grading
 from ontology.config import Settings, postgres_env
 from ontology.engine.client import BackendClient
 from ontology.store.db import (
@@ -515,14 +516,23 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
 
     files = pipeline.files_locator(ctx.source).files()
     invalidated: dict[str, Any] = {}
+    sampled: dict[str, tuple[list[str], list[tuple]]] = {}
+    extra: dict[str, Any] = {}
+    if ctx.settings.data_grades:  # data grades: sample rows only for the detection below
+        extra["on_sample"] = lambda table, names, rows: sampled.__setitem__(table, (names, rows))
+        extra["sample_rows"] = source_grading.SAMPLE_ROWS
     report = load_files_to_postgres(
         files,
         ctx.database_name,
         ctx.settings,
         previous=ctx.store.get_file_manifest(ctx.source.id),
         on_changes=lambda changes: _invalidate_semantic(ctx, changes, invalidated),
+        **extra,
     )
     ctx.store.set_file_manifest(ctx.source.id, report.manifest)
+    if ctx.settings.data_grades and ctx.source.id:
+        _grade_files(ctx, report, sampled)
+    sampled.clear()
     for table in report.tables:
         logger.info("  loaded %s: %d rows, %d columns", table.name, table.rows, len(table.columns))
     for table in report.dropped_tables:
@@ -537,6 +547,29 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
         "dropped_tables": report.dropped_tables,
         "invalidated": invalidated,
     }
+
+
+def _grade_files(ctx: _Ctx, report: Any, sampled: dict[str, tuple[list[str], list[tuple]]]) -> None:
+    """Detect the grade of a files source from the rows sampled while loading. Nothing is
+    stored when a table could not be sampled: a partial result would under-grade."""
+
+    def detect() -> tuple[str, dict[str, Any]]:
+        names = [t.name for t in report.tables]
+        if any(n not in sampled for n in names):
+            raise RuntimeError("some tables were not sampled")
+        originals = {
+            (t.name, c["name"]): c["original"]
+            for t in report.tables
+            for c in t.columns
+            if c.get("original")
+        }
+        tables = [
+            (n, [(c, [r[i] for r in sampled[n][1]]) for i, c in enumerate(sampled[n][0])])
+            for n in names
+        ]
+        return source_grading.grade_columns(tables, originals=originals)
+
+    source_grading.record(ctx.store, ctx.source.id, detect, what=ctx.source.name)
 
 
 def _step_register(ctx: _Ctx) -> dict[str, Any]:
@@ -585,7 +618,24 @@ def _step_ingest(ctx: _Ctx) -> dict[str, Any]:
     if watch:
         _invalidate_database_source(ctx, baseline or {}, detail)
     detail["catalog_database_id"] = _ensure_database_id(ctx)
+    if ctx.settings.data_grades and ctx.source.kind == "database" and ctx.source.id:
+        _grade_database(ctx)
     return detail
+
+
+def _grade_database(ctx: _Ctx) -> None:
+    """Grade a database source by its column names only: rows of a customer's database are
+    never sampled."""
+
+    def detect() -> tuple[str, dict[str, Any]]:
+        snapshot = catalog_snapshot(ctx.database_name, ctx.settings)
+        tables = [
+            (table, [(column, ()) for column in entry.get("columns", {})])
+            for table, entry in snapshot.items()
+        ]
+        return source_grading.grade_columns(tables)
+
+    source_grading.record(ctx.store, ctx.source.id, detect, what=ctx.source.name)
 
 
 def _invalidate_database_source(

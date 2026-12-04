@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ontology import formats
+from ontology import formats, source_grading
 from ontology.config import Settings
 from ontology.engine.jobs import (
     JobError,
@@ -454,6 +454,8 @@ def _step_read(ctx: _ExtractCtx) -> dict[str, Any]:
             len(failed),
             ", ".join(display_path(f["path"]) for f in failed),
         )
+    if ctx.settings.data_grades:
+        _grade_documents(ctx)
     return {
         "documents": documents,
         "failed": failed,
@@ -468,6 +470,30 @@ def _step_read(ctx: _ExtractCtx) -> dict[str, Any]:
         + len(pruned)
         + len(stale),
     }
+
+
+def _grade_name(ctx: _ExtractCtx, path: str) -> str:
+    """A document's name in findings: relative to the target, never an absolute path."""
+    try:
+        return str(Path(path).relative_to(ctx.target.resolve()))
+    except ValueError:
+        return Path(path).name
+
+
+def _grade_documents(ctx: _ExtractCtx) -> None:
+    """Grade every current document of the source from its stored chunk text (a rebuild
+    keeps cached reads, so only this covers all of them). Text is never kept or logged."""
+
+    def detect() -> tuple[str, dict[str, Any]]:
+        texts: dict[str, list[str]] = {}
+        for chunk in ctx.docs.chunks_for_source(ctx.source.id):
+            texts.setdefault(chunk.doc_id, []).append(chunk.text)
+        return source_grading.grade_documents(
+            (_grade_name(ctx, d.path), "\n".join(texts.get(d.id, [])))
+            for d in ctx.docs.list_documents(ctx.source.id)
+        )
+
+    source_grading.record(ctx.store, ctx.source.id, detect, what=ctx.source.name)
 
 
 def _imported_doc_ids(ctx: _ExtractCtx) -> set[str]:

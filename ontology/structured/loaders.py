@@ -16,6 +16,7 @@ Split in two halves so the typing logic is testable without Postgres:
 from __future__ import annotations
 
 import datetime
+import logging
 import re
 import sqlite3
 import unicodedata
@@ -28,6 +29,8 @@ import duckdb
 
 from ontology import formats
 from ontology.config import PG_MAINTENANCE_DB, Settings, assert_source_database
+
+logger = logging.getLogger(__name__)
 
 CSV_SUFFIXES = formats.CSV_SUFFIXES
 PARQUET_SUFFIXES = formats.PARQUET_SUFFIXES
@@ -576,6 +579,18 @@ def write_tables(
     return reports
 
 
+def sample_tables(
+    plans: list[TablePlan],
+    duck: duckdb.DuckDBPyConnection,
+    limit: int,
+    on_sample: Callable[[str, list[str], list[tuple]], Any],
+) -> None:
+    """Call ``on_sample(table, column_names, rows)`` with at most *limit* rows per table."""
+    for plan in plans:
+        rows = duck.execute(f"SELECT * FROM ({plan.select_sql}) LIMIT {int(limit)}").fetchall()
+        on_sample(plan.name, [c.name for c in plan.columns], rows)
+
+
 def load_files_to_postgres(
     paths: list[Path],
     pg_database: str,
@@ -583,6 +598,8 @@ def load_files_to_postgres(
     *,
     previous: dict[str, Any] | None = None,
     on_changes: Callable[[dict[str, list[str]]], Any] | None = None,
+    on_sample: Callable[[str, list[str], list[tuple]], Any] | None = None,
+    sample_rows: int = 1000,
 ) -> LoadReport:
     """Load every file into *pg_database* (created if missing); tables are replaced and
     tables no longer produced by *paths* are dropped.
@@ -591,6 +608,11 @@ def load_files_to_postgres(
     When tables were removed or changed, *on_changes(diff)* runs before anything is
     written, so the caller can invalidate what was built on them (raising aborts the load
     with the database untouched).
+
+    *on_sample(table, column_names, rows)*, when given, runs after the tables were written
+    with up to *sample_rows* rows of each (the loaded column names; the original headers
+    are in the report). Sampling is best effort: a failure is logged and never fails the
+    load, and the tables not sampled by then are simply not reported to *on_sample*.
     """
     from ontology.engine import pg
 
@@ -616,6 +638,11 @@ def load_files_to_postgres(
                 for table in obsolete:
                     conn.execute(f"DROP TABLE IF EXISTS {quote_ident(table)}")
             report.dropped_tables = obsolete
+        if on_sample is not None:
+            try:
+                sample_tables(plans, duck, sample_rows, on_sample)
+            except Exception as exc:  # noqa: BLE001 - sampling must never fail a load
+                logger.warning("  could not sample the loaded tables (%s)", type(exc).__name__)
     finally:
         duck.close()
     return report
