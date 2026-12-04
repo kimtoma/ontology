@@ -51,6 +51,19 @@ MESSAGES: dict[str, str] = {
     "help.sources.freshness": (
         "Which sources changed since their last build: source, kind, stale, reasons, last built."
     ),
+    "help.sources.grade": (
+        "Confirm the data grade of sources (owners): O public, S internal, C confidential, "
+        "R restricted. Until confirmed a source counts as restricted."
+    ),
+    "help.sources.grade.names": "The sources to grade.",
+    "help.sources.grade.set": "The grade to confirm: O, S, C or R.",
+    "grade.O": "Public",
+    "grade.S": "Internal",
+    "grade.C": "Confidential",
+    "grade.R": "Restricted",
+    "grade.confirmed": "{label} (confirmed)",
+    "grade.unconfirmed": "{label} (unconfirmed)",
+    "grade.unconfirmed_detected": "{label} (unconfirmed, detected {detected})",
     "help.sources.refresh": "Accepted for UI parity: the CLI always computes it now.",
     "help.samples": "The bundled sample sets: list them, register one (without building).",
     "help.samples.list": "List the sample sets, their sources and whether they are registered.",

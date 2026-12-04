@@ -41,6 +41,19 @@ MESSAGES: dict[str, str] = {
     "help.runs.logs.json": "JSON Lines: 이벤트 한 줄씩.",
     "help.runs.cancel": "서비스가 실행 중인 실행을 취소합니다.",
     "help.sources.freshness": "마지막 빌드 뒤 바뀐 소스와 그 이유.",
+    "help.sources.grade": (
+        "소스의 데이터 등급을 확정합니다 (소유자): O 공개, S 내부, C 대외비, R 극비. "
+        "확정 전에는 극비로 취급합니다."
+    ),
+    "help.sources.grade.names": "등급을 정할 소스.",
+    "help.sources.grade.set": "확정할 등급: O, S, C, R.",
+    "grade.O": "공개",
+    "grade.S": "내부",
+    "grade.C": "대외비",
+    "grade.R": "극비",
+    "grade.confirmed": "{label} (확정)",
+    "grade.unconfirmed": "{label} (미확정)",
+    "grade.unconfirmed_detected": "{label} (미확정, 감지 {detected})",
     "help.sources.refresh": "UI와의 대응을 위해 받습니다: CLI는 항상 지금 계산합니다.",
     "help.samples": "포함된 샘플 세트: 목록, 등록 (빌드 없이).",
     "help.samples.list": "샘플 세트와 소스, 등록 여부를 보여 줍니다.",

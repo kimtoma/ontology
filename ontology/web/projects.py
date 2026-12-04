@@ -97,6 +97,7 @@ PROJECT_PERMISSIONS: dict[str, str] = {
     "playground.manage": "editor",  # delete playground conversations (no per-user owner yet)
     "project.manage": "owner",  # rename, archive, unarchive
     "members.manage": "owner",  # add / change / remove members
+    "sources.grade": "owner",  # confirm the data grade of sources
     "audit.read": "owner",  # the project's audit log
 }
 

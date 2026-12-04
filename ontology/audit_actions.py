@@ -41,6 +41,7 @@ AUDIT_ACTIONS: dict[str, str] = {
     "run.cancel": "runs",
     "source.add": "sources",
     "source.delete": "sources",
+    "source.grade": "sources",
     "samples.load": "samples",
     "samples.try": "samples",
     # review and verification

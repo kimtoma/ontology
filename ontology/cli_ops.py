@@ -806,6 +806,21 @@ def sources_freshness(
     typer.echo(msg("ops.stale_count", stale=body["stale"], total=len(rows)))
 
 
+def sources_grade(
+    names: list[str] = typer.Argument(..., help=msg("help.sources.grade.names")),
+    grade: str = typer.Option(..., "--set", help=msg("help.sources.grade.set")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    payload = {"grades": dict.fromkeys(names, grade)}
+    body = _guard(lambda: _local().call("PUT", "/sources/grades", json=payload), as_json=as_json)
+    if as_json:
+        _json(body)
+        return
+    for s in body["sources"]:
+        label = msg("grade.confirmed", label=msg(f"grade.{s['grade']['effective']}"))
+        typer.echo(f"{s['name']}: {label}")
+
+
 # --- samples ------------------------------------------------------------------------
 
 samples_app = typer.Typer(help=msg("help.samples"), no_args_is_help=True)
@@ -2574,5 +2589,6 @@ def register(app: typer.Typer, source_app: typer.Typer) -> None:
     app.add_typer(eval_app, name="eval")
     app.command("audit", help=msg("help.audit"))(audit_cmd)
     source_app.command("freshness", help=msg("help.sources.freshness"))(sources_freshness)
+    source_app.command("grade", help=msg("help.sources.grade"))(sources_grade)
     # `sources freshness` (the UI's page name) is `source freshness`
     app.add_typer(source_app, name="sources", hidden=True)

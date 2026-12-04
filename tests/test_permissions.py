@@ -83,7 +83,8 @@ class Env:
 
 @pytest.fixture
 def env(isolated_env, monkeypatch):
-    return Env(monkeypatch)
+    # data grades on: the grade route answers 404 when off, which would hide its permission
+    return Env(monkeypatch, ONTOLOGY_DATA_GRADES="1")
 
 
 # --- the table ------------------------------------------------------------------------------
@@ -108,6 +109,7 @@ def test_role_table_is_cumulative():
     assert set(role_permissions("owner")) - set(role_permissions("editor")) == {
         "project.manage",
         "members.manage",
+        "sources.grade",
         "audit.read",
     }
     assert set(role_permissions("owner")) == set(PROJECT_PERMISSIONS)
@@ -175,6 +177,7 @@ ROUTES = [
         "sources.write",
     ),
     ("POST", f"{BETA}/runs", {"kind": "build"}, "runs.start"),
+    ("PUT", f"{BETA}/sources/grades", {"grades": {"nope": "S"}}, "sources.grade"),
     ("POST", f"{BETA}/agent/tokens", {"name": "t"}, "agent.tokens"),
     ("PATCH", BETA, {"name": "Beta 2"}, "project.manage"),
     ("GET", f"{BETA}/members", None, "members.manage"),

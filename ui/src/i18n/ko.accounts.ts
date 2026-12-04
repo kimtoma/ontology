@@ -209,6 +209,7 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "audit.action.run.cancel": "실행 취소",
   "audit.action.source.add": "소스 추가",
   "audit.action.source.delete": "소스 삭제",
+  "audit.action.source.grade": "소스 등급 확정",
   "audit.action.samples.load": "샘플 데이터 불러오기",
   "audit.action.samples.try": "샘플 체험",
   "audit.action.review.draft": "검토 초안 작성",

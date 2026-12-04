@@ -35,7 +35,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 
-from ontology import __version__
+from ontology import __version__, grades
 from ontology.config import LOCAL_HOSTS, Settings, host_name
 from ontology.engine.export_job import project_exports_dir
 from ontology.store.db import ACTIVE_RUN_STATUSES, ProjectStore, Run, Source, Store
@@ -141,6 +141,12 @@ class SourceIn(BaseModel):
     kind: Literal["files", "database", "documents"]
     locator: str = Field(min_length=1, max_length=4096)
     recursive: bool = False
+
+
+class SourceGradesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: source name -> the grade an owner confirms
+    grades: dict[str, Literal["O", "S", "C", "R"]] = Field(min_length=1, max_length=500)
 
 
 class DecisionIn(BaseModel):
@@ -384,8 +390,16 @@ class Api:
                     bucket[s.status] = bucket.get(s.status, 0) + 1
         return {"steps": steps, "progress": progress}
 
-    def source_dict(self, source: Source, *, project: ProjectStore | None = None) -> dict[str, Any]:
-        """*source*, one of *project*'s sources (None = the default project)."""
+    def source_dict(
+        self,
+        source: Source,
+        *,
+        project: ProjectStore | None = None,
+        grade_rows: dict[str, dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """*source*, one of *project*'s sources (None = the default project). With data
+        grades on, ``grade`` too (*grade_rows*: the project's ``list_source_grades()``, so a
+        list does one query; None looks the source's row up)."""
         from ontology.store.documents import DocumentStore
         from ontology.structured import pipeline
 
@@ -422,6 +436,21 @@ class Api:
             docs = DocumentStore(view)
             out["documents"] = len(docs.list_documents(source.id))
             out["concepts"] = len(docs.list_concepts(source.id))
+        if self.settings.data_grades:
+            row = (
+                grade_rows.get(source.id)
+                if grade_rows is not None
+                else view.get_source_grade(source.id)
+            )
+            out["grade"] = {
+                "effective": grades.effective(row["confirmed"] if row else None),
+                "detected": row["detected"] if row else None,
+                "detected_at": row["detected_at"] if row else None,
+                "confirmed": row["confirmed"] if row else None,
+                "confirmed_by": row["confirmed_by"] if row else None,
+                "confirmed_at": row["confirmed_at"] if row else None,
+                "findings": (row["findings"] or {}) if row else {},
+            }
         return out
 
     def _is_upload(self, source: Source, project: ProjectStore | None = None) -> bool:
@@ -821,7 +850,12 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     @router.get("/sources")
     def list_sources(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         view = ctx.store
-        return {"sources": [api.source_dict(s, project=view) for s in view.list_sources()]}
+        rows = view.list_source_grades() if api.settings.data_grades else None
+        return {
+            "sources": [
+                api.source_dict(s, project=view, grade_rows=rows) for s in view.list_sources()
+            ]
+        }
 
     @router.post("/sources", status_code=201)
     async def add_source(request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:
@@ -857,6 +891,30 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             )
         )
         return added
+
+    @router.put("/sources/grades")
+    def confirm_source_grades(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Confirm the data grade of sources (owners and admins), all or none."""
+        ctx.require("sources.grade")
+        if not api.settings.data_grades:
+            raise ApiError(404, "data_grades_off", "data grades are off (ONTOLOGY_DATA_GRADES)")
+        try:
+            req = SourceGradesIn.model_validate(body)
+        except ValidationError as exc:
+            raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
+        view = ctx.store
+        found = [(api.source(name, project=view), grade) for name, grade in req.grades.items()]
+        rows = view.list_source_grades()
+        detected = {src.id: (rows.get(src.id) or {}).get("detected") for src, _ in found}
+        previous = view.confirm_source_grades({src.id: g for src, g in found}, by=ctx.actor)
+        for src, grade in found:
+            ctx.audit(
+                "source.grade",
+                target=src.name,
+                detail={"from": previous.get(src.id), "to": grade, "detected": detected[src.id]},
+            )
+        rows = view.list_source_grades()
+        return {"sources": [api.source_dict(s, project=view, grade_rows=rows) for s, _ in found]}
 
     @router.delete("/sources/{name}")
     def delete_source(

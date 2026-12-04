@@ -276,6 +276,54 @@ def test_sources_freshness_table(two_revisions):
     )
 
 
+def _source_names():
+    return [r["name"] for r in json.loads(_ok(["source", "freshness", "--json"]).output)["sources"]]
+
+
+def test_source_grade_set_json_and_text(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    names = _source_names()
+    assert len(names) == 2
+    body = json.loads(_ok(["source", "grade", *names, "--set", "C", "--json"]).output)
+    assert [s["name"] for s in body["sources"]] == names
+    assert all(s["grade"]["effective"] == "C" for s in body["sources"])
+    out = _ok(["source", "grade", names[0], "--set", "S"]).output
+    assert f"{names[0]}: Internal (confirmed)" in out
+    listing = _ok(["source", "list"]).output
+    assert "GRADE" in listing and "Confidential (confirmed)" in listing
+    assert "Internal (confirmed)" in listing
+
+
+def test_source_list_shows_unconfirmed_and_detected(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    names = _source_names()
+    store = Store.for_home(Settings.from_env().home)
+    src = store.get_source(names[0])
+    store.set_detected_grade(src.id, "C", {})
+    out = _ok(["source", "list"]).output
+    assert "Restricted (unconfirmed, detected Confidential)" in out
+    assert "Restricted (unconfirmed)" in out
+
+
+def test_source_grade_rejects_a_bad_grade_and_unknown_source(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    name = _source_names()[0]
+    assert runner.invoke(app, ["source", "grade", name, "--set", "X"]).exit_code != 0
+    assert runner.invoke(app, ["source", "grade", name]).exit_code != 0  # --set is required
+    assert runner.invoke(app, ["source", "grade", "nope", "--set", "S"]).exit_code != 0
+    assert "Restricted" in _ok(["source", "list"]).output
+
+
+def test_source_grade_off_fails_and_list_is_unchanged(two_revisions, monkeypatch):
+    monkeypatch.delenv("ONTOLOGY_DATA_GRADES", raising=False)
+    name = _source_names()[0]
+    before = _ok(["source", "list"]).output
+    res = runner.invoke(app, ["source", "grade", name, "--set", "S", "--json"])
+    assert res.exit_code != 0 and json.loads(res.stdout)["error"] == "data_grades_off"
+    out = _ok(["source", "list"]).output
+    assert out == before and "GRADE" not in out
+
+
 def test_samples_list_and_load_with_conflict_and_replace(isolated_env, tmp_path, monkeypatch):
     from ontology.structured import remove
 
@@ -826,6 +874,7 @@ NEW_COMMANDS = [
     ["runs", "cancel"],
     ["source"],
     ["source", "freshness"],
+    ["source", "grade"],
     ["samples"],
     ["samples", "list"],
     ["samples", "load"],

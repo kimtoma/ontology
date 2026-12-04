@@ -591,24 +591,42 @@ def source_list() -> None:
     """List registered sources."""
     from ontology.structured import pipeline
 
-    store = _store(_settings())
+    settings = _settings()
+    store = _store(settings)
+    grade_rows = store.list_source_grades() if settings.data_grades else {}
     rows = []
     for src in store.list_sources():
         last = store.latest_run(src.id)
-        rows.append(
-            (
-                src.name,
-                src.kind,
-                pipeline.catalog_database_name(src) if src.kind != "documents" else "-",
-                src.catalog_database_id or "-",
-                f"{last.kind} {last.status}" if last else "-",
-                pipeline.display_locator(src),
-            )
+        row = (
+            src.name,
+            src.kind,
+            pipeline.catalog_database_name(src) if src.kind != "documents" else "-",
+            src.catalog_database_id or "-",
+            f"{last.kind} {last.status}" if last else "-",
+            pipeline.display_locator(src),
         )
+        if settings.data_grades:
+            row = (*row[:2], _grade_label(grade_rows.get(src.id)), *row[2:])
+        rows.append(row)
     if not rows:
         typer.echo("no sources (add one with `onto source add <path> --name <name>`)")
         return
-    typer.echo(_table(("NAME", "KIND", "DATABASE", "CATALOG_ID", "LAST_RUN", "LOCATOR"), rows))
+    header = ("NAME", "KIND", "DATABASE", "CATALOG_ID", "LAST_RUN", "LOCATOR")
+    if settings.data_grades:
+        header = (*header[:2], "GRADE", *header[2:])
+    typer.echo(_table(header, rows))
+
+
+def _grade_label(row: dict | None) -> str:
+    """The grade column of ``source list``: confirmed, else restricted until confirmed."""
+    if row and row["confirmed"]:
+        return msg("grade.confirmed", label=msg(f"grade.{row['confirmed']}"))
+    label = msg("grade.R")
+    if row and row["detected"]:
+        return msg(
+            "grade.unconfirmed_detected", label=label, detected=msg(f"grade.{row['detected']}")
+        )
+    return msg("grade.unconfirmed", label=label)
 
 
 @source_app.command("rm")

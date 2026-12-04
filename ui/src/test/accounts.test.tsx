@@ -32,7 +32,7 @@ const PERMS = {
   editor: ["project.read", "exports.read", "playground.ask", "review.decide", "review.apply", "sources.write",
            "runs.start", "agent.tokens", "playground.manage"],
   owner: ["project.read", "exports.read", "playground.ask", "review.decide", "review.apply", "sources.write",
-          "runs.start", "agent.tokens", "playground.manage", "project.manage", "members.manage", "audit.read"],
+          "runs.start", "agent.tokens", "playground.manage", "project.manage", "members.manage", "audit.read", "sources.grade"],
 }
 type RoleName = keyof typeof PERMS | "admin"
 
