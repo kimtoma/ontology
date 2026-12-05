@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ontology import doctor, model_route
 from ontology.config import Settings
 from ontology.web import app as web
+from tests.test_jobs import env  # noqa: F401 - fixture
 from tests.test_providers_api import offline  # noqa: F401 - fixture
 from tests.test_providers_cli import fakes  # noqa: F401 - fixture (envfile needs it)
 from tests.test_settings_api import API, envfile, stubs  # noqa: F401 - fixtures
@@ -173,3 +174,29 @@ def test_backends_hand_the_build_grade_to_the_upstream_clients(monkeypatch):
     calls.clear()
     extract_job.Backends(s).extraction()  # routing off / no grade: nothing is declared
     assert calls[0]["grade"] == ""
+
+
+# --- I4: a refused ingest leaves a failed run row ---------------------------------------------
+
+
+def test_refused_ingest_is_recorded_as_a_failed_run(env):  # noqa: F811
+    import pytest
+
+    from ontology.engine import jobs
+
+    settings, store, client, calls = env
+    settings = dataclasses.replace(
+        settings,
+        external_max_grade="O",
+        internal_chat_model="m",
+        data_grades=True,
+        embed_provider="openai",
+        openai_base_url="https://api.x.test/v1",
+    )
+    with pytest.raises(jobs.JobError, match="embedding_not_allowed") as err:
+        jobs.run_ingest_job("ONTOLOGY_SRC_DEMO", settings=settings, store=store, client=client)
+    assert err.value.run_id is not None
+    run = store.get_run(err.value.run_id)
+    assert run.kind == "ingest" and run.status == "failed"
+    assert run.error and run.error.startswith("embedding_not_allowed:")
+    assert calls == []  # the backend was never asked to ingest

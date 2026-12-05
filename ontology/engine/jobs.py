@@ -1358,7 +1358,15 @@ def _run_ingest_graded(
     if settings.model_routing and not source.id:
         grade = "R"
     if settings.model_routing and not model_route.embedding_allowed(grade, settings):
-        raise JobError(f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}")
+        message = f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}"
+        # the caller is a background thread that only logs: leave the refusal in a failed run row
+        run = store.create_run(
+            kind=INGEST_KIND,
+            source_id=source.id or None,
+            params={"database": database_name, "pid": os.getpid()},
+        )
+        store.update_run(run.id, status="failed", error=message)
+        raise JobError(message, run_id=run.id)
     with model_route.grade_scope(settings, grade):
         return _run_ingest_held(
             source, database_name, settings=settings, store=store, client=client
