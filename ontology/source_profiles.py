@@ -225,9 +225,7 @@ def _profile_table(
         elif orderable(col.duck_type):
             low, high = agg[pos], agg[pos + 1]
             pos += 2
-            if low is not None and not identifier_like(
-                col.duck_type, non_null, entry["distinct"]
-            ):
+            if low is not None and not identifier_like(col.duck_type, non_null, entry["distinct"]):
                 entry["min"], entry["max"] = _scalar(low), _scalar(high)
         out[col.name] = entry
     top_cap = min(TOP_MAX_DISTINCT, total / 2, *([] if exact else [APPROX_TOP_MAX_DISTINCT]))
@@ -308,20 +306,33 @@ def _lineage_table(plan: TablePlan, by_name: Mapping[str, TablePlan]) -> dict[st
     }
     if plan.sheet and not sqlite:
         origin["sheet"] = plan.sheet
-    refs = source_lineage.sqlite_table_references(path, plan.name) if sqlite else {}
+    refs = source_lineage.sqlite_table_references(path, plan.sheet or plan.name) if sqlite else {}
     columns: dict[str, Any] = {}
     for col in plan.columns:
         entry: dict[str, Any] = {"original": col.original} if col.original != col.name else {}
         ref = refs.get(col.original) or refs.get(col.name)
         if ref:
-            target = by_name.get(ref["table"])
+            # SQLite folds case: match the referenced table, then its column, the same way
+            # to the loaded plan of the same file
+            target = next(
+                (
+                    p
+                    for p in by_name.values()
+                    if p.source_file == plan.source_file
+                    and (p.sheet or p.name).lower() == ref["table"].lower()
+                ),
+                None,
+            )
             target_col = ref["column"]
             if target is not None:
                 target_col = next(
-                    (c.name for c in target.columns if target_col in (c.original, c.name)),
+                    (c.name for c in target.columns if c.original.lower() == target_col.lower()),
                     target_col,
                 )
-            entry["references"] = {"table": ref["table"], "column": target_col}
+            entry["references"] = {
+                "table": target.name if target is not None else ref["table"],
+                "column": target_col,
+            }
         columns[col.name] = entry
     return {"origin": origin, "columns": columns}
 

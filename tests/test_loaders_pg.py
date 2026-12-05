@@ -155,3 +155,49 @@ def test_late_oversized_integer_reaches_postgres_as_numeric(tmp_path, settings):
             == 100000000000000000000
         )
         assert conn.execute('select count(*) from "late"').fetchone()[0] == 2001
+
+
+LINEAGE_DB = "ontology_src_pytest_lineage"
+LINEAGE_ROLE = "ontology_pytest_lineage_reader"
+
+
+def test_view_lineage_for_a_non_owner_across_schemas():
+    """The catalog dependency query sees views a non-owner cannot read the definition of
+    (``information_schema.views.view_definition`` is NULL for them) and keeps the schema of
+    every dependency, including materialized views and views over views."""
+    from ontology.structured import pipeline
+
+    s = Settings.from_env()
+    with pg.connect(s, PG_MAINTENANCE_DB) as conn:
+        conn.execute(f'DROP DATABASE IF EXISTS "{LINEAGE_DB}" WITH (FORCE)')
+        conn.execute(f'DROP ROLE IF EXISTS "{LINEAGE_ROLE}"')
+        conn.execute(f"CREATE ROLE \"{LINEAGE_ROLE}\" LOGIN PASSWORD 'lineage-test'")
+        conn.execute(f'CREATE DATABASE "{LINEAGE_DB}"')
+    try:
+        with pg.connect(s, LINEAGE_DB) as conn:
+            conn.execute("CREATE SCHEMA a")
+            conn.execute("CREATE SCHEMA b")
+            conn.execute("CREATE TABLE a.t (id int)")
+            conn.execute("CREATE TABLE b.u (id int)")
+            conn.execute("CREATE VIEW b.v AS SELECT t.id FROM a.t JOIN b.u ON u.id = t.id")
+            conn.execute("CREATE VIEW b.w AS SELECT id FROM b.v")
+            conn.execute("CREATE MATERIALIZED VIEW a.m AS SELECT id FROM a.t")
+            conn.execute(f'GRANT CONNECT ON DATABASE "{LINEAGE_DB}" TO "{LINEAGE_ROLE}"')
+        lineage = pipeline._postgres_lineage(
+            {
+                "type": "postgres",
+                "host": s.postgres_host,
+                "port": s.postgres_port,
+                "user": LINEAGE_ROLE,
+                "password": "lineage-test",
+                "database": LINEAGE_DB,
+            }
+        )
+        tables = lineage["tables"]
+        assert sorted(tables["b.v"]["origin"]["derived_from"]) == ["a.t", "b.u"]
+        assert tables["b.w"]["origin"]["derived_from"] == ["b.v"]
+        assert tables["a.m"]["origin"] == {"kind": "view", "derived_from": ["a.t"]}
+    finally:
+        with pg.connect(s, PG_MAINTENANCE_DB) as conn:
+            conn.execute(f'DROP DATABASE IF EXISTS "{LINEAGE_DB}" WITH (FORCE)')
+            conn.execute(f'DROP ROLE IF EXISTS "{LINEAGE_ROLE}"')

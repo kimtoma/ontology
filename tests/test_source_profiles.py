@@ -90,7 +90,9 @@ def test_json_column_has_no_min_max(tmp_path):
 
 def test_nested_columns_never_get_top_values(tmp_path):
     path = tmp_path / "n.jsonl"
-    rows = ['{"s": {"nm": "%s", "jumin": "900100-1234567"}, "l": ["%s"]}' % (SECRET_NAME, SECRET_NAME)]
+    rows = [
+        '{"s": {"nm": "%s", "jumin": "900100-1234567"}, "l": ["%s"]}' % (SECRET_NAME, SECRET_NAME)
+    ]
     path.write_text("\n".join(rows * 6) + "\n")
     profile = _profile(path)[0]
     cols = profile["tables"]["n"]["columns"]
@@ -154,9 +156,12 @@ def test_large_tables_use_the_approximate_count_and_a_lower_top_cap(tmp_path, mo
     path.write_text("a,b\n" + "".join(f"{i % 18},{i % 3}\n" for i in range(200)))
     cols = _profile(path)[0]["tables"]["big"]["columns"]
     assert "top" not in cols["a"] and "top" in cols["b"]
-    assert source_profiles.aggregate_sql(_plans(path)[0][0], [True, True]).count(
-        "approx_count_distinct"
-    ) == 2
+    assert (
+        source_profiles.aggregate_sql(_plans(path)[0][0], [True, True]).count(
+            "approx_count_distinct"
+        )
+        == 2
+    )
 
 
 def test_storage_filter(tmp_path):

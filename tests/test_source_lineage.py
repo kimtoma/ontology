@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Source lineage: the sqlglot parsers (SQLite DDL, Postgres views), file and database lineage
+"""Source lineage: SQLite foreign keys, file and database lineage
 as the build records it, the per-source profiling budget. No row is ever read from a database
 source."""
 
@@ -25,45 +25,7 @@ from tests.test_jobs import (
 HANBIT = Path(__file__).resolve().parent.parent / "samples" / "hanbit" / "structured"
 
 
-# --- SQLite DDL ------------------------------------------------------------------------
-
-
-def test_sqlite_inline_references_with_korean_identifiers():
-    ddl = (
-        "CREATE TABLE employees (사원ID TEXT PRIMARY KEY, 성명 TEXT NOT NULL, "
-        "부서코드 TEXT NOT NULL REFERENCES departments(부서코드), 직급 TEXT)"
-    )
-    assert sl.sqlite_references(ddl) == {"부서코드": {"table": "departments", "column": "부서코드"}}
-
-
-def test_sqlite_self_reference_and_quoted_names():
-    ddl = (
-        'CREATE TABLE "departments" ("부서코드" TEXT PRIMARY KEY, '
-        '"상위부서코드" TEXT REFERENCES "departments"("부서코드"))'
-    )
-    assert sl.sqlite_references(ddl) == {
-        "상위부서코드": {"table": "departments", "column": "부서코드"}
-    }
-
-
-def test_sqlite_table_level_and_composite_references():
-    ddl = (
-        "CREATE TABLE t (a INT, b INT, c INT, d INT, "
-        "FOREIGN KEY (a, b) REFERENCES p (x, y), "
-        "CONSTRAINT fk_c FOREIGN KEY (c) REFERENCES q, "
-        'FOREIGN KEY ("d") REFERENCES t (a))'
-    )
-    assert sl.sqlite_references(ddl) == {
-        "a": {"table": "p", "column": "x"},
-        "b": {"table": "p", "column": "y"},
-        "c": {"table": "q", "column": ""},
-        "d": {"table": "t", "column": "a"},
-    }
-
-
-@pytest.mark.parametrize("ddl", ["", "CREATE TABLE (((", "not sql at all ;;", "SELECT 1"])
-def test_sqlite_unparsable_ddl_gives_nothing(ddl):
-    assert sl.sqlite_references(ddl) == {}
+# --- SQLite foreign keys ---------------------------------------------------------------
 
 
 def test_sqlite_table_references_from_the_hanbit_file():
@@ -86,33 +48,44 @@ def test_sqlite_missing_target_column_is_the_primary_key(tmp_path):
     assert sl.sqlite_table_references(path, "c") == {"pid": {"table": "p", "column": "pid"}}
 
 
+def test_sqlite_table_level_and_composite_references(tmp_path):
+    path = tmp_path / "x.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE p (x INT, y INT, PRIMARY KEY (x, y))")
+        conn.execute("CREATE TABLE t (a INT, b INT, FOREIGN KEY (a, b) REFERENCES p (x, y))")
+    assert sl.sqlite_table_references(path, "t") == {
+        "a": {"table": "p", "column": "x"},
+        "b": {"table": "p", "column": "y"},
+    }
+
+
+def test_sqlite_references_survive_mixed_case_tables_and_normalised_headers(tmp_path):
+    path = tmp_path / "shop.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute('CREATE TABLE "Customers" ("Customer ID" INTEGER PRIMARY KEY, name TEXT)')
+        conn.execute(
+            'CREATE TABLE "Order Items" (id INTEGER, "Cust ID" INTEGER '
+            'REFERENCES customers("customer id"))'
+        )
+        conn.execute("INSERT INTO Customers VALUES (1, 'a')")
+        conn.execute('INSERT INTO "Order Items" VALUES (1, 1)')
+    plans, duck = _plans(path)
+    try:
+        _, lineage = source_profiles.profile_tables(plans, duck)
+    finally:
+        duck.close()
+    names = {p.name: p for p in plans}
+    items = next(p for p in plans if p.sheet == "Order Items")
+    customers = next(p for p in plans if p.sheet == "Customers")
+    assert items.name != "Order Items"  # the loader normalised the table name
+    col = next(c for c in items.columns if c.original == "Cust ID")
+    assert col.name != "Cust ID"
+    ref = lineage["tables"][items.name]["columns"][col.name]["references"]
+    assert ref["table"] == customers.name and names[ref["table"]] is customers
+    assert ref["column"] == next(c.name for c in customers.columns if c.original == "Customer ID")
+
+
 # --- views -----------------------------------------------------------------------------
-
-
-def test_view_sources_join_qualified_and_unqualified():
-    sql = (
-        " SELECT o.id, c.name FROM orders o JOIN sales.customers c ON c.id = o.customer_id "
-        "LEFT JOIN public.items i ON i.order_id = o.id;"
-    )
-    assert sl.view_sources(sql, schema="shop") == [
-        "shop.orders",
-        "sales.customers",
-        "public.items",
-    ]
-
-
-def test_view_sources_exclude_ctes_and_include_subqueries():
-    sql = (
-        "WITH recent AS (SELECT * FROM orders WHERE id > 5), "
-        "top AS (SELECT * FROM recent) "
-        "SELECT * FROM top t WHERE t.id IN (SELECT order_id FROM payments)"
-    )
-    assert sl.view_sources(sql, schema="public") == ["public.orders", "public.payments"]
-
-
-def test_view_sources_broken_or_empty_definition():
-    assert sl.view_sources("SELEC FROM ((", schema="public") == []
-    assert sl.view_sources("", schema="public") == []
 
 
 def test_database_lineage_from_catalog_rows():
@@ -138,7 +111,12 @@ def test_database_lineage_from_catalog_rows():
         ),
         ("fk", "public", "ghost", "public", "nope", "x", "public", "customers", "id", "1"),
     ]
-    views = [("public", "order_view", "SELECT o.id FROM orders o JOIN customers c ON true")]
+    views = [
+        ("public", "order_view", "public", "orders"),
+        ("public", "order_view", "public", "customers"),
+        ("public", "order_view", "public", "orders"),  # duplicates collapse
+        ("reports", "empty_view", None, None),
+    ]
     assert sl.database_lineage(columns, fks, views) == {
         "tables": {
             "public.customers": {
@@ -161,6 +139,10 @@ def test_database_lineage_from_catalog_rows():
                     "derived_from": ["public.orders", "public.customers"],
                 },
                 "columns": {"id": {"type": "bigint"}},
+            },
+            "reports.empty_view": {
+                "origin": {"kind": "view", "derived_from": []},
+                "columns": {},
             },
         }
     }
@@ -343,8 +325,8 @@ def test_the_postgres_introspector_reads_only_the_catalog(monkeypatch):
             sent.append(sql)
             if "information_schema.columns" in sql:
                 return Cursor([("public", "t", "id", "bigint")])
-            if "information_schema.views" in sql:
-                return Cursor([("public", "v", "SELECT id FROM t")])
+            if "pg_rewrite" in sql:
+                return Cursor([("public", "v", "public", "t")])
             return Cursor([])
 
         def __enter__(self):

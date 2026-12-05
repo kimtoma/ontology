@@ -275,16 +275,27 @@ _PG_LINEAGE_COLUMNS_SQL = (
     "SELECT table_schema, table_name, column_name, data_type "
     "FROM information_schema.columns WHERE table_schema " + _PG_USER_SCHEMAS
 )
-_PG_VIEWS_SQL = (
-    "SELECT table_schema, table_name, view_definition FROM information_schema.views "
-    "WHERE table_schema " + _PG_USER_SCHEMAS
+#: Views and materialized views with the relations their rewrite rule depends on, from the
+#: catalog (``pg_rewrite`` -> ``pg_depend``): readable by a non-owner (unlike
+#: ``information_schema.views.view_definition``) and every name already schema-qualified. A
+#: view that reads nothing comes back once with NULL dependencies.
+_PG_VIEW_DEPS_SQL = (
+    "SELECT DISTINCT vn.nspname, v.relname, dn.nspname, d.relname "
+    "FROM pg_class v JOIN pg_namespace vn ON vn.oid = v.relnamespace "
+    "LEFT JOIN pg_rewrite r ON r.ev_class = v.oid "
+    "LEFT JOIN pg_depend dep ON dep.objid = r.oid "
+    "AND dep.classid = 'pg_rewrite'::regclass AND dep.refclassid = 'pg_class'::regclass "
+    "AND dep.refobjid <> v.oid "
+    "LEFT JOIN pg_class d ON d.oid = dep.refobjid AND d.relkind IN ('r', 'v', 'm', 'p', 'f') "
+    "LEFT JOIN pg_namespace dn ON dn.oid = d.relnamespace "
+    "WHERE v.relkind IN ('v', 'm') AND vn.nspname " + _PG_USER_SCHEMAS
 )
 
 
 def _postgres_lineage(conn: dict[str, Any]) -> dict[str, Any]:
     """Lineage of a Postgres database from catalog queries only (no row is read): every
     table's columns and pg types, foreign keys (:func:`_pg_foreign_keys`) and views with the
-    tables their definition reads. Same connection and timeouts as :func:`_postgres_schema`."""
+    tables the view depends on (``pg_depend``). Same connection and timeouts as :func:`_postgres_schema`."""
     import psycopg
 
     from ontology import source_lineage
@@ -301,10 +312,10 @@ def _postgres_lineage(conn: dict[str, Any]) -> dict[str, Any]:
         options=f"-c statement_timeout={timeout_ms}",
     ) as pg_conn:
 
-        def fetch(sql: str, order: str) -> list[Any]:
+        def fetch(sql: str, order: str, schema_col: str = "table_schema") -> list[Any]:
             args: list[Any] = []
             if schemas:
-                sql += " AND table_schema = ANY(%s)"
+                sql += f" AND {schema_col} = ANY(%s)"
                 args.append(schemas)
             return pg_conn.execute(sql + order, args).fetchall()
 
@@ -315,8 +326,8 @@ def _postgres_lineage(conn: dict[str, Any]) -> dict[str, Any]:
             )
         ]
         views = [
-            (str(schema), str(name), definition)
-            for schema, name, definition in fetch(_PG_VIEWS_SQL, "")
+            tuple(None if v is None else str(v) for v in row)
+            for row in fetch(_PG_VIEW_DEPS_SQL, " ORDER BY 1, 2, 3, 4", "vn.nspname")
         ]
         fks = _pg_foreign_keys(pg_conn, schemas)
     return source_lineage.database_lineage(columns, fks, views)
