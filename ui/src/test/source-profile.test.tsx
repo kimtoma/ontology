@@ -152,6 +152,41 @@ describe("Source profile panel", () => {
     expect(await within(panel).findByText("Lineage is not available for this type of database.")).toBeInTheDocument()
   })
 
+  it("shows the grade and reason of database columns and keeps flagged columns without a row", async () => {
+    const db: SourceProfile = {
+      source: "d", kind: "database",
+      tables: [{ name: "public.customers", rows: null, origin: { kind: "table" }, derived_from: [],
+                 columns: [{ name: "name", type: "text", concepts: [], grade: "C", rule: "name" }] }],
+      flagged_elsewhere: [{ table: "legacy", column: "jumin", grade: "R", rule: "rrn" }],
+    }
+    mockFetch({ "GET /sources": { sources: [SRC("d", "database", grade())] }, "GET /sources/d/profile": db })
+    const { panel } = await openPanel("d")
+    const row = (await within(panel).findByText("name", { selector: "div" })).closest("tr") as HTMLElement
+    expect(within(row).getByText("Person name")).toBeInTheDocument()
+    expect(within(panel).getAllByRole("columnheader", { name: "Grade" })).toHaveLength(2)
+    expect(within(panel).getByText("legacy")).toBeInTheDocument()
+    expect(within(panel).getByText("jumin")).toBeInTheDocument()
+  })
+
+  it("explains why a table was skipped and when the profile is stale, in words", async () => {
+    const skipped: ProfileTable = { name: "big", rows: null, origin: { kind: "file", file: "big.csv" }, derived_from: [], columns: [], skipped: "timeout" }
+    mockFetch({
+      "GET /sources": { sources: [SRC("a", "files", grade())] },
+      "GET /sources/a/profile": profile({ tables: [skipped] }),
+    })
+    const { panel } = await openPanel()
+    expect(await within(panel).findByText("This table was skipped at the last build (it took too long).")).toBeInTheDocument()
+  })
+
+  it("says the source changed when the profile is stale", async () => {
+    mockFetch({
+      "GET /sources": { sources: [SRC("a", "files", grade())] },
+      "GET /sources/a/profile": { source: "a", kind: "files", tables: [], unavailable: "stale" },
+    })
+    const { panel } = await openPanel()
+    expect(await within(panel).findByText(/The source changed since the last build with data grades on/)).toBeInTheDocument()
+  })
+
   it("shows the panel in Korean", async () => {
     setLang("ko", false)
     mockFetch({ "GET /sources": { sources: [SRC("a", "files", grade())] }, "GET /sources/a/profile": profile() })

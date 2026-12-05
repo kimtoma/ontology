@@ -37,8 +37,8 @@ function Values({ col }: { col: ProfileColumn }) {
   return (
     <span className="flex flex-wrap gap-1">
       {range && <span className="tabular-nums">{range}</span>}
-      {col.top?.map((v) => (
-        <Badge key={v.value} variant="secondary" className="max-w-40 font-normal">
+      {col.top?.map((v, i) => (
+        <Badge key={i} variant="secondary" className="max-w-40 font-normal">
           <span className="truncate">{v.value}</span><span className="tabular-nums">×{fmtNumber(v.count)}</span>
         </Badge>
       ))}
@@ -74,7 +74,7 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
           {stats && <TableHead>{t("sourceProfile.col.nulls")}</TableHead>}
           {stats && <TableHead>{t("sourceProfile.col.distinct")}</TableHead>}
           {stats && <TableHead>{t("sourceProfile.col.values")}</TableHead>}
-          {stats && <TableHead>{t("sourceProfile.col.grade")}</TableHead>}
+          <TableHead>{t("sourceProfile.col.grade")}</TableHead>
           <TableHead>{t("sourceProfile.col.references")}</TableHead>
           <TableHead>{t("sourceProfile.col.concepts")}</TableHead>
         </TableRow>
@@ -99,13 +99,11 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
             )}
             {stats && <TableCell className="tabular-nums">{c.distinct !== undefined ? fmtNumber(c.distinct) : null}</TableCell>}
             {stats && <TableCell className="whitespace-normal"><Values col={c} /></TableCell>}
-            {stats && (
-              <TableCell className="whitespace-normal">
-                {c.grade && c.rule && (
-                  <div className="grid gap-1"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
-                )}
-              </TableCell>
-            )}
+            <TableCell className="whitespace-normal">
+              {c.grade && c.rule && (
+                <div className="grid gap-1"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
+              )}
+            </TableCell>
             <TableCell className="whitespace-normal break-all">
               {c.references && (
                 <span>
@@ -142,7 +140,7 @@ export function SourceProfileTables({ profile, kind }: { profile: SourceProfile;
             {tb.rows != null && <span className="text-xs font-normal text-muted-foreground">{tn("sourceProfile.rows", tb.rows)}</span>}
           </h4>
           <p className="text-xs text-muted-foreground">{t("sourceProfile.originLabel")}: {originText(tb)}</p>
-          {tb.skipped && <p className="text-xs text-amber-900">{t("sourceProfile.skipped", { reason: tb.skipped })}</p>}
+          {tb.skipped && <p className="text-xs text-amber-900">{t("sourceProfile.skipped", { reason: t(`sourceProfile.skipped.${tb.skipped}` as MessageKey) })}</p>}
           <ColumnsTable table={tb} stats={!database} />
         </div>
       ))}

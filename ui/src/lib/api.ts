@@ -157,7 +157,9 @@ export interface SourceProfile {
   kind: SourceKind
   grade?: SourceGrade
   tables: ProfileTable[]
-  unavailable?: "not_built" | "no_introspector" | "unreachable"
+  unavailable?: "not_built" | "stale" | "no_introspector" | "unreachable"
+  /** Flagged columns of the grade findings that no row of `tables` carries. */
+  flagged_elsewhere?: { table: string; column: string; grade: GradeCode; rule: string }[]
 }
 
 /* --- runs --------------------------------------------------------------------------------- */

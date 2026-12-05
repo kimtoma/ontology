@@ -14,7 +14,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useT, type MessageKey } from "@/i18n"
 import { useSourceProfile } from "@/hooks/queries"
-import type { GradeCode, Source } from "@/lib/api"
+import type { GradeCode, Source, SourceProfile } from "@/lib/api"
 import { isLower, isStaleUpward, useConfirmGrades } from "@/hooks/use-confirm-grades"
 import { useCan } from "@/lib/auth"
 import { GRADE_CODES } from "@/lib/grade-tone"
@@ -45,7 +45,7 @@ function SourceSheetBody({ source }: { source: Source }) {
   const documents = grade.findings.documents ?? []
   const noFindings = !columns.length && !documents.length
   const structured = source.kind !== "documents"
-  const flagged = columns.length > 0 && (
+  const flaggedTable = (rows: typeof columns) => rows.length > 0 && (
     <Table>
       <TableHeader>
         <TableRow>
@@ -56,7 +56,7 @@ function SourceSheetBody({ source }: { source: Source }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {columns.map((c) => (
+        {rows.map((c) => (
           <TableRow key={`${c.table}.${c.column}.${c.rule}`}>
             <TableCell className="break-all whitespace-normal">{c.table}</TableCell>
             <TableCell className="break-all whitespace-normal">{c.column}</TableCell>
@@ -67,6 +67,7 @@ function SourceSheetBody({ source }: { source: Source }) {
       </TableBody>
     </Table>
   )
+  const flagged = flaggedTable(columns)
   const note = source.kind === "database" ? "database" : source.kind === "documents" ? "documents" : "files"
   return (
     <>
@@ -113,7 +114,7 @@ function SourceSheetBody({ source }: { source: Source }) {
             </div>
           )}
         </section>
-        {structured && <ProfileSection source={source} fallback={flagged || null} />}
+        {structured && <ProfileSection source={source} fallback={flagged || null} renderFlagged={flaggedTable} />}
         <section className="grid gap-2">
           <h3 className="text-sm font-medium">{t("sourceSheet.findings")}</h3>
           {structured ? null : flagged}
@@ -147,9 +148,14 @@ function SourceSheetBody({ source }: { source: Source }) {
   )
 }
 
-/** The columns of a structured source (summary + lineage + concepts); when the answer is
+/** The columns of a structured source (summary + lineage + concepts, the grade's reason in
+    each row); flagged columns the answer has no row for follow it, and when the answer is
     missing or empty, the flagged columns of the grade findings take its place. */
-function ProfileSection({ source, fallback }: { source: Source; fallback: ReactNode }) {
+function ProfileSection({ source, fallback, renderFlagged }: {
+  source: Source
+  fallback: ReactNode
+  renderFlagged: (rows: NonNullable<SourceProfile["flagged_elsewhere"]>) => ReactNode
+}) {
   const t = useT()
   const q = useSourceProfile(source.name)
   const profile = q.data
@@ -164,6 +170,7 @@ function ProfileSection({ source, fallback }: { source: Source; fallback: ReactN
       )}
       {q.isError && <p className="text-xs text-muted-foreground" role="alert">{t("sourceProfile.error")}</p>}
       {profile && shown && <SourceProfileTables profile={profile} kind={source.kind} />}
+      {profile && shown && renderFlagged(profile.flagged_elsewhere ?? [])}
       {profile && !shown && profile.unavailable && (
         <p className="text-xs text-muted-foreground">{t(`sourceProfile.unavailable.${profile.unavailable}` as MessageKey)}</p>
       )}
