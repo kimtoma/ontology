@@ -711,17 +711,17 @@ class AgentService:
         except VerifyError as exc:
             raise ToolError(exc.status, exc.code, exc.message) from exc
         if found.get("reason") == "model_not_allowed":  # grade routing refused the model call
-            self._audit_refusal(token, view)
+            self._audit_refusal(token, view, found.get("revision"))
         return found
 
-    def _audit_refusal(self, token: AgentToken, view: Any) -> None:
+    def _audit_refusal(self, token: AgentToken, view: Any, revision: int | None = None) -> None:
         """One ``model.refused`` row for a claim check the router refused (best effort: the
         verdict is already computed)."""
         from ontology import model_route
         from ontology.web.projects import audit
 
         try:
-            grade = model_route.project_grade(view, self.api.settings)
+            grade = model_route.data_grade(view, self.api.settings, revision=revision)
             audit(
                 view.store,
                 "model.refused",

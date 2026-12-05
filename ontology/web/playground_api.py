@@ -376,8 +376,9 @@ def _routes(
             raise _api_error(exc) from exc
 
     def data_grade(view: ProjectStore) -> str:
-        """The project's data grade ("" with routing off)."""
-        return model_route.project_grade(view, api.settings)
+        """The grade of the data the project's snapshot may expose ("" with routing off):
+        sources registered now plus those only the latest snapshot still holds."""
+        return model_route.data_grade(view, api.settings)
 
     def require_embeddable(ctx: ProjectContext) -> str:
         """The project's data grade; 403 ``embedding_not_allowed`` (audited as
@@ -718,7 +719,7 @@ def _routes(
             return ""
         source = next((x for x in view.list_sources() if x.catalog_database_id == target_db), None)
         if source is None:
-            return model_route.project_grade(view, api.settings)
+            return model_route.data_grade(view, api.settings)
         return model_route.source_grade(view, api.settings, source)
 
     def sql_target(view: ProjectStore, name: str | None) -> str:

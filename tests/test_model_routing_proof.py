@@ -497,3 +497,72 @@ def test_routing_off_sends_everything_external_and_leaves_no_marker(make, what):
     assert up.external > 0, up.calls
     assert not (h.settings.home / "run" / "grade-scope").exists()
     assert h.refused_rows() == []
+
+
+# --- 9. a source removed after the build: the snapshot still holds its data -----------------
+
+
+def test_removed_source_does_not_lower_the_grade_of_the_snapshot(make):
+    h, up = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    view = h.api.store.project()
+    view.delete_source(view.get_source("hanbit").id)  # what DELETE /sources/hanbit does
+    up.reset()
+    res = h.chat()
+    assert res.status_code == 200, res.text
+    assert up.external == 0, up.calls
+
+
+def test_all_sources_removed_snapshot_grade_still_applies(make):
+    h, up = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "C"})
+    view = h.api.store.project()
+    for s in view.list_sources():
+        view.delete_source(s.id)
+    up.reset()
+    h.verify_console()
+    assert up.external == 0, up.calls
+
+
+def test_data_grade_uses_current_grade_of_registered_sources_without_a_rebuild(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "C"})
+    assert model_route.data_grade(h.api.store, h.settings) == "C"
+    h.grade(**{"hanbit": "S", "hanbit-docs": "S"})  # confirmed lower: no rebuild needed
+    assert model_route.data_grade(h.api.store, h.settings) == "S"
+
+
+def test_data_grade_removed_source_without_a_recorded_grade_is_restricted(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**{"hanbit": "O", "hanbit-docs": "O"})
+    view = h.api.store.project()
+    snap = view.latest_snapshot(with_model=False)
+    assert snap is not None
+    for entry in snap.sources:
+        entry.pop("grade", None)  # built with data grades off
+    with h.api.store._conn() as conn:
+        import json as _json
+
+        conn.execute(
+            "UPDATE ontology_snapshots SET sources_json = ? WHERE project_id = ? AND revision = ?",
+            (_json.dumps(snap.sources), snap.project_id, snap.revision),
+        )
+    for s in view.list_sources():
+        view.delete_source(s.id)
+    assert model_route.data_grade(h.api.store, h.settings) == "R"
+
+
+def test_data_grade_without_snapshot_and_sources_is_public(make):
+    from ontology import model_route
+
+    h, _ = make()
+    view = h.api.store.project()
+    for s in view.list_sources():
+        view.delete_source(s.id)
+    with h.api.store._conn() as conn:
+        conn.execute("DELETE FROM ontology_snapshots")
+    assert model_route.data_grade(h.api.store, h.settings) == "O"

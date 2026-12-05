@@ -1109,7 +1109,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         from ontology import model_route
 
         grade = await run_in_threadpool(
-            lambda: model_route.project_grade(ctx.store, api.settings) or None
+            lambda: model_route.data_grade(ctx.store, api.settings) or None
         )
         try:
             found = await draft(

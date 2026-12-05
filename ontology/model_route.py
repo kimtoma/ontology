@@ -128,6 +128,37 @@ def project_grade(store: Any, settings: Settings, *, project_id: str | None = No
     return grades.max_grade(*[_effective(rows, s.id) for s in sources])
 
 
+def data_grade(
+    store: Any, settings: Settings, *, project_id: str | None = None, revision: int | None = None
+) -> str:
+    """The grade of the data a request that reads a snapshot may expose: the highest of
+    :func:`project_grade` (sources registered now, current grade) and every snapshot source
+    that is no longer registered (its recorded grade, ``R`` when it has none). The snapshot is
+    the given *revision*, else the project's latest. ``""`` (no query) when routing is off.
+
+    Snapshot entries carry the source name only, so a source counts as still registered when a
+    source of that name exists now."""
+    if not settings.model_routing:
+        return ""
+    from ontology.store.db import scoped
+
+    view = scoped(store, project_id)
+    found = [project_grade(store, settings, project_id=project_id)]
+    snap = (
+        view.get_snapshot(int(revision), with_model=False)
+        if revision is not None
+        else view.latest_snapshot(with_model=False)
+    )
+    if snap is not None:
+        registered = {s.name for s in view.list_sources()}
+        for entry in snap.sources:
+            if str(entry.get("name", "")) in registered:
+                continue
+            recorded = str(entry.get("grade") or "")
+            found.append(normalize(recorded) if recorded else grades.TOP)
+    return grades.max_grade(*found)
+
+
 def source_grade(store: Any, settings: Settings, source: Any) -> str:
     """The effective grade of one source (``R`` when unconfirmed); ``""`` when routing is off."""
     if not settings.model_routing:

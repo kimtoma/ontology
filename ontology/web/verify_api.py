@@ -63,9 +63,10 @@ def make_judge(llm: Any) -> core.Judge:
     return judge
 
 
-def llm_of(api: Any, project: Any = None) -> Any:
+def llm_of(api: Any, project: Any = None, revision: int | None = None) -> Any:
     """The chat client for a claim check (tests set ``api.verify_llm_factory``). With
-    routing on it declares the data grade of *project* (a view); without a project the
+    routing on it declares the data grade of *project* (a view) for the snapshot *revision*
+    (default: the latest), see :func:`ontology.model_route.data_grade`; without a project the
     call stays undeclared, which the router treats as Restricted."""
     factory = getattr(api, "verify_llm_factory", None)
     if factory is not None:
@@ -74,7 +75,7 @@ def llm_of(api: Any, project: Any = None) -> Any:
     if project is not None and api.settings.model_routing:
         from ontology import model_route
 
-        grade = model_route.project_grade(api._view(project), api.settings)
+        grade = model_route.data_grade(api._view(project), api.settings, revision=revision)
     return llm_for(api.settings, grade=grade)
 
 
@@ -111,7 +112,7 @@ def verify_claim(
         envelope,
         text,
         ids,
-        judge or make_judge(llm_of(api, project)),
+        judge or make_judge(llm_of(api, project, head.revision)),
         revision=head.revision,
     )
 
@@ -177,7 +178,7 @@ def add_verify_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         if found.get("reason") == "model_not_allowed":  # grade routing refused the model call
             from ontology import model_route
 
-            grade = model_route.project_grade(ctx.store, api.settings)
+            grade = model_route.data_grade(ctx.store, api.settings, revision=found.get("revision"))
             ctx.audit_refusal(api.settings, grade, "model_not_allowed", "verify")
         ctx.audit(
             "claim.verify",

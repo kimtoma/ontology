@@ -100,7 +100,7 @@ def execute(
             _, model = api.snapshot(revision, project=view)
         except Exception:  # fabricated-citation check unavailable: the run still scores
             model = None
-        judge = make_judge(llm_of(api, view))
+        judge = make_judge(llm_of(api, view, revision))
         streak = 0
         refused = False
         for item in items:
@@ -188,7 +188,7 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         def record() -> None:
             from ontology import model_route
 
-            grade = model_route.project_grade(ctx.store, api.settings)
+            grade = model_route.data_grade(ctx.store, api.settings)
             ctx.audit_refusal(api.settings, grade, "model_not_allowed", "eval")
 
         return record
