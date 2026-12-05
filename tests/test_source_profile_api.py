@@ -248,6 +248,35 @@ def test_inferred_reference_is_merged_unless_a_declared_one_exists(env, tmp_path
     assert ref == {"table": "teams", "column": "name"}
 
 
+def test_real_snapshot_shape_fk_origin_is_not_an_attribute(env, tmp_path):
+    """Trimmed from a real snapshot: uuid ids, the FK column carries no ``attr-`` property, the
+    ``fk-<target attribute id>-<n>`` property names the attribute it points at."""
+    _files_source(env, tmp_path)
+    cls, prop = m.OClass, m.OProperty
+    model = m.MergedOntology(name="x", base="http://x/")
+    persons = "term-5e7e3465-a1c7-4e0e-8b70-36e67c380d8e"
+    teams = "term-28d36b0d-eab1-455b-931b-9e7a77a4db71"
+    model.classes = {
+        persons: cls(persons, "Persons", "structured", term_id="p"),
+        teams: cls(teams, "Teams", "structured", term_id="t"),
+    }
+    tid = "73232c35-ecf8-4224-84ed-87a47d80bb6f"
+    model.properties = {
+        f"attr-{tid}": prop(
+            f"attr-{tid}", "datatype", "id", teams, "xsd:integer", "structured",
+            source_column="public.teams.id", owner="hanbit",
+        ),
+        f"fk-{tid}-0": prop(
+            f"fk-{tid}-0", "object", "team_id refers to Teams", persons, teams, "semantic_fk",
+            source_column="public.people.team_id", owner="hanbit",
+        ),
+    }  # fmt: skip
+    _save(env, model)
+    col = _col(_get(env.admin).json(), "people", "team_id")
+    assert col["references"] == {"table": "teams", "column": "id", "inferred": True}
+    assert col["concepts"] == [{"id": persons, "label": "Persons", "kind": "term"}]
+
+
 def test_publish_approval_serves_concepts_of_the_published_revision(env, tmp_path):
     _files_source(env, tmp_path)
     _save(env, _model(label="공개된 개념"))

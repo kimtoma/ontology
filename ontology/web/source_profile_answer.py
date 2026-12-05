@@ -12,7 +12,6 @@ unless a declared one exists for the column. Only file names reach the answer (n
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from ontology import source_profiles
@@ -84,7 +83,11 @@ def _inferred(
         if p.source != "semantic_fk" or p.owner != source:
             continue
         origin = resolve.get(p.source_column)
-        target_attr = attrs.get("attr-" + re.sub(r"-\d+$", "", p.local[3:]))
+        # ``fk-<target attribute id>-<n>``: the engine names the FK after the attribute it
+        # points at; the attribute must live in the property's range Term.
+        target_attr = attrs.get("attr-" + p.local[3:].rsplit("-", 1)[0])
+        if target_attr is not None and target_attr.domain != p.range:
+            target_attr = None
         target = resolve.get(target_attr.source_column) if target_attr else None
         if origin and target:
             out.setdefault(origin, {"table": target[0], "column": target[1], "inferred": True})
@@ -117,9 +120,13 @@ def profile_answer(
     by_column: dict[str, list[dict[str, str]]] = {}
     inferred: dict[tuple[str, str], dict[str, Any]] = {}
     if model is not None:
-        for p in model.properties.values():
-            if p.source == "structured" and p.owner == source.name and p.source_column:
-                by_column[p.source_column] = _term_concepts(model, p.domain)
+        # Foreign-key columns are not attributes in the real model (only ``fk-`` properties
+        # carry their ``source_column``), so they feed the Term that owns the key; an
+        # attribute on the same column wins.
+        for kind in ("semantic_fk", "structured"):
+            for p in model.properties.values():
+                if p.source == kind and p.owner == source.name and p.source_column:
+                    by_column[p.source_column] = _term_concepts(model, p.domain)
         inferred = _inferred(model, source.name, resolve)
     tables = []
     for table in names:
