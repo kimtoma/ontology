@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from ontology import publishing
 from ontology.ontology import evaluation as core
 from ontology.store.evaluation import MAX_ITEMS, DuplicateClaim, RunInProgress, SetFull, new_run_id
 
@@ -182,13 +183,14 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     def store_of(ctx: ProjectContext) -> Any:
         return ctx.store.evaluation()
 
-    def refused_audit(ctx: ProjectContext) -> Callable[[], None]:
+    def refused_audit(ctx: ProjectContext, revision: int) -> Callable[[], None]:
         """What the run calls once when grade routing refuses its model (one audit row)."""
 
         def record() -> None:
             from ontology import model_route
 
-            grade = model_route.data_grade(ctx.store, api.settings)
+            # the grade of the revision the run scored (the published one with approval on)
+            grade = model_route.data_grade(ctx.store, api.settings, revision=revision)
             ctx.audit_refusal(api.settings, grade, "model_not_allowed", "eval")
 
         return record
@@ -300,7 +302,9 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     def start_run(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("playground.manage")
         store = swept(ctx)
-        revision = ctx.store.latest_revision()
+        # the revision consumers read: the latest, or the published one with approval on
+        head = publishing.served_head(ctx.store)
+        revision = head.revision if head is not None else None
         if revision is None:
             raise ApiError(400, "not_built", "build the project first: there is no revision")
         total = len(store.list_items())
@@ -326,7 +330,7 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
                 raise
             thread = threading.Thread(
                 target=execute,
-                args=(api, ctx.store, run_id, revision, cancel, refused_audit(ctx)),
+                args=(api, ctx.store, run_id, revision, cancel, refused_audit(ctx, revision)),
                 name=f"eval-{run_id}",
                 daemon=True,
             )

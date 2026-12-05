@@ -118,6 +118,38 @@ def served_revision(view: ProjectStore) -> int | None:
     return NOTHING_SERVED if published is None else published
 
 
+def served_head(view: ProjectStore) -> Any:
+    """The snapshot (without model) consumers read by default: the latest while approval is
+    off, the published one while on. None when there is none (an empty project, or approval
+    on with nothing published, or a published pointer that names no snapshot: fail closed,
+    never a candidate)."""
+    served = served_revision(view)
+    if served is None:
+        return view.latest_snapshot(with_model=False)
+    if served == NOTHING_SERVED:
+        return None
+    return view.get_snapshot(served, with_model=False)
+
+
+def is_served(view: ProjectStore, revision: int) -> bool:
+    """*revision* exists and a consumer may be told about it: always while approval is off,
+    else only a revision that was published once (``published_at`` set)."""
+    snap = view.get_snapshot(revision, with_model=False)
+    if snap is None:
+        return False
+    if not view.get_publish_state()[0]:
+        return True
+    return bool(snap.published_at)
+
+
+def served_revisions(view: ProjectStore) -> set[int] | None:
+    """The revisions a consumer may be told about (None: every one, approval off)."""
+    if not view.get_publish_state()[0]:
+        return None
+    latest = view.latest_revision() or 0
+    return {s.revision for s in view.list_snapshots(limit=max(latest, 1)) if s.published_at}
+
+
 def _made(creator: Creator, actor: Actor) -> bool:
     if creator.user_id:
         return actor.user_id is not None and actor.user_id == creator.user_id

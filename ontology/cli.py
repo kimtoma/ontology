@@ -1115,12 +1115,15 @@ def runs_table(limit: int = 20) -> None:
 
 
 def ontology_summary(revision: int | None = None) -> None:
-    """Show an ontology snapshot (default: the latest): revision, sources and counts
+    """Show an ontology snapshot (default: the one consumers read: the latest, or the
+    published revision while publish approval is on): revision, sources and counts
     (``onto ontology [--revision N]``)."""
+    from ontology import publishing
+
     settings = _settings()
     store = _store(settings)
     snap = (
-        store.latest_snapshot(with_model=False)
+        publishing.served_head(store)
         if revision is None
         else store.get_snapshot(revision, with_model=False)
     )

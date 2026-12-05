@@ -44,6 +44,7 @@ route) are added to the ``/api`` router by :func:`add_management_routes`.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
@@ -60,7 +61,7 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ontology import __version__
+from ontology import __version__, publishing
 from ontology.playground.sparql import DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_CHARS, SparqlError
 from ontology.store.agent_tokens import (
     AgentToken,
@@ -153,7 +154,10 @@ def compute_basis(api: Api, view: ProjectStore, rev: int | None) -> dict[str, An
     # an older revision: the freshness compares the inputs with the *last* build, so a
     # source rebuilt after that revision was made no longer matches what is served
     if created and rev is not None:
-        latest = view.latest_revision()
+        # approval on: the published revision is the newest one an agent may know of, so a
+        # rebuilt source is no hint at an unpublished candidate
+        served = publishing.served_revision(view)
+        latest = view.latest_revision() if served is None else served
         if latest is not None and rev < latest:
             served = _parse_ts(created)
             for r in rows:
@@ -573,8 +577,13 @@ class AgentService:
             raise ToolError(404, "unknown_project", "this token's project is gone") from exc
 
     def latest_revision(self, token: AgentToken | None = None) -> int | None:
+        """The newest revision an agent is told about: the latest, or the published one
+        while publish approval is on (None: nothing is served yet)."""
         view = self.project(token) if token is not None else self.api.store.project()
-        return view.latest_revision()
+        served = publishing.served_revision(view)
+        if served is None:
+            return view.latest_revision()
+        return None if served == publishing.NOTHING_SERVED else served
 
     def run_tool(self, token: AgentToken, name: str, arguments: Any) -> dict[str, Any]:
         """*name*'s result (always with ``revision``); :class:`ToolError` for a domain
@@ -638,7 +647,11 @@ class AgentService:
             raise ToolError(
                 403, "revision_pinned", f"this token is pinned to revision {pin} (asked {asked})"
             )
-        return asked if asked is not None else pin
+        found = asked if asked is not None else pin
+        if found is not None and not publishing.is_served(self.project(token), found):
+            # a revision that was never published answers like one that does not exist
+            raise ToolError(404, "unknown_revision", f"unknown revision {found}")
+        return found
 
     def _served(self, token: AgentToken) -> int | None:
         return token.revision_pin if token.revision_pin is not None else self.latest_revision(token)
@@ -649,9 +662,11 @@ class AgentService:
         view = self.project(token)
         if token.revision_pin is not None:
             snap = view.get_snapshot(token.revision_pin, with_model=False)
+            if snap is not None and not publishing.is_served(view, snap.revision):
+                snap = None
             rows = [revision_row(view, snap)] if snap is not None else []
         else:
-            rows = revision_list(view, args.limit)
+            rows = revision_list(view, args.limit, consumer=True)
         return {"revision": self._served(token), "revisions": rows}
 
     def _tool_get_ontology_summary(self, token: AgentToken, args: SummaryArgs) -> dict[str, Any]:
@@ -754,7 +769,11 @@ class AgentService:
         )
 
     def _tool_list_exports(self, token: AgentToken, args: ExportsArgs) -> dict[str, Any]:
-        exports = export_listing(self.api.settings, self.project(token))
+        view = self.project(token)
+        exports = export_listing(self.api.settings, view)
+        allowed = publishing.served_revisions(view)
+        if allowed is not None:  # approval on: never a folder of an unpublished revision
+            exports = [e for e in exports if e["revision"] in allowed]
         if token.revision_pin is not None:
             exports = [e for e in exports if e["revision"] == token.revision_pin]
         return {"revision": self._served(token), "exports": exports}
@@ -844,7 +863,8 @@ class AgentService:
                 "revision. "
             )
         elif latest is not None:
-            text += f"The latest revision is r{latest}; tools answer from it by default. "
+            kind = "published" if publishing.served_revision(self.project(token)) else "latest"
+            text += f"The {kind} revision is r{latest}; tools answer from it by default. "
         else:
             text += "No ontology has been built yet. "
         mode = write_mode(token.scopes)
@@ -1164,8 +1184,16 @@ def build_router(service: AgentService) -> APIRouter:
                         f"this token is pinned to revision {token.revision_pin}",
                     )
             try:
+                view = service.project(token)
+                allowed = await anyio.to_thread.run_sync(publishing.served_revisions, view)
                 resp = await anyio.to_thread.run_sync(
-                    export_zip_response, service.api.settings, rev, service.project(token)
+                    functools.partial(
+                        export_zip_response,
+                        service.api.settings,
+                        rev,
+                        view,
+                        only_revisions=allowed,
+                    )
                 )
             except ApiError as exc:
                 return _error(exc.status, exc.error, exc.detail)
@@ -1383,10 +1411,7 @@ def add_management_routes(router: APIRouter, api: Api, ctx_dep: Any = None) -> N
         name = " ".join(req.name.split())
         if not name:
             raise ApiError(400, "invalid_request", "name: must not be blank")
-        if (
-            req.revision_pin is not None
-            and ctx.store.get_snapshot(req.revision_pin, with_model=False) is None
-        ):
+        if req.revision_pin is not None and not publishing.is_served(ctx.store, req.revision_pin):
             raise ApiError(404, "unknown_revision", f"unknown revision {req.revision_pin}")
         try:
             scopes = normalize_scopes(req.scopes)

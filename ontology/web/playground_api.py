@@ -52,7 +52,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
-from ontology import model_route
+from ontology import model_route, publishing
 from ontology.playground.checks import (
     CheckError,
     CheckStore,
@@ -376,9 +376,11 @@ def _routes(
             raise _api_error(exc) from exc
 
     def data_grade(view: ProjectStore) -> str:
-        """The grade of the data the project's snapshot may expose ("" with routing off):
-        sources registered now plus those only the latest snapshot still holds."""
-        return model_route.data_grade(view, api.settings)
+        """The grade of the data the project's served snapshot may expose ("" with routing
+        off): sources registered now plus those only that snapshot still holds. The served
+        snapshot is the one the chat reads (the latest, or the published revision while
+        publish approval is on), so a candidate's sources never set the grade."""
+        return model_route.data_grade(view, api.settings, revision=publishing.served_revision(view))
 
     def require_embeddable(
         ctx: ProjectContext, grade: str | None = None, what: str = "chat"
@@ -606,7 +608,7 @@ def _routes(
         return CheckStore(api.store, ctx.store.id)
 
     def listed(ctx: ProjectContext) -> dict[str, Any]:
-        head = ctx.store.latest_snapshot(with_model=False)
+        head = publishing.served_head(ctx.store)  # what the next run would score
         revision = head.revision if head is not None else None
         found = checks_of(ctx).list()
         for c in found:
@@ -725,7 +727,7 @@ def _routes(
             return ""
         source = next((x for x in view.list_sources() if x.catalog_database_id == target_db), None)
         if source is None:
-            return model_route.data_grade(view, api.settings)
+            return data_grade(view)
         return model_route.source_grade(view, api.settings, source)
 
     def sql_target(view: ProjectStore, name: str | None) -> str:

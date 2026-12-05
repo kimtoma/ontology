@@ -468,13 +468,16 @@ class Api:
         self, revision: int | None = None, *, project: ProjectStore | None = None
     ) -> tuple[Any, Any]:
         """``(Snapshot without model, MergedOntology)`` of the project's *revision*
-        (default: its latest; *project* None = the default project), parsed once per
-        snapshot; 404 ``no_snapshot`` before the first build."""
+        (default: what consumers read, :func:`ontology.publishing.served_head`: its latest,
+        or its published revision while publish approval is on; *project* None = the default
+        project), parsed once per snapshot; 404 ``no_snapshot`` before the first build (or
+        the first publication)."""
+        from ontology import publishing
         from ontology.ontology.model import MergedOntology
 
         view = self._view(project)
         head = (
-            view.latest_snapshot(with_model=False)
+            publishing.served_head(view)
             if revision is None
             else view.get_snapshot(revision, with_model=False)
         )
@@ -601,8 +604,9 @@ class Api:
         return "local"
 
     def latest_model(self, project: ProjectStore | None = None) -> tuple[int, Any]:
-        """``(revision, model)`` of the project's latest snapshot (the playground's scope;
-        *project* None = the default project)."""
+        """``(revision, model)`` of the project's served snapshot (the playground's scope:
+        the latest, or the published revision while approval is on; *project* None = the
+        default project)."""
         head, model = self.snapshot(project=project)
         return head.revision, model
 
@@ -1208,7 +1212,9 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         from ontology.web.revisions import diff
 
         view = ctx.store
-        new_head, new = api.snapshot(to, project=view)
+        # the diff is for people reviewing: its default is the newest revision, a candidate
+        # included (not the published one the other reads default to)
+        new_head, new = api.snapshot(view.latest_revision() if to is None else to, project=view)
         if from_ is None:
             from_ = view.previous_revision(new_head.revision)
         old_head = old = None
@@ -1548,11 +1554,20 @@ def concept_body(
         raise ApiError(404, "unknown_concept", f"unknown concept {concept_id!r}")
     view = api._view(project)
     status = trust.concept_status(model, concept_id, trust.load_confirmed(view, head.revision))
+    decisions = concept_decisions(view, concept_id)
+    if view.get_publish_state()[0]:
+        # a decision applied into a newer revision is that revision's: a reader of an older
+        # (published) one is not told about it, nor that the newer revision exists
+        decisions = [
+            d
+            for d in decisions
+            if d["applied_revision"] is None or d["applied_revision"] <= head.revision
+        ]
     return {
         "revision": head.revision,
         **detail,
         "status": status,
-        "decisions": concept_decisions(view, concept_id),
+        "decisions": decisions,
         # counts only: an agent's proposal is never read as evidence
         **view.agent_proposals().concept_counts(concept_id),
     }
@@ -1599,13 +1614,18 @@ def export_listing(settings: Settings, project: Any) -> list[dict[str, Any]]:
     return out
 
 
-def export_zip_response(settings: Settings, rev: str, project: Any) -> Response:
+def export_zip_response(
+    settings: Settings, rev: str, project: Any, *, only_revisions: set[int] | None = None
+) -> Response:
     """``GET /api/exports/{rev}.zip``: the whole revision folder as one zip, exactly the
     files :func:`export_listing` lists, under ``r0003/``. Blocking: call it from a sync
     route or a worker thread."""
     rev = _export_dir(rev)
     folder = project_exports_dir(settings, project).resolve() / rev
     if not folder.is_dir() or folder.is_symlink():
+        raise ApiError(404, "unknown_export", f"no export {rev}")
+    if only_revisions is not None and int(rev[1:]) not in only_revisions:
+        # outside agents (publish approval on): an unpublished revision's export is not there
         raise ApiError(404, "unknown_export", f"no export {rev}")
     # A re-export of the same revision swaps the folder by rename (export_job._install):
     # a zip that straddles the swap would mix old and new files, so it is built again.
@@ -1988,7 +2008,8 @@ def _job_call(api: Api, req: RunIn, view: ProjectStore, creator: ProjectContext 
     if req.kind == "apply":
         if req.sources or req.resume or req.revision or req.format:
             raise ApiError(400, "invalid_request", "apply takes only `force`")
-        api.snapshot(project=view)  # 404 no_snapshot before a thread starts
+        if view.latest_revision() is None:  # apply works on the latest revision, not the served
+            raise ApiError(404, "no_snapshot", "no ontology yet: run a build (`onto build`)")
         return lambda fn, store: fn(store.project(pid), settings, force=req.force, **who)
     if req.sources or req.resume:
         raise ApiError(400, "invalid_request", "export takes only `revision` and `format`")

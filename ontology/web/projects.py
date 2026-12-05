@@ -408,6 +408,17 @@ def project_dict(api: Api, project: Project) -> dict[str, Any]:
     head = view.latest_snapshot(with_model=False)
     runs = view.list_runs(None, limit=1)
     active = api.runs.busy(project=view.id) is not None or bool(view.active_runs())
+    approval: dict[str, Any] = {}
+    if project.publish_approval:  # the keys exist only while publish approval is on
+        published = project.published_revision
+        latest = head.revision if head else None
+        approval = {
+            "publish_approval": True,
+            "published_revision": published,
+            "candidate_revision": latest
+            if latest is not None and latest > (published or 0)
+            else None,
+        }
     return {
         "id": project.id,
         "slug": project.slug,
@@ -419,6 +430,7 @@ def project_dict(api: Api, project: Project) -> dict[str, Any]:
         "default": view.is_default,
         "latest_revision": head.revision if head else None,
         "latest_revision_at": head.created_at if head else None,
+        **approval,
         "sources": len(view.list_sources()),
         "last_build": _run_brief(view.latest_project_run("build")),
         "last_run": _run_brief(runs[0] if runs else None),

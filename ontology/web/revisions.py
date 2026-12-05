@@ -28,19 +28,51 @@ NODE_FIELDS: tuple[str, ...] = (
 )
 
 
-def revision_list(store: Store, limit: int = 50) -> list[dict[str, Any]]:
-    """Newest first: revision, time, the run that wrote it (and its kind), counts, sources."""
+def revision_list(store: Store, limit: int = 50, *, consumer: bool = False) -> list[dict[str, Any]]:
+    """Newest first: revision, time, the run that wrote it (and its kind), counts, sources.
+    While publish approval is on a row also says ``published`` (the one consumers read),
+    ``candidate`` (newer than it), ``was_published`` and ``created_by``. *consumer*
+    (outside agents): only revisions that were published, and never those extra keys."""
     kinds: dict[str, str] = {}
-    return [revision_row(store, snap, kinds) for snap in store.list_snapshots(limit)]
+    approval, published = store.get_publish_state()
+    if not approval:
+        return [revision_row(store, snap, kinds) for snap in store.list_snapshots(limit)]
+    if consumer:
+        every = store.list_snapshots(max(store.latest_revision() or 0, 1))
+        return [
+            revision_row(store, snap, kinds)
+            for snap in [s for s in every if s.published_at][:limit]
+        ]
+    return [
+        revision_row(store, snap, kinds, approval=True, published=published)
+        for snap in store.list_snapshots(limit)
+    ]
 
 
-def revision_row(store: Store, snap: Any, kinds: dict[str, str] | None = None) -> dict[str, Any]:
-    """One row of :func:`revision_list` for snapshot *snap* (*kinds*: run kind cache)."""
+def revision_row(
+    store: Store,
+    snap: Any,
+    kinds: dict[str, str] | None = None,
+    *,
+    approval: bool = False,
+    published: int | None = None,
+) -> dict[str, Any]:
+    """One row of :func:`revision_list` for snapshot *snap* (*kinds*: run kind cache).
+    *approval*: publish approval is on, *published* is its published revision."""
     kinds = {} if kinds is None else kinds
     if snap.run_id not in kinds:
         run = store.get_run(snap.run_id)
         kinds[snap.run_id] = run.kind if run is not None else ""
+    extra: dict[str, Any] = {}
+    if approval:
+        extra = {
+            "published": snap.revision == published,
+            "candidate": snap.revision > (published or 0),
+            "was_published": bool(snap.published_at),
+            "created_by": snap.created_by,
+        }
     return {
+        **extra,
         "revision": snap.revision,
         "created_at": snap.created_at,
         "run_id": snap.run_id,

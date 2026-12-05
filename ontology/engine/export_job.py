@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ontology import publishing
 from ontology.config import REPO_ROOT, Settings
 from ontology.engine.client import BackendClient
 from ontology.engine.jobs import (
@@ -836,8 +837,10 @@ def run_export(
             f"unknown export format {format!r} (choose {'|'.join(EXPORT_FORMATS)})",
             log_path=log_path,
         )
+    # no revision asked: what consumers read (the latest, or the published revision while
+    # publish approval is on); a person's explicit revision is exported as asked
     head = (
-        store.latest_snapshot(with_model=False)
+        publishing.served_head(store)
         if revision is None
         else store.get_snapshot(revision, with_model=False)
     )
