@@ -230,10 +230,10 @@ class Harness:
         self.writes = getattr(self, "writes", [])
         harness = self
 
-        class Counting(ClientWriter):  # every patch_term makes the backend re-embed the Term
-            def patch_term(self, *a, **k):
+        class Counting(ClientWriter):  # every description write makes the backend re-embed the Term
+            def patch_description(self, *a, **k):
                 harness.writes.append(a)
-                return super().patch_term(*a, **k)
+                return super().patch_description(*a, **k)
 
         return run_apply(
             store, settings, client=self.fx["client"], writer=Counting(self.fx["client"]), **kw

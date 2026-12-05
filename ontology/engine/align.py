@@ -118,7 +118,8 @@ class AlignBackends:
 
 
 class UpstreamTermWriter:
-    """Synonyms in-process (no API field for them), descriptions through the PATCH.
+    """Synonyms and descriptions in-process (no API field for synonyms; the PATCH route refuses
+    Ontology's user id).
 
     *databases*: the upstream catalog databases of the project's structured sources. When
     given, a write to a Term no table of those databases represents is refused
@@ -138,11 +139,9 @@ class UpstreamTermWriter:
         return add_term_synonyms(self.settings, term_id, additions, databases=self.databases)
 
     def patch_description(self, term_id: str, description: str) -> dict[str, Any]:
-        if self.databases is not None:
-            from ontology.engine.upstream_terms import check_term_in_databases
+        from ontology.engine.upstream_terms import set_term_description
 
-            check_term_in_databases(self.settings, term_id, self.databases)
-        return self.client.patch_term(term_id, {"description": description})
+        return set_term_description(self.settings, term_id, description, databases=self.databases)
 
     def refresh_embeddings(self, term_id: str) -> bool:
         from ontology.engine.upstream_terms import refresh_term

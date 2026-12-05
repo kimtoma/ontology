@@ -249,7 +249,11 @@ Ontology uses it in two ways:
 - **Over HTTP** (`engine/client.py`): it creates and updates connections, reads the
   catalog and Terms, fetches the model export (`model.yaml`, the Ossie zip), and relays
   playground NL-to-SQL (`/api/chat/completions`). Every request carries the user header
-  `x-auto-ontology-user-id: ontology`.
+  `x-auto-ontology-user-id: ontology` (the chat route needs it). That id has no role in the
+  engine's user table, so the routes that run `enforce_edit` (`PATCH /api/terms/{id}`) refuse
+  it with 403: Term descriptions, like synonyms, are written in-process through the engine's
+  DAL (`engine/upstream_terms.py` `set_term_description`). The connection and model-export
+  routes Ontology calls check no role.
 - **In-process** (`engine/jobs.py`, `engine/upstream_semantic.py`): it runs ingest, the
   PII/rule replay and semantic compilation by importing `auto_ontology` directly, and it
   creates the pgvector tables at the embedder's dimension. The engine hard-codes 2048

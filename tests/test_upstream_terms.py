@@ -73,6 +73,7 @@ def test_runtime_guard_imports_the_pinned_names(upstream_env):
     up = require_internals()
     assert {"synonyms", "name", "modified", "modified_by"} <= set(up["s"].term.c.keys())
     assert callable(up["refresh_term_embeddings"])
+    assert callable(up["terms_dal"].update_term)
 
 
 def test_store_conn_has_query_write():
@@ -495,3 +496,100 @@ def test_table_with_an_empty_key_column_is_kept(upstream_env, tmp_path):
     for frame in (pd.DataFrame(), pd.DataFrame({"계약id": []})):
         connector.execute.return_value = frame
         assert probe_ascending_distinct_values(connector, "public", "계약", "계약id") == []
+
+
+def test_update_term_signature_and_what_the_route_does_for_a_description():
+    update = _functions("dal/terms.py")["update_term"]
+    kw = {a.arg for a in update.args.kwonlyargs}
+    assert {"description", "modified_by", "touch"} <= kw
+    # touch=True stamps modified/modified_by; a description-only change is not a rename
+    assert 'values["modified_by"] = modified_by' in _src("dal/terms.py")
+    route = _src("server/terms/router.py")
+    assert "enforce_edit(request, subject)" in route  # why the PATCH route refuses us
+    assert "refresh_dependent_attrs=name_changed" in route
+    assert "name_changed = (\n        content_changed and" in route
+
+
+def test_set_term_description_writes_through_the_dal_in_one_transaction(upstream_env, monkeypatch):
+    from contextlib import contextmanager
+
+    from ontology.engine import upstream_terms as ut
+
+    real = ut.require_internals()
+    log: list = []
+
+    @contextmanager
+    def tx():
+        log.append("begin")
+        yield
+        log.append("commit")
+
+    class Dal:
+        @staticmethod
+        def update_term(term_id, **kw):
+            log.append(("update", term_id, kw))
+            return {
+                "id": term_id,
+                "name": "Contracts",
+                "description": kw["description"],
+                "name_certified": False,
+                "description_certified": False,
+                "owner_id": None,
+                "old_name": "Contracts",
+            }
+
+    monkeypatch.setattr(
+        ut,
+        "require_internals",
+        lambda: {
+            **real,
+            "terms_dal": Dal,
+            "write_transaction": tx,
+            "refresh_term_embeddings": lambda term_id, refresh_dependent_attrs: log.append(
+                ("refresh", term_id, refresh_dependent_attrs)
+            ),
+        },
+    )
+    out = ut.set_term_description(upstream_env, "t1", "def")
+    assert out["description"] == "def" and out["embeddings_refreshed"] is True
+    assert "old_name" not in out
+    assert log == [
+        "begin",
+        ("update", "t1", {"description": "def", "modified_by": "ontology", "touch": True}),
+        "commit",
+        ("refresh", "t1", False),
+    ]
+
+
+def test_set_term_description_refuses_a_foreign_term_and_a_missing_one(upstream_env, monkeypatch):
+    from contextlib import contextmanager
+
+    from ontology.engine import upstream_terms as ut
+
+    real = ut.require_internals()
+    calls: list = []
+
+    class Dal:
+        @staticmethod
+        def update_term(term_id, **kw):
+            calls.append(term_id)
+            return None
+
+    @contextmanager
+    def tx():
+        yield
+
+    monkeypatch.setattr(
+        ut, "require_internals", lambda: {**real, "terms_dal": Dal, "write_transaction": tx}
+    )
+    with pytest.raises(LookupError):
+        ut.set_term_description(upstream_env, "gone", "d")
+    monkeypatch.setattr(
+        ut,
+        "_guard",
+        lambda up, term_id, databases: (_ for _ in ()).throw(ut.TermNotInProject("x")),
+    )
+    calls.clear()
+    with pytest.raises(ut.TermNotInProject):
+        ut.set_term_description(upstream_env, "t2", "d", databases=["db"])
+    assert calls == []

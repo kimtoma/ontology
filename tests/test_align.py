@@ -9,6 +9,7 @@ import pytest
 
 from ontology.config import Settings
 from ontology.engine import align as aj
+from ontology.engine.client import BackendError
 from ontology.engine.jobs import FALLBACK_TERM_PREFIX, JobError
 from ontology.store.alignments import AlignmentStore
 from ontology.store.db import Store
@@ -224,9 +225,11 @@ class FakeClient:
         return copy.deepcopy(getattr(self, "columns", {}).get(table_id, []))
 
     def patch_term(self, term_id, payload):
-        self.patches.append((term_id, payload))
-        self.terms[term_id].update(payload)
-        return {"id": term_id, **payload}
+        # the real route answers 403 to Ontology's user id (no role upstream): the align step
+        # must never PATCH a Term
+        raise BackendError(
+            "PATCH /api/terms/x -> HTTP 403: You do not have permission to edit this"
+        )
 
 
 class ClientWriter:
@@ -255,7 +258,9 @@ class ClientWriter:
 
     def patch_description(self, term_id, description):
         self.calls += 1
-        return self.client.patch_term(term_id, {"description": description})
+        self.client.patches.append((term_id, {"description": description}))
+        self.client.terms[term_id]["description"] = description
+        return {"id": term_id, "description": description}
 
     def refresh_embeddings(self, term_id):
         self.refreshes += 1
@@ -1696,3 +1701,24 @@ def test_retrieval_text_is_independent_of_the_project_database_name():
     assert text("ontology_src_guide__quick") == default
     assert text("ontology_src_guide_d__quick") == default
     assert "guide" not in default[0]
+
+
+def test_real_writer_fills_a_description_in_process_never_through_the_patch(monkeypatch):
+    """Regression: PATCH /api/terms answers 403 to Ontology's user id, so the writer must not
+    call it (a client whose patch_term raises that 403 proves it)."""
+    from ontology.engine import upstream_terms as ut
+
+    seen = []
+    monkeypatch.setattr(
+        ut,
+        "set_term_description",
+        lambda settings, term_id, description, *, databases=None: (
+            seen.append((term_id, description, databases))
+            or {"id": term_id, "description": description}
+        ),
+    )
+    writer = aj.UpstreamTermWriter(object(), FakeClient.__new__(FakeClient), databases=["db_a"])
+    out = writer.patch_description("t1", "def")
+    assert seen == [("t1", "def", ["db_a"])] and out["description"] == "def"
+    with pytest.raises(BackendError, match="403"):
+        writer.client.patch_term("t1", {"description": "x"})

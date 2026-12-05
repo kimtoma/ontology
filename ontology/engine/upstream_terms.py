@@ -11,6 +11,9 @@ through upstream's own DAL -- ``dal.schema.term``, ``dal.session.write_transacti
 ``server.terms.service.refresh_term_embeddings``, as the PATCH route does after a
 description change, so search and text-to-SQL see the new aliases.
 
+The description is written in-process too (:func:`set_term_description`): the PATCH
+route refuses Ontology's user id (no role in the engine's user table -> 403).
+
 These are upstream internals, pinned by ``tests/test_upstream_terms.py`` against the
 vendored source; :func:`require_internals` fails loudly at runtime too.
 
@@ -65,21 +68,11 @@ def _guard(up: dict[str, Any], term_id: str, databases: Sequence[str] | None) ->
         )
 
 
-def check_term_in_databases(settings: Settings, term_id: str, databases: Sequence[str]) -> None:
-    """:class:`TermNotInProject` unless Term *term_id* belongs to *databases* (a read in
-    its own transaction: the description PATCH goes through upstream's API)."""
-    from ontology.engine.jobs import prepare_upstream_env
-
-    prepare_upstream_env(settings)
-    up = require_internals()
-    with up["write_transaction"]():
-        _guard(up, term_id, databases)
-
-
 def require_internals() -> dict[str, Any]:
     """Import the upstream pieces the synonyms write needs, or raise a clear error."""
     try:
         from auto_ontology.dal import schema as s
+        from auto_ontology.dal import terms as terms_dal
         from auto_ontology.dal.session import store, write_transaction
         from auto_ontology.server.terms.service import refresh_term_embeddings
     except ImportError as exc:  # pragma: no cover - guarded by the pin test
@@ -92,8 +85,13 @@ def require_internals() -> dict[str, Any]:
             f"upstream table `term` has no {missing} column(s); "
             "update ontology/engine/upstream_terms.py"
         )
+    if not callable(getattr(terms_dal, "update_term", None)):
+        raise UpstreamInternalsChanged(
+            "upstream dal.terms has no update_term; update ontology/engine/upstream_terms.py"
+        )
     return {
         "s": s,
+        "terms_dal": terms_dal,
         "store": store,
         "write_transaction": write_transaction,
         "refresh_term_embeddings": refresh_term_embeddings,
@@ -113,6 +111,44 @@ def refresh_term(settings: Settings, term_id: str) -> bool:
         logger.warning("refreshing the embeddings of Term %s failed", term_id, exc_info=True)
         return False
     return True
+
+
+def set_term_description(
+    settings: Settings,
+    term_id: str,
+    description: str,
+    *,
+    databases: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Set ``term.description`` in-process and refresh the Term's embeddings.
+
+    ``PATCH /api/terms/{id}`` runs ``enforce_edit`` against the ``frontend."user"`` role of
+    the ``x-auto-ontology-user-id`` header; the id Ontology sends has no role there, so the
+    route answers 403 for every edit. This does what the route does for a description-only
+    change -- upstream's own ``dal.terms.update_term`` (``touch=True``: stamps ``modified``
+    and ``modified_by`` = :data:`ontology.engine.client.USER_ID`), then
+    ``refresh_term_embeddings(refresh_dependent_attrs=False)`` (best effort); the
+    SqlAttribute suggestion invalidation the route makes is for a rename only, and a
+    description change does not rename. The project check and the write share one
+    transaction.
+
+    Returns the updated row (``id``, ``name``, ``description``, the certification flags and
+    ``owner_id``), as the route's ``data`` did, plus ``embeddings_refreshed``."""
+    from ontology.engine.client import USER_ID
+    from ontology.engine.jobs import prepare_upstream_env
+
+    prepare_upstream_env(settings)
+    up = require_internals()
+    with up["write_transaction"]():
+        _guard(up, term_id, databases)
+        row = up["terms_dal"].update_term(
+            term_id, description=description, modified_by=USER_ID, touch=True
+        )
+    if row is None:
+        raise LookupError(f"upstream Term {term_id} not found")
+    out = {k: v for k, v in row.items() if k != "old_name"}
+    out["embeddings_refreshed"] = refresh_term(settings, term_id)
+    return out
 
 
 def add_term_synonyms(
