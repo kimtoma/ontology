@@ -465,19 +465,24 @@ class Api:
     # --- ontology snapshot ---------------------------------------------------------------
 
     def snapshot(
-        self, revision: int | None = None, *, project: ProjectStore | None = None
+        self,
+        revision: int | None = None,
+        *,
+        project: ProjectStore | None = None,
+        pointer: tuple[bool, int | None] | None = None,
     ) -> tuple[Any, Any]:
         """``(Snapshot without model, MergedOntology)`` of the project's *revision*
         (default: what consumers read, :func:`ontology.publishing.served_head`: its latest,
         or its published revision while publish approval is on; *project* None = the default
         project), parsed once per snapshot; 404 ``no_snapshot`` before the first build (or
-        the first publication)."""
+        the first publication). *pointer*: the project's ``get_publish_state()`` when the
+        caller already read it (one read per request)."""
         from ontology import publishing
         from ontology.ontology.model import MergedOntology
 
         view = self._view(project)
         head = (
-            publishing.served_head(view)
+            publishing.served_head(view, pointer)
             if revision is None
             else view.get_snapshot(revision, with_model=False)
         )
@@ -499,13 +504,17 @@ class Api:
         return head, model
 
     def concepts(
-        self, revision: int | None = None, *, project: ProjectStore | None = None
+        self,
+        revision: int | None = None,
+        *,
+        project: ProjectStore | None = None,
+        pointer: tuple[bool, int | None] | None = None,
     ) -> tuple[Any, Any, Any]:
         """``(head, model, ConceptIndex)`` of the project's *revision* (default: its
         latest); the index is computed once per snapshot."""
         from ontology.web.concepts import concept_index
 
-        head, model = self.snapshot(revision, project=project)
+        head, model = self.snapshot(revision, project=project, pointer=pointer)
         key = (head.revision, head.run_id)
         with self._model_lock:
             index = self._concepts.get(key)
@@ -1559,20 +1568,23 @@ def concept_body(
 
     if not CONCEPT_ID_RE.fullmatch(concept_id):
         raise ApiError(400, "invalid_concept_id", f"invalid concept id {concept_id!r}")
-    head, model, index = api.concepts(revision, project=project)
+    view = api._view(project)
+    pointer = view.get_publish_state()  # one read of the published pointer for the request
+    head, model, index = api.concepts(revision, project=project, pointer=pointer)
     detail = concept_detail(model, concept_id, index)
     if detail is None:
         raise ApiError(404, "unknown_concept", f"unknown concept {concept_id!r}")
-    view = api._view(project)
     status = trust.concept_status(model, concept_id, trust.load_confirmed(view, head.revision))
     decisions = concept_decisions(view, concept_id)
-    if view.get_publish_state()[0]:
+    if pointer[0]:
         # a decision applied into a newer revision is that revision's: a reader of an older
-        # (published) one is not told about it, nor that the newer revision exists
+        # (published) one is not told that the newer revision exists, so it shows as still
+        # pending (an apply cannot be inferred from it)
         decisions = [
-            d
+            {**d, "applied_revision": None}
+            if d["applied_revision"] is not None and d["applied_revision"] > head.revision
+            else d
             for d in decisions
-            if d["applied_revision"] is None or d["applied_revision"] <= head.revision
         ]
     return {
         "revision": head.revision,

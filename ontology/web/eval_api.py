@@ -395,9 +395,9 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         head = publishing.served_head(ctx.store)
         revision = head.revision if head is not None else None
         asked = (body or {}).get("revision")
-        if asked is not None:
-            st = publishing.state(ctx.store)
-            allowed = {st.published, st.candidate} - {None} if st.approval else set()
+        st = publishing.state(ctx.store) if asked is not None else None
+        if st is not None and st.approval:  # with approval off the field is ignored, as ever
+            allowed = {st.published, st.candidate} - {None}
             if isinstance(asked, bool) or asked not in allowed:
                 raise ApiError(
                     400,

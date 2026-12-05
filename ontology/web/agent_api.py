@@ -687,10 +687,13 @@ class AgentService:
         return {k: found[k] for k in ("revision", "items", "total")}
 
     def _tool_get_concept(self, token: AgentToken, args: ConceptArgs) -> dict[str, Any]:
+        # argument errors first (as ever), then the revision (an unknown or unpublished one)
+        if args.id and not CONCEPT_ID_RE.fullmatch(args.id):
+            raise ToolError(400, "invalid_concept_id", f"invalid concept id {args.id!r}")
+        if not args.id and not args.name:
+            raise ToolError(400, "invalid_arguments", "give the concept's id or name")
         revision = self._revision(token, args.revision)
         if args.id:
-            if not CONCEPT_ID_RE.fullmatch(args.id):
-                raise ToolError(400, "invalid_concept_id", f"invalid concept id {args.id!r}")
             return concept_body(self.api, args.id, revision, project=self.project(token))
         if not args.name:
             raise ToolError(400, "invalid_arguments", "give the concept's id or name")
@@ -1410,7 +1413,10 @@ def add_management_routes(router: APIRouter, api: Api, ctx_dep: Any = None) -> N
         name = " ".join(req.name.split())
         if not name:
             raise ApiError(400, "invalid_request", "name: must not be blank")
-        if req.revision_pin is not None and not publishing.is_served(ctx.store, req.revision_pin):
+        if req.revision_pin is not None and (
+            ctx.store.get_snapshot(req.revision_pin, with_model=False) is None
+            or not publishing.is_served(ctx.store, req.revision_pin)
+        ):
             raise ApiError(404, "unknown_revision", f"unknown revision {req.revision_pin}")
         try:
             scopes = normalize_scopes(req.scopes)

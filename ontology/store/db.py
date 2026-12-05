@@ -1542,6 +1542,11 @@ class ProjectNotFound(LookupError):
     """No project with that id or slug."""
 
 
+class ApprovalUnchanged(ValueError):
+    """``set_publish_approval``: the project was already in the requested state (another
+    request switched it first); nothing was written."""
+
+
 class ProjectNotArchived(ValueError):
     """The project to delete is not archived (it was unarchived meanwhile)."""
 
@@ -2464,7 +2469,8 @@ class Store:
         """Switch publish approval on or off in one transaction. On: the published revision
         becomes the latest (None: no revision yet). Off: the pointer is cleared. Either way
         every revision without ``published_at`` is stamped (it was served while approval was
-        off, or is served history now). Returns the published revision after the switch."""
+        off, or is served history now). Returns the published revision after the switch; raises
+        :class:`ApprovalUnchanged` (nothing written) when it already is in that state."""
         pid = self._pid(project_id)
         with self._immediate() as conn:
             if conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone() is None:
@@ -2473,10 +2479,15 @@ class Store:
                 "SELECT max(revision) FROM ontology_snapshots WHERE project_id = ?", (pid,)
             ).fetchone()[0]
             published = int(latest) if enabled and latest is not None else None
-            conn.execute(
-                "UPDATE projects SET publish_approval = ?, published_revision = ? WHERE id = ?",
-                (1 if enabled else 0, published, pid),
-            )
+            changed = conn.execute(
+                "UPDATE projects SET publish_approval = ?, published_revision = ? "
+                "WHERE id = ? AND publish_approval = ?",
+                (1 if enabled else 0, published, pid, 0 if enabled else 1),
+            ).rowcount
+            if not changed:
+                raise ApprovalUnchanged(
+                    "publish approval is already " + ("on" if enabled else "off")
+                )
             conn.execute(
                 "UPDATE ontology_snapshots SET published_at = ?, published_by = ? "
                 "WHERE project_id = ? AND published_at IS NULL",

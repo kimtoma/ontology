@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ontology.store.db import ProjectStore, Store
+from ontology.store.db import ApprovalUnchanged, ProjectStore, Store
 
 #: ``served_revision`` while approval is on and nothing is published yet: no revision has the
 #: number 0, so a consumer that reads it finds nothing, like an empty project.
@@ -116,21 +116,24 @@ def state(view: ProjectStore) -> PublishState:
     )
 
 
-def served_revision(view: ProjectStore) -> int | None:
+def served_revision(
+    view: ProjectStore, pointer: tuple[bool, int | None] | None = None
+) -> int | None:
     """The revision consumers read: None while approval is off (= the latest), else the
-    published revision (:data:`NOTHING_SERVED` when none is published)."""
-    approval, published = view.get_publish_state()
+    published revision (:data:`NOTHING_SERVED` when none is published). *pointer* is a
+    ``get_publish_state()`` the caller already read (one read per request)."""
+    approval, published = pointer or view.get_publish_state()
     if not approval:
         return None
     return NOTHING_SERVED if published is None else published
 
 
-def served_head(view: ProjectStore) -> Any:
+def served_head(view: ProjectStore, pointer: tuple[bool, int | None] | None = None) -> Any:
     """The snapshot (without model) consumers read by default: the latest while approval is
     off, the published one while on. None when there is none (an empty project, or approval
     on with nothing published, or a published pointer that names no snapshot: fail closed,
     never a candidate)."""
-    served = served_revision(view)
+    served = served_revision(view, pointer)
     if served is None:
         return view.latest_snapshot(with_model=False)
     if served == NOTHING_SERVED:
@@ -138,15 +141,17 @@ def served_head(view: ProjectStore) -> Any:
     return view.get_snapshot(served, with_model=False)
 
 
-def is_served(view: ProjectStore, revision: int) -> bool:
-    """*revision* exists and a consumer may be told about it: always while approval is off,
-    else only a revision that was published once (``published_at`` set)."""
-    snap = view.get_snapshot(revision, with_model=False)
-    if snap is None:
-        return False
-    if not view.get_publish_state()[0]:
+def is_served(
+    view: ProjectStore, revision: int, pointer: tuple[bool, int | None] | None = None
+) -> bool:
+    """A consumer may be told about *revision*: with approval off always (nothing is
+    hidden and nothing is queried: whether the revision exists is the caller's business,
+    as before), else only a revision that exists and was published once (``published_at``
+    set). *pointer*: a ``get_publish_state()`` the caller already read."""
+    if not (pointer or view.get_publish_state())[0]:
         return True
-    return bool(snap.published_at)
+    snap = view.get_snapshot(revision, with_model=False)
+    return snap is not None and bool(snap.published_at)
 
 
 def served_revisions(view: ProjectStore) -> set[int] | None:
@@ -334,7 +339,10 @@ def enable(
     refusal = can_enable(view.store, view, settings)
     if refusal is not None:
         raise PublishRefused(refusal)
-    published = view.set_publish_approval(True, by=actor.name)
+    try:
+        published = view.set_publish_approval(True, by=actor.name)
+    except ApprovalUnchanged:
+        raise PublishRefused(Refusal("already_on", "publish approval is already on")) from None
     if audit is not None:
         audit(
             "project.publish_approval",
@@ -349,7 +357,10 @@ def disable(view: ProjectStore, actor: Actor, *, audit: Audit | None = None) -> 
     refusal = check_disable(view, actor)
     if refusal is not None:
         raise PublishRefused(refusal)
-    view.set_publish_approval(False, by=actor.name)
+    try:
+        view.set_publish_approval(False, by=actor.name)
+    except ApprovalUnchanged:
+        raise PublishRefused(Refusal("approval_off", "publish approval is already off")) from None
     if audit is not None:
         audit(
             "project.publish_approval",

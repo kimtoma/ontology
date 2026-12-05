@@ -160,3 +160,179 @@ def test_a_published_newest_revision_leaves_no_candidate_in_the_cli_and_eval(wor
     from ontology.publishing import state
 
     assert state(w.view).candidate is None
+
+
+# --- 5: PATCH validates everything before any switch ------------------------------------
+
+
+def test_a_patch_with_a_bad_slug_or_name_switches_nothing(world):
+    w = world
+    w.own("b")
+    a = w.client("a")
+    _error(a.patch(BETA, json={"publish_approval": True, "slug": "Bad Slug!"}), 400, "invalid_slug")
+    _error(a.patch(BETA, json={"publish_approval": True, "name": "  "}), 400, "invalid_request")
+    assert w.view.get_publish_state() == (False, None)
+    # the other way round: a refused switch renames nothing
+    w.accounts.remove_member(w.view.id, w.users["b"].id)
+    _error(
+        a.patch(BETA, json={"publish_approval": True, "name": "Renamed"}), 409, "needs_two_owners"
+    )
+    assert a.get(BETA).json()["name"] != "Renamed"
+    w.own("b")
+    body = a.patch(BETA, json={"publish_approval": True, "name": "Renamed"}).json()
+    assert body["name"] == "Renamed" and body["publish_approval"] is True
+
+
+# --- 9: an empty PATCH writes the audit row it always did -------------------------------
+
+
+def test_an_empty_patch_still_writes_the_rename_audit_row(world):
+    w = world
+    assert w.client("a").patch(BETA, json={}).status_code == 200
+    rows = [
+        e for e in w.accounts.list_audit(project_id=w.view.id) if e["action"] == "project.rename"
+    ]
+    assert len(rows) == 1 and rows[0]["detail"] == {}
+
+
+# --- 8: the switch is a conditional update inside the write lock ------------------------
+
+
+def test_a_stale_switch_changes_nothing(world, monkeypatch):
+    import pytest
+
+    from ontology import publishing
+    from ontology.store.db import ApprovalUnchanged
+
+    w = world
+    _on(w)
+    r2 = w.apply("a")
+    assert w.publish("b", 1, r2).status_code == 200
+    stamp = w.view.get_snapshot(1).published_at
+    with pytest.raises(ApprovalUnchanged):
+        w.view.set_publish_approval(True, by="x")
+    assert w.view.get_publish_state() == (True, r2)  # the pointer was not reset to the latest
+    # enable() read "off" a moment before another request switched it on
+    actor = publishing.Actor("a@example.com", w.users["a"].id)
+    monkeypatch.setattr(w.view, "get_publish_state", lambda *a, **k: (False, None))
+    with pytest.raises(publishing.PublishRefused) as exc:
+        publishing.enable(w.view, actor, w.settings)
+    assert exc.value.code == "already_on"
+    monkeypatch.undo()
+    w.view.set_publish_approval(False, by="x")
+    monkeypatch.setattr(w.view, "get_publish_state", lambda *a, **k: (True, 1))
+    with pytest.raises(publishing.PublishRefused) as exc:
+        publishing.disable(w.view, actor)
+    assert exc.value.code == "approval_off"
+    monkeypatch.undo()
+    assert w.view.get_snapshot(1).published_at == stamp
+
+
+# --- 7 / 9: consumers' reads (shared fixture of the consumers tests) --------------------
+
+from tests.test_agent_api import _tool  # noqa: E402
+from tests.test_publishing_consumers import _data, _err, _off, _ok, env  # noqa: E402
+
+API = "/api"
+
+
+def test_a_decision_applied_later_shows_as_pending_to_consumers(env):
+    c, _, store, t = env
+    from ontology.store.decisions import Decision, DecisionStore
+
+    ds = DecisionStore(store.project())
+    for key in ("t-c|a", "t-c|b", "t-c|c"):
+        ds.put(Decision("alias", key, "accept", decided_at="2026-01-01T00:00:00+00:00"))
+    by_key = {d.subject_key: d for d in ds.list("alias")}
+    ds.mark_applied([by_key["t-c|b"]], 1)
+    ds.mark_applied([by_key["t-c|c"]], 2)
+    for body in (
+        _data(_tool(c, t, "get_concept", {"id": "term-t-c"})),
+        _ok(c, "/ontology/concepts/term-t-c"),
+    ):
+        rows = {d["alias"]: d["applied_revision"] for d in body["decisions"]}
+        assert rows == {"a": None, "b": 1, "c": None}  # c looks pending, not applied into r2
+    people = _ok(c, "/ontology/concepts/term-t-c", revision=2)
+    assert {d["alias"]: d["applied_revision"] for d in people["decisions"]}["c"] == 2
+
+
+def test_an_invalid_concept_id_beats_an_unknown_or_unpublished_revision(env):
+    c, _, store, t = env
+    for revision in (2, 99):  # r2 is an unpublished candidate
+        res = _err(_tool(c, t, "get_concept", {"id": "bad id!", "revision": revision}))
+        assert res["error"] == "invalid_concept_id", res
+    _off(store)
+    res = _err(_tool(c, t, "get_concept", {"id": "bad id!", "revision": 99}))
+    assert res["error"] == "invalid_concept_id", res
+
+
+def test_with_approval_off_no_snapshot_lookup_is_made_to_decide_what_is_served(env, monkeypatch):
+    from ontology import publishing
+
+    _, _, store, _ = env
+    _off(store)
+    view = store.project()
+    monkeypatch.setattr(
+        view, "get_snapshot", lambda *a, **k: (_ for _ in ()).throw(AssertionError("queried"))
+    )
+    assert publishing.is_served(view, 2) is True
+    assert publishing.is_served(view, 99) is True  # existence is the caller's business
+
+
+def test_a_pin_to_a_missing_revision_is_still_unknown_with_approval_off(env):
+    c, _, store, _ = env
+    _off(store)
+    resp = c.post(f"{API}/agent/tokens", json={"name": "p", "revision_pin": 99})
+    assert resp.status_code == 404 and resp.json()["error"] == "unknown_revision"
+    assert c.post(f"{API}/agent/tokens", json={"name": "p", "revision_pin": 2}).status_code in (
+        200,
+        201,
+    )
+
+
+def test_a_manual_eval_run_ignores_the_revision_field_with_approval_off(world):
+    w = world
+    r2 = w.apply("a")
+    a = w.client("a")
+    a.post(f"{BETA}/eval/items/import", json={"items": [{"claim": "x", "expected": "supported"}]})
+    resp = a.post(f"{BETA}/eval/runs", json={"revision": 1})
+    assert resp.status_code != 400 or resp.json()["error"] != "invalid_revision", resp.text
+    if resp.status_code == 202:
+        assert resp.json()["run"]["revision"] == r2  # the latest, the field was ignored
+
+
+# --- 10: accounts switched off while approval is on: fail closed ------------------------
+
+
+def test_with_accounts_switched_off_the_web_cannot_publish_restore_or_toggle(world, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from ontology.config import Settings
+    from ontology.web import app as web
+
+    w = world
+    _on(w)
+    r2 = w.apply("a")
+    monkeypatch.setenv("ONTOLOGY_AUTH", "off")
+    c = TestClient(web.create_app(Settings.from_env()))
+    # consumers keep reading the published revision, not the candidate
+    assert c.get(f"{BETA}/ontology").json()["revision"] == 1
+    st = c.get(f"{BETA}/ontology/publish").json()
+    assert st["approval"] is True and st["can_publish"] is False
+    assert st["publish_refusal"] == "accounts_off" and st["disable_refusal"] == "accounts_off"
+    assert "accounts_off" in [x["code"] for x in st["warnings"]]
+    _error(
+        c.post(
+            f"{BETA}/ontology/publish", json={"expected_published": 1, "expected_candidate": r2}
+        ),
+        409,
+        "accounts_off",
+    )
+    _error(c.post(f"{BETA}/ontology/restore", json={"revision": 1}), 409, "accounts_off")
+    _error(c.patch(BETA, json={"publish_approval": False}), 409, "accounts_off")
+    assert w.view.get_publish_state() == (True, 1)
+    # the machine administrator can, from the terminal
+    res = _cli("-p", "beta", "ontology", "publish", "--json")
+    assert '"published_revision": 2' in res.output
+    _cli("project", "approval", "beta", "off")
+    assert w.view.get_publish_state() == (False, None)

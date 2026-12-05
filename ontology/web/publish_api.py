@@ -51,14 +51,39 @@ def _score(store: Any, revision: int | None) -> dict[str, Any] | None:
     }
 
 
+def web_blocked(api: Any, ctx: Any, approval: bool) -> bool:
+    """Approval is on but accounts are off, and the caller is not the CLI (the machine
+    administrator): nobody can be told apart, so the web may not publish, restore or switch
+    approval off. Consumers keep reading the published revision."""
+    return approval and not api.settings.accounts_enabled and not ctx.internal
+
+
+def require_accounts(api: Any, ctx: Any) -> None:
+    """Refuse (409 ``accounts_off``) a web request :func:`web_blocked` blocks."""
+    if web_blocked(api, ctx, ctx.store.get_publish_state()[0]):
+        raise refusal_error(
+            PublishRefused(
+                publishing.Refusal(
+                    "accounts_off",
+                    "sign-in accounts are off: publishing, restoring and switching approval "
+                    "off are only possible from the terminal (`onto ontology publish`, "
+                    "`onto project approval`) until accounts are switched on again",
+                )
+            )
+        )
+
+
 def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
     """The body of ``GET .../ontology/publish``."""
     view = ctx.store
     st = publishing.state(view)
     actor = Actor(ctx.actor, ctx.user_id)
     can_publish, publish_refusal = False, None
+    blocked = web_blocked(api, ctx, st.approval)
     if not ctx.can("revisions.publish"):
         publish_refusal = "forbidden"
+    elif blocked:
+        publish_refusal = "accounts_off"
     else:
         refusal = publishing.check_publish(view, actor, st)
         can_publish, publish_refusal = refusal is None, refusal.code if refusal else None
@@ -66,6 +91,8 @@ def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
     if st.approval:
         if not ctx.can("project.manage"):
             disable_refusal = "forbidden"
+        elif blocked:
+            disable_refusal = "accounts_off"
         else:
             found = publishing.check_disable(view, actor, st)
             can_disable, disable_refusal = found is None, found.code if found else None
@@ -107,6 +134,15 @@ def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
                 "code": "needs_two_owners",
                 "message": "fewer than two people own this project: nobody else may be able "
                 "to publish what an owner started",
+            }
+        )
+    if st.approval and not api.settings.accounts_enabled:
+        warnings.append(
+            {
+                "code": "accounts_off",
+                "message": "sign-in accounts are off while publish approval is on: consumers "
+                "keep reading the published revision; publish, restore and switching approval "
+                "off are only possible from the terminal",
             }
         )
     if (
@@ -162,6 +198,7 @@ def add_publish_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     @router.post("/ontology/publish")
     def post_publish(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("revisions.publish")
+        require_accounts(api, ctx)
         published, candidate = body.get("expected_published"), body.get("expected_candidate")
         ints = (published is None or _int(published)) and _int(candidate)
         if not ints or set(body) - {"expected_published", "expected_candidate"}:
@@ -185,6 +222,7 @@ def add_publish_routes(router: Any, api: Any, ctx_dep: Any) -> None:
     @router.post("/ontology/restore")
     def post_restore(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("revisions.publish")
+        require_accounts(api, ctx)
         revision = body.get("revision")
         if not _int(revision) or set(body) - {"revision"}:
             raise ApiError(400, "invalid_request", "revision (integer) is required")

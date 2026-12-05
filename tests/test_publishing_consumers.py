@@ -260,7 +260,7 @@ def test_basis_is_judged_as_before_and_names_no_candidate(env, monkeypatch):
     assert "2" not in {str(v) for v in body["basis"].values()}
 
 
-def test_a_decision_applied_into_a_candidate_is_not_shown_on_the_published_concept(env):
+def test_a_decision_applied_into_a_candidate_shows_as_pending_on_the_published_concept(env):
     c, _, store, t = env
     from ontology.store.decisions import Decision, DecisionStore
 
@@ -272,7 +272,9 @@ def test_a_decision_applied_into_a_candidate_is_not_shown_on_the_published_conce
     ds.mark_applied([by_key["t-c|b"]], 1)
     ds.mark_applied([by_key["t-c|c"]], 2)
     body = _data(_tool(c, t, "get_concept", {"id": "term-t-c"}))
-    assert sorted(d["alias"] for d in body["decisions"]) == ["a", "b"]  # pending + applied r1
+    # pending + applied r1 + (applied into the unserved r2) shown as still pending
+    rows = {d["alias"]: d["applied_revision"] for d in body["decisions"]}
+    assert rows == {"a": None, "b": 1, "c": None}
     people = _ok(c, "/ontology/concepts/term-t-c", revision=2)
     assert sorted(d["alias"] for d in people["decisions"]) == ["a", "b", "c"]
 

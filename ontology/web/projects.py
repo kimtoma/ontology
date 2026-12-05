@@ -147,7 +147,8 @@ class ProjectContext:
     login or ``"local"``) -- it is what ``decided_by`` and the audit log record; ``alias``
     True when the request came through an ``/api/...`` alias of the default project;
     ``role`` the caller's role in the project (admins and accounts-off callers: ``owner``);
-    ``user_id`` the signed-in user (None: accounts off, the CLI); ``ip`` the client."""
+    ``user_id`` the signed-in user (None: accounts off, the CLI); ``ip`` the client; ``internal``
+    the CLI (the machine administrator)."""
 
     store: ProjectStore
     actor: str = "local"
@@ -157,6 +158,8 @@ class ProjectContext:
     user_id: str | None = None
     ip: str = ""
     via: str = ""
+    #: the request carries this installation's local key (the CLI): the machine administrator
+    internal: bool = False
 
     @property
     def project(self) -> Project:
@@ -321,7 +324,7 @@ def resolve(api: Api, ref: str | None, request: Request, *, alias: bool = False)
     ``unknown_project`` (also for a project the user is not a member of), 409
     ``project_archived`` for a write."""
     from ontology.web.api import ApiError
-    from ontology.web.auth import client_ip
+    from ontology.web.auth import client_ip, internal_caller
 
     actor = request_actor(api, request)
     if actor is None:
@@ -350,6 +353,8 @@ def resolve(api: Api, ref: str | None, request: Request, *, alias: bool = False)
         user_id=actor.user_id,
         ip=client_ip(request),
         via=actor.via,
+        # the CLI: its key, or its in-process app (no sign-in state at all)
+        internal=internal_caller(api, request) or getattr(request.app.state, "auth", None) is None,
     )
     ctx.require("project.read")  # every request
     return ctx
@@ -438,6 +443,25 @@ def project_dict(api: Api, project: Project) -> dict[str, Any]:
         "active": active,
         "api_base": f"/api/projects/{project.slug}",
     }
+
+
+def _check_switch(api: Api, ctx: ProjectContext, enabled: bool) -> None:
+    """Raise the refusal :func:`_switch_approval` would raise, changing nothing."""
+    from ontology import publishing
+    from ontology.web.publish_api import refusal_error, require_accounts
+
+    view = ctx.store
+    on = view.get_publish_state()[0]
+    if not enabled and on:
+        require_accounts(api, ctx)  # accounts off: switching off is for the terminal
+    if enabled and not on:
+        refusal = publishing.can_enable(view.store, view, api.settings)
+    elif not enabled and on:
+        refusal = publishing.check_disable(view, publishing.Actor(ctx.actor, ctx.user_id))
+    else:
+        refusal = None
+    if refusal is not None:
+        raise refusal_error(publishing.PublishRefused(refusal))
 
 
 def _switch_approval(api: Api, ctx: ProjectContext, enabled: bool) -> None:
@@ -884,11 +908,19 @@ def build_router(api: Api, prefix: str) -> APIRouter:
             patch = ProjectPatch.model_validate(body)
         except ValidationError as exc:
             raise _validation(exc) from exc
-        if patch.publish_approval is not None:
-            _switch_approval(api, ctx, patch.publish_approval)
         fields = patch.model_dump(exclude={"publish_approval"})
-        if all(v is None for v in fields.values()):
-            return project_dict(api, api.store.get_project(ctx.id) or ctx.project)
+        switch = patch.publish_approval
+        if switch is not None:
+            # nothing is applied before everything is known to be acceptable: the switch's
+            # own refusal and the name / slug checks come first, the switch comes last
+            _check_switch(api, ctx, switch)
+            if patch.name is not None and not patch.name.strip():
+                raise ApiError(400, "invalid_request", "name: must not be blank")
+            if patch.slug is not None:
+                _slug(patch.slug, ctx.slug)
+            if all(v is None for v in fields.values()):
+                _switch_approval(api, ctx, switch)
+                return project_dict(api, api.store.get_project(ctx.id) or ctx.project)
         before = ctx.slug
         project = rename_project(api, ctx, patch)
         ctx.audit(
@@ -897,6 +929,9 @@ def build_router(api: Api, prefix: str) -> APIRouter:
             detail={k: v for k, v in fields.items() if v is not None}
             | ({"old_slug": before} if before != project.slug else {}),
         )
+        if switch is not None:
+            _switch_approval(api, ctx, switch)
+            project = api.store.get_project(ctx.id) or project
         return project_dict(api, project)
 
     @router.post("/{project}/archive")

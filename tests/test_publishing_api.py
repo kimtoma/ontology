@@ -375,7 +375,9 @@ def test_manual_run_may_name_the_published_or_the_candidate_only(plain):
     assert default.status_code == 202 and default.json()["run"]["revision"] == 1
     assert wait_runs(c.app.state.api, 30)
     store.set_publish_approval(False, by="root")
-    _error(c.post(f"{API}/eval/runs", json={"revision": 1}), 400, "invalid_revision")
+    # approval off: the field is ignored, the latest revision is scored (as on the base commit)
+    ignored = c.post(f"{API}/eval/runs", json={"revision": 1})
+    assert ignored.status_code == 202 and ignored.json()["run"]["revision"] == 2
 
 
 # --- CLI --------------------------------------------------------------------------------

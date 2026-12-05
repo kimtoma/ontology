@@ -4,6 +4,7 @@ revision that has ``published_at``; publish and restore never delete or renumber
 
 from __future__ import annotations
 
+import contextlib
 import tempfile
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from ontology import publishing
-from ontology.store.db import BASE_FROM_PROJECT, Store
+from ontology.store.db import BASE_FROM_PROJECT, ApprovalUnchanged, Store
 from tests.property.test_inv_revisions import FakeModel
 
 MAKER = publishing.Actor("maker", "usr_maker")
@@ -44,11 +45,13 @@ class Publishing(RuleBasedStateMachine):
 
     @rule()
     def switch_on(self):
-        self.store.set_publish_approval(True, by="root")
+        with contextlib.suppress(ApprovalUnchanged):  # already on: nothing written
+            self.store.set_publish_approval(True, by="root")
 
     @rule()
     def switch_off(self):
-        self.store.set_publish_approval(False, by="root")
+        with contextlib.suppress(ApprovalUnchanged):  # already off: nothing written
+            self.store.set_publish_approval(False, by="root")
 
     @rule()
     def publish(self):
