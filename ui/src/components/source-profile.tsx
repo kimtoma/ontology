@@ -71,9 +71,9 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
         <TableRow>
           <TableHead className="sticky left-0 bg-background">{t("sourceProfile.col.column")}</TableHead>
           <TableHead>{t("sourceProfile.col.type")}</TableHead>
-          {stats && <TableHead>{t("sourceProfile.col.nulls")}</TableHead>}
-          {stats && <TableHead>{t("sourceProfile.col.distinct")}</TableHead>}
-          {stats && <TableHead>{t("sourceProfile.col.values")}</TableHead>}
+          {stats && <TableHead className="text-right">{t("sourceProfile.col.nulls")}</TableHead>}
+          {stats && <TableHead className="text-right">{t("sourceProfile.col.distinct")}</TableHead>}
+          {stats && <TableHead className="min-w-55">{t("sourceProfile.col.values")}</TableHead>}
           <TableHead>{t("sourceProfile.col.grade")}</TableHead>
           <TableHead>{t("sourceProfile.col.references")}</TableHead>
           <TableHead>{t("sourceProfile.col.concepts")}</TableHead>
@@ -82,13 +82,13 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
       <TableBody>
         {table.columns.map((c) => (
           <TableRow key={c.name} data-column={c.name}>
-            <TableCell className="sticky left-0 bg-background break-all whitespace-normal">
+            <TableCell className="sticky left-0 bg-background whitespace-nowrap">
               <div className="font-medium">{c.name}</div>
               {c.original && <div className="text-xs text-muted-foreground">{c.original}</div>}
             </TableCell>
-            <TableCell className="text-xs text-muted-foreground">{c.type}</TableCell>
+            <TableCell className="text-xs whitespace-nowrap text-muted-foreground">{c.type}</TableCell>
             {stats && (
-              <TableCell className="tabular-nums">
+              <TableCell className="text-right whitespace-nowrap tabular-nums">
                 {c.nulls !== undefined && table.rows ? (
                   <span title={t("sourceProfile.nullsTitle", { nulls: fmtNumber(c.nulls), rows: fmtNumber(table.rows) })}>
                     {Math.round((100 * c.nulls) / table.rows)}%
@@ -97,14 +97,14 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
                 ) : null}
               </TableCell>
             )}
-            {stats && <TableCell className="tabular-nums">{c.distinct !== undefined ? fmtNumber(c.distinct) : null}</TableCell>}
-            {stats && <TableCell className="whitespace-normal"><Values col={c} /></TableCell>}
-            <TableCell className="whitespace-normal">
+            {stats && <TableCell className="text-right whitespace-nowrap tabular-nums">{c.distinct !== undefined ? fmtNumber(c.distinct) : null}</TableCell>}
+            {stats && <TableCell className="min-w-55 whitespace-normal"><Values col={c} /></TableCell>}
+            <TableCell className="min-w-32 whitespace-nowrap">
               {c.grade && c.rule && (
-                <div className="grid gap-1"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
+                <div className="grid justify-items-start gap-1"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
               )}
             </TableCell>
-            <TableCell className="whitespace-normal break-all">
+            <TableCell className="whitespace-nowrap">
               {c.references && (
                 <span>
                   → {c.references.table}.{c.references.column}
