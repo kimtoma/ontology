@@ -439,7 +439,7 @@ def _routes(
                     "this conversation was shared with you: start your own to ask",
                 )
         try:
-            llm = graded(pg().llm_factory(), grade)
+            llm = graded(pg().llm_factory(), grade, api.settings)
         except LLMError as exc:
             raise _api_error(exc) from exc
         stack = hold(s)
@@ -906,7 +906,9 @@ def _routes(
                 return
             yield _event("translation", {"type": "translation", "phase": "start", "target": "ko"})
             try:
-                text = await translate_to_korean(graded(pg().llm_factory(), grade), response)
+                text = await translate_to_korean(
+                    graded(pg().llm_factory(), grade, api.settings), response
+                )
             except Exception as exc:  # noqa: BLE001 - optional: the English answer stands
                 reason = exc.message if isinstance(exc, LLMError) else str(exc)
                 logger.warning(

@@ -735,3 +735,53 @@ def test_data_grade_unparsable_timestamp_falls_back_to_the_recorded_grade(make):
     _set_times(h, snapshot="not a time", recorded=RECORDED)
     h.grade(**{"hanbit": "O", "hanbit-docs": "O"})
     assert model_route.data_grade(h.api.store, h.settings) == "C"
+
+
+# --- 11. what the user is told about where the data went ----------------------------------------
+
+
+def _chat_events(res) -> dict[str, dict]:
+    return {name: data for name, data in _sse(res.text)}
+
+
+def test_chat_status_names_the_internal_model_for_a_confidential_project(make):
+    h, _ = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    ev = _chat_events(h.chat())
+    assert (ev["status"]["provider"], ev["status"]["model"]) == ("internal", "local-model")
+    assert (ev["done"]["provider"], ev["done"]["model"]) == ("internal", "local-model")
+
+
+def test_chat_status_names_the_external_model_within_the_limit(make):
+    h, _ = make()
+    h.grade(**{"hanbit": "S", "hanbit-docs": "S"})
+    ev = _chat_events(h.chat())
+    assert ev["status"]["provider"] == h.settings.chat_provider
+    assert ev["status"]["model"] == h.settings.effective_chat_model
+
+
+def test_chat_status_is_unchanged_with_routing_off(make):
+    h, _ = make(external_max_grade="", internal_chat_model="", internal_base_url="")
+    ev = _chat_events(h.chat())
+    assert ev["status"]["provider"] == h.settings.chat_provider
+    assert ev["status"]["model"] == h.settings.effective_chat_model
+
+
+def test_draft_reports_and_audits_the_model_that_served_it(make):
+    h, _ = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    res = h.draft()
+    assert res.status_code == 200, res.text
+    assert (res.json()["provider"], res.json()["model"]) == ("internal", "local-model")
+
+
+def test_serving_model_helper():
+    from ontology import model_route
+
+    on = _settings()
+    assert model_route.serving_model("C", on) == ("internal", "local-model")
+    assert model_route.serving_model("S", on) == (on.chat_provider, on.effective_chat_model)
+    off = _settings(external_max_grade="")
+    assert model_route.serving_model("C", off) == (off.chat_provider, off.effective_chat_model)
+    none = _settings(internal_chat_model="", internal_base_url="", internal_api_key="")
+    assert model_route.serving_model("C", none) == (none.chat_provider, none.effective_chat_model)

@@ -99,12 +99,16 @@ class RouterLLM:
         self.timeout = timeout or proxy_timeout_s() + 30
         self.transport = transport
 
-    def with_grade(self, grade: str | None) -> RouterLLM:
-        """Declare the data grade of what this client sends (no-op without a grade)."""
+    def with_grade(self, grade: str | None, settings: Settings | None = None) -> RouterLLM:
+        """Declare the data grade of what this client sends (no-op without a grade). With
+        *settings* (routing on) ``provider``/``model`` become what the router will really use
+        for that grade, so status events and stored answers name the right model."""
         if grade:
-            from ontology.model_route import GRADE_HEADER
+            from ontology.model_route import GRADE_HEADER, serving_model
 
             self.headers[GRADE_HEADER] = grade
+            if settings is not None and settings.model_routing:
+                self.provider, self.model = serving_model(grade, settings)
         return self
 
     def _client(self) -> httpx.AsyncClient:
@@ -262,11 +266,12 @@ def llm_for(
         transport=transport,
         headers=internal_headers(settings),
     )
-    return llm.with_grade(grade) if settings.model_routing else llm
+    return llm.with_grade(grade, settings) if settings.model_routing else llm
 
 
-def graded(llm: Any, grade: str) -> Any:
+def graded(llm: Any, grade: str, settings: Settings | None = None) -> Any:
     """*llm* declaring *grade* when it is a router client and *grade* is set (routing on);
-    any other client (a test double) comes back unchanged."""
+    any other client (a test double) comes back unchanged. *settings* makes the client report
+    the provider/model the router will use (see :meth:`RouterLLM.with_grade`)."""
     with_grade = getattr(llm, "with_grade", None)
-    return with_grade(grade) if with_grade is not None and grade else llm
+    return with_grade(grade, settings) if with_grade is not None and grade else llm

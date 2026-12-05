@@ -206,6 +206,15 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
     return parts.scheme.lower(), host, port
 
 
+def serving_model(grade: str | None, settings: Settings) -> tuple[str, str]:
+    """``(provider, model)`` that answers a call declaring *grade*: ``("internal", <internal
+    model>)`` when :func:`decide` routes it there, else the configured chat provider and model
+    (also with routing off, and for a refused call)."""
+    if settings.model_routing and decide(grade, settings).target == "internal":
+        return "internal", settings.internal_chat_model
+    return settings.chat_provider, settings.effective_chat_model
+
+
 def internal_is_external(settings: Settings) -> bool:
     """Is the internal chat address the external one (same scheme, host and port as
     ``ONTOLOGY_OPENAI_BASE_URL`` while the chat provider is ``openai``)? Then "internal" is
