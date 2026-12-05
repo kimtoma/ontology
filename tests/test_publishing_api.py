@@ -242,6 +242,8 @@ def test_state_route_shape_and_warning(world):
         "publish_refusal",
         "can_enable",
         "enable_refusal",
+        "can_disable",
+        "disable_refusal",
         "restorable",
         "evaluation",
         "warnings",

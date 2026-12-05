@@ -162,6 +162,38 @@ def _own(st: PublishState, actor: Actor) -> bool:
     return any(_made(c, actor) for c in st.creators)
 
 
+def _own_refusal(st: PublishState) -> Refusal:
+    made = ", ".join(f"r{c.revision} by {c.name or 'an unknown person'}" for c in st.creators)
+    return Refusal(
+        "own_candidate",
+        "you started the run that made a revision waiting to be published: it can be "
+        "published by another owner who made none of these revisions "
+        f"({made}), or by the machine administrator from the terminal "
+        "(`onto ontology publish`)",
+    )
+
+
+def check_disable(
+    view: ProjectStore, actor: Actor, st: PublishState | None = None
+) -> Refusal | None:
+    """Why *actor* may not switch approval off now (None: may). Switching off serves the
+    latest revision at once, so a person who started the run of a never-published revision
+    could launder it past the own-candidate rule: refused. The machine administrator (no
+    user id: the CLI without ``--as``) may always switch off."""
+    st = st or state(view)
+    if not st.approval:
+        return Refusal("approval_off", "publish approval is already off")
+    if actor.user_id is not None and _own(st, actor):
+        refusal = _own_refusal(st)
+        return Refusal(
+            refusal.code,
+            "you started the run that made a revision waiting to be published: switching "
+            "approval off would serve it without another owner's approval; another owner "
+            "must switch it off or publish it",
+        )
+    return None
+
+
 def check_publish(
     view: ProjectStore, actor: Actor, st: PublishState | None = None
 ) -> Refusal | None:
@@ -173,11 +205,7 @@ def check_publish(
     if st.candidate is None:
         return Refusal("no_candidate", "there is no newer revision to publish")
     if _own(st, actor):
-        return Refusal(
-            "own_candidate",
-            "you started the run that made a revision waiting to be published: another owner "
-            "must publish it",
-        )
+        return _own_refusal(st)
     if st.base is not None and st.base > (st.published or 0):
         return Refusal(
             "base_changed",
@@ -265,18 +293,29 @@ def can_enable(store: Store, project: Any, settings: Any) -> Refusal | None:
     return None
 
 
-def owners(store: Store, project: Any) -> set[str]:
-    """The ids of the active people who own *project*: members with the role owner, plus
-    administrators (owners of every project)."""
+def owner_actors(store: Store, project: Any) -> list[Actor]:
+    """The active people who own *project* as actors (display name = email): members with
+    the role owner, plus administrators (owners of every project)."""
     from ontology.store.accounts import Accounts
 
     accounts = Accounts(store)
-    found = {u.id for u in accounts.list_users() if u.is_admin and u.active}
+    found = {u.id: u for u in accounts.list_users() if u.is_admin and u.active}
     for member in accounts.list_members(project.id):
         user = accounts.get(member["id"])
         if member["role"] == "owner" and user is not None and user.active:
-            found.add(user.id)
-    return found
+            found[user.id] = user
+    return [Actor(u.email, u.id) for u in found.values()]
+
+
+def owners(store: Store, project: Any) -> set[str]:
+    """The ids of the active people who own *project*."""
+    return {a.user_id for a in owner_actors(store, project) if a.user_id}
+
+
+def has_eligible_publisher(view: ProjectStore, st: PublishState | None = None) -> bool:
+    """Some active owner of the project may publish the current candidate."""
+    st = st or state(view)
+    return any(check_publish(view, a, st) is None for a in owner_actors(view.store, view))
 
 
 def enable(
@@ -301,8 +340,9 @@ def enable(
 
 def disable(view: ProjectStore, actor: Actor, *, audit: Audit | None = None) -> None:
     """Switch approval off: consumers read the latest revision again."""
-    if not view.get_publish_state()[0]:
-        raise PublishRefused(Refusal("approval_off", "publish approval is already off"))
+    refusal = check_disable(view, actor)
+    if refusal is not None:
+        raise PublishRefused(refusal)
     view.set_publish_approval(False, by=actor.name)
     if audit is not None:
         audit(

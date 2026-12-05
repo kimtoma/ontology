@@ -62,6 +62,13 @@ def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
     else:
         refusal = publishing.check_publish(view, actor, st)
         can_publish, publish_refusal = refusal is None, refusal.code if refusal else None
+    can_disable, disable_refusal = False, None
+    if st.approval:
+        if not ctx.can("project.manage"):
+            disable_refusal = "forbidden"
+        else:
+            found = publishing.check_disable(view, actor, st)
+            can_disable, disable_refusal = found is None, found.code if found else None
     if st.approval:
         enable_refusal = "already_on"
     else:
@@ -102,6 +109,20 @@ def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
                 "to publish what an owner started",
             }
         )
+    if (
+        st.approval
+        and st.candidate is not None
+        and api.settings.accounts_enabled
+        and not publishing.has_eligible_publisher(view, st)
+    ):
+        warnings.append(
+            {
+                "code": "no_eligible_publisher",
+                "message": "no owner of this project may publish the candidate: every owner "
+                "started the run of one of its revisions. Add another owner, or the machine "
+                "administrator publishes from the terminal (`onto ontology publish`)",
+            }
+        )
     evals = view.evaluation()
     return {
         "approval": st.approval,
@@ -113,6 +134,8 @@ def publish_state(api: Any, ctx: Any) -> dict[str, Any]:
         "publish_refusal": publish_refusal,
         "can_enable": enable_refusal is None,
         "enable_refusal": enable_refusal,
+        "can_disable": can_disable,
+        "disable_refusal": disable_refusal,
         "restorable": restorable,
         "evaluation": {
             "no_items": not evals.list_items(),
