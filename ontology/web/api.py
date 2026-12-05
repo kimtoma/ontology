@@ -726,6 +726,11 @@ class Api:
                 "logins_restricted": bool(s.tailscale_logins),
             },
         }
+        from ontology import model_route
+
+        routing = model_route.routing_facts(s, self.providers)
+        if routing is not None:  # only with routing on or an internal model configured
+            result["routing"] = routing
         return mask(result)
 
     def _chat_provider_status(self) -> dict[str, Any]:
@@ -957,9 +962,32 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         except ValidationError as exc:
             raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
         call = _job_call(api, req, ctx.store)
+        from ontology import model_route
+
+        def after_run(run_id: str) -> None:
+            # grade routing refused a model call of the build: one audit row per run
+            found = model_route.build_refusal(ctx.store, api.settings, run_id)
+            if found is not None and req.kind == "build":
+                ctx.audit_refusal(api.settings, found[1], found[0], "build")
+
         try:
-            run_id = api.runs.start(req.kind, WORKSPACE, call, project=ctx.id)
+            run_id = api.runs.start(
+                req.kind,
+                WORKSPACE,
+                call,
+                project=ctx.id,
+                after=after_run if api.settings.model_routing else None,
+            )
         except RunStartError as exc:
+            if str(exc).startswith("embedding_not_allowed:"):  # refused before any run row
+                grade = model_route.project_grade(ctx.store, api.settings)
+                ctx.audit_refusal(api.settings, grade, "embedding_not_allowed", "build")
+                raise ApiError(
+                    403,
+                    "embedding_not_allowed",
+                    mask(str(exc).split(":", 1)[1].strip()),
+                    **model_route.refusal_error_fields(api.settings, grade),
+                ) from exc
             code = {409: "run_active", 503: "backend_unavailable"}.get(
                 exc.status, "run_not_started"
             )
@@ -1092,6 +1120,14 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 quotes,
             )
         except LLMError as exc:
+            if exc.code in model_route.REFUSAL_TYPES:  # grade routing: audited, worded by the UI
+                ctx.audit_refusal(api.settings, grade or "", exc.code, "draft")
+                raise ApiError(
+                    exc.status,
+                    exc.code,
+                    exc.message,
+                    **model_route.refusal_error_fields(api.settings, grade or ""),
+                ) from exc
             raise ApiError(exc.status, exc.code, exc.message) from exc
         if not found["text"]:
             raise ApiError(502, "empty_draft", "the model returned no definition")

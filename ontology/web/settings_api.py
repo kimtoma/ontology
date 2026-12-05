@@ -55,6 +55,7 @@ from ontology.config import (
     url_origin,
     validate_model_profile,
 )
+from ontology.grades import CODES as GRADE_CODES
 from ontology.web.api import PREFIX, Api, ApiError, mask
 from ontology.web.projects import require_installation
 from ontology.web.runs import WORKSPACE, RunStartError
@@ -73,9 +74,15 @@ EDITABLE: dict[str, str] = {
     "ONTOLOGY_OPENAI_API_KEY": "openai_api_key",
     "ONTOLOGY_OPENAI_CHAT_MODEL": "openai_chat_model",
     "ONTOLOGY_OPENAI_EMBED_MODEL": "openai_embed_model",
+    # grade-based model routing (ontology/model_route.py)
+    "ONTOLOGY_EXTERNAL_MAX_GRADE": "external_max_grade",
+    "ONTOLOGY_INTERNAL_CHAT_MODEL": "internal_chat_model",
+    "ONTOLOGY_INTERNAL_BASE_URL": "internal_base_url",
+    "ONTOLOGY_INTERNAL_API_KEY": "internal_api_key",
 }
 VAR_OF: dict[str, str] = {field: var for var, field in EDITABLE.items()}
 KEY_VAR = "ONTOLOGY_OPENAI_API_KEY"
+INTERNAL_KEY_VAR = "ONTOLOGY_INTERNAL_API_KEY"
 #: The field holding each chat / embedding provider's model.
 CHAT_MODEL_FIELD: dict[str, str] = {
     "ollama": "ollama_chat_model",
@@ -131,6 +138,14 @@ class SettingsIn(BaseModel):
     use_saved_key: bool = True
     #: PUT only: remove the saved key
     clear_api_key: bool = False
+    #: grade routing: the highest grade the external model may see ("" = routing off)
+    external_max_grade: str | None = Field(None, max_length=8)
+    internal_chat_model: str | None = Field(None, max_length=120)
+    internal_base_url: str | None = Field(None, max_length=300)
+    #: A new internal-model key (empty = keep the saved one). Never echoed.
+    internal_api_key: SecretStr | None = None
+    #: PUT only: remove the saved internal-model key
+    clear_internal_api_key: bool = False
     #: PUT only: accept an embedding dimension change (the data must be re-ingested)
     confirm_reingest: bool = False
 
@@ -143,6 +158,26 @@ def _key_value(body: SettingsIn) -> str:
     return raw.strip()
 
 
+def _internal_key_value(body: SettingsIn) -> str:
+    raw = body.internal_api_key.get_secret_value() if body.internal_api_key is not None else ""
+    return raw.strip()
+
+
+def _clean_url(value: str) -> str:
+    url = value.strip().rstrip("/")
+    if url and not BASE_URL_RE.fullmatch(url):
+        raise ApiError(400, "invalid_settings", "the base URL must be an http:// or https:// URL")
+    return url
+
+
+def _clean_key(key: str, what: str = "the API key") -> str:
+    if len(key) > API_KEY_MAX or any(c.isspace() or ord(c) < 32 for c in key):
+        raise ApiError(400, "invalid_settings", f"{what} must be one line without spaces")
+    if any(marker in key for marker in PLACEHOLDER_KEY_MARKERS):
+        raise ApiError(400, "invalid_settings", f"{what} is still the placeholder")
+    return key
+
+
 def pending_settings(running: Settings) -> tuple[Settings, dict[str, str]]:
     """The settings a restart would load (shell > the current ``.env`` > defaults), read
     from the layers without touching ``os.environ``, and the origin of every key."""
@@ -153,8 +188,10 @@ def pending_settings(running: Settings) -> tuple[Settings, dict[str, str]]:
         origin = origins[var]
         raw = os.environ.get(var, "") if origin == "shell" else dot.get(var, "")
         value = raw.strip()
-        if field == "openai_base_url":
+        if field in ("openai_base_url", "internal_base_url"):
             value = value.rstrip("/")
+        elif field == "external_max_grade":
+            value = value.upper()
         values[field] = value or DEFAULTS.get(field, "")
     for field, choices in (("chat_provider", CHAT_PROVIDERS), ("embed_provider", EMBED_PROVIDERS)):
         if values[field] not in choices:  # a typo in .env: the restart would refuse it
@@ -193,19 +230,10 @@ def candidate_settings(pending: Settings, body: SettingsIn, *, test: bool) -> Se
         model = _clean_model(body.embed_model, "the embedding model")
         updates[EMBED_MODEL_FIELD[embed]] = model or DEFAULTS.get(EMBED_MODEL_FIELD[embed], "")
     if body.openai_base_url is not None:
-        url = body.openai_base_url.strip().rstrip("/")
-        if url and not BASE_URL_RE.fullmatch(url):
-            raise ApiError(
-                400, "invalid_settings", "the base URL must be an http:// or https:// URL"
-            )
-        updates["openai_base_url"] = url
+        updates["openai_base_url"] = _clean_url(body.openai_base_url)
     key = _key_value(body)
     if key:
-        if len(key) > API_KEY_MAX or any(c.isspace() or ord(c) < 32 for c in key):
-            raise ApiError(400, "invalid_settings", "the API key must be one line without spaces")
-        if any(marker in key for marker in PLACEHOLDER_KEY_MARKERS):
-            raise ApiError(400, "invalid_settings", "the API key is still the placeholder")
-        updates["openai_api_key"] = key
+        updates["openai_api_key"] = _clean_key(key)
     elif (body.clear_api_key and not test) or (test and not body.use_saved_key):
         updates["openai_api_key"] = ""
     new_url = updates.get("openai_base_url", pending.openai_base_url)
@@ -222,11 +250,53 @@ def candidate_settings(pending: Settings, body: SettingsIn, *, test: bool) -> Se
             "another endpoint)",
             saved_origin=url_origin(pending.openai_base_url),
         )
-    cand = dataclasses.replace(pending, **updates)
+    cand = dataclasses.replace(pending, **updates, **_routing_updates(pending, body))
     problems = validate_model_profile(cand)
     if problems:
         raise ApiError(400, "invalid_settings", "; ".join(problems), problems=problems)
     return cand
+
+
+def _routing_updates(pending: Settings, body: SettingsIn) -> dict[str, Any]:
+    """The grade-routing fields a body changes (validated: 400 ``invalid_settings``)."""
+    out: dict[str, Any] = {}
+    if body.external_max_grade is not None:
+        grade = body.external_max_grade.strip().upper()
+        if grade and grade not in GRADE_CODES:
+            raise ApiError(
+                400,
+                "invalid_settings",
+                "the highest grade for the external model must be empty (routing off) or one "
+                "of O, S, C, R",
+            )
+        out["external_max_grade"] = grade
+    if body.internal_chat_model is not None:
+        out["internal_chat_model"] = _clean_model(body.internal_chat_model, "the internal model")
+    if body.internal_base_url is not None:
+        out["internal_base_url"] = _clean_url(body.internal_base_url)
+    key = _internal_key_value(body)
+    if key:
+        out["internal_api_key"] = _clean_key(key, "the internal model key")
+    elif body.clear_internal_api_key:
+        out["internal_api_key"] = ""
+    elif pending.internal_api_key and "internal_base_url" in out:
+        # a saved key is never sent to (nor saved for) another endpoint than its own
+        new = dataclasses.replace(pending, internal_base_url=out["internal_base_url"])
+        if key_origin_conflict(
+            pending.internal_api_key,
+            pending.effective_internal_base_url,
+            new.effective_internal_base_url,
+        ):
+            old = url_origin(pending.effective_internal_base_url)
+            raise ApiError(
+                400,
+                "key_required",
+                f"the saved internal model key belongs to {old}: enter the key for "
+                f"{url_origin(new.effective_internal_base_url) or 'the new address'} (a saved "
+                "key is never sent to another endpoint)",
+                saved_origin=old,
+            )
+    return out
 
 
 def planned_writes(cand: Settings, body: SettingsIn) -> dict[str, str | None]:
@@ -247,6 +317,17 @@ def planned_writes(cand: Settings, body: SettingsIn) -> dict[str, str | None]:
         out[KEY_VAR] = cand.openai_api_key
     elif body.clear_api_key:
         out[KEY_VAR] = None
+    for field, var in (
+        ("external_max_grade", "ONTOLOGY_EXTERNAL_MAX_GRADE"),
+        ("internal_chat_model", "ONTOLOGY_INTERNAL_CHAT_MODEL"),
+        ("internal_base_url", "ONTOLOGY_INTERNAL_BASE_URL"),
+    ):
+        if getattr(body, field) is not None:
+            out[var] = getattr(cand, field) or None
+    if _internal_key_value(body):
+        out[INTERNAL_KEY_VAR] = cand.internal_api_key
+    elif body.clear_internal_api_key:
+        out[INTERNAL_KEY_VAR] = None
     return out
 
 
@@ -419,6 +500,13 @@ class SettingsApi:
                 "chat_model": pending.openai_chat_model,
                 "embed_model": pending.openai_embed_model,
             },
+            "routing": {
+                "external_max_grade": pending.external_max_grade,
+                "internal_chat_model": pending.internal_chat_model,
+                "internal_base_url": mask(pending.internal_base_url),
+                "internal_api_key_set": bool(pending.internal_api_key)
+                and not any(m in pending.internal_api_key for m in PLACEHOLDER_KEY_MARKERS),
+            },
             "cli": {name: self.cli_status(pending, name) for name in CLI_PROVIDERS},
             "ollama": self.ollama_status(pending),
             "origins": origins,
@@ -453,6 +541,13 @@ class SettingsApi:
                 )
             embed = await anyio.to_thread.run_sync(probe_embedding, cand, self.running)
             vectors = await anyio.to_thread.run_sync(vector_state, self.running)
+            internal = (
+                await probe.provider_call(
+                    registry.get("internal"), cand.internal_chat_model, TEST_CHAT_TIMEOUT_S
+                )
+                if cand.internal_model_ready and "internal" in registry.providers
+                else None
+            )
         finally:
             lock.release()
         secret = cand.openai_api_key
@@ -471,7 +566,19 @@ class SettingsApi:
         )
         embed["stored_dimension"] = stored
         embed["provider"] = cand.embed_provider
-        return {"chat": chat_out, "embed": embed}
+        out: dict[str, Any] = {"chat": chat_out, "embed": embed}
+        if internal is not None:
+            # the internal model, called directly (no routing): only the fixed ping
+            ikey = cand.internal_api_key
+            out["internal"] = {
+                "ok": bool(internal.get("ok")),
+                "model": cand.internal_chat_model,
+                "seconds": internal.get("seconds"),
+                "answer": _redact(str(internal.get("answer") or ""), ikey) or None,
+                "error": _redact(str(internal.get("error") or ""), ikey, secret) or None,
+                "remedy": _redact(str(internal.get("remedy") or ""), ikey, secret) or None,
+            }
+        return out
 
     # PUT -------------------------------------------------------------------------------
 

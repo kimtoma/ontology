@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from ontology.ontology import evaluation as core
@@ -79,9 +80,16 @@ def _row(item: dict[str, Any], found: dict[str, Any] | None, model: Any, ms: int
     }
 
 
-def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.Event) -> None:
+def execute(
+    api: Any,
+    view: Any,
+    run_id: str,
+    revision: int,
+    cancel: threading.Event,
+    on_refused: Callable[[], None] | None = None,
+) -> None:
     """The body of a run (blocking). Never raises: the run ends succeeded, failed or
-    cancelled."""
+    cancelled. *on_refused* is called once, when grade routing refuses the model."""
     from ontology.web.verify_api import llm_of, make_judge, verify_claim
 
     store = view.evaluation()
@@ -94,6 +102,7 @@ def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.E
             model = None
         judge = make_judge(llm_of(api, view))
         streak = 0
+        refused = False
         for item in items:
             if cancel.is_set():
                 store.finish_run(run_id, "cancelled", metrics=core.score(rows))
@@ -103,7 +112,15 @@ def execute(api: Any, view: Any, run_id: str, revision: int, cancel: threading.E
             try:
                 found = verify_claim(api, view, item["claim"], revision=revision, judge=judge)
                 # a provider failure comes back as a not_found with this reason
-                streak = streak + 1 if found.get("reason") == "model_error" else 0
+                reason = found.get("reason")
+                streak = streak + 1 if reason in ("model_error", "model_not_allowed") else 0
+                if reason == "model_not_allowed" and not refused:
+                    refused = True  # one audit row per run, not per item
+                    if on_refused is not None:
+                        try:
+                            on_refused()
+                        except Exception:  # noqa: BLE001 - the audit must not end the run
+                            logger.warning("model refusal audit failed", exc_info=True)
             except Exception as exc:  # the check could not run: scored as an error
                 logger.warning("evaluation item failed (%s)", type(exc).__name__)
                 found, streak = None, streak + 1
@@ -164,6 +181,17 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
 
     def store_of(ctx: ProjectContext) -> Any:
         return ctx.store.evaluation()
+
+    def refused_audit(ctx: ProjectContext) -> Callable[[], None]:
+        """What the run calls once when grade routing refuses its model (one audit row)."""
+
+        def record() -> None:
+            from ontology import model_route
+
+            grade = model_route.project_grade(ctx.store, api.settings)
+            ctx.audit_refusal(api.settings, grade, "model_not_allowed", "eval")
+
+        return record
 
     def swept(ctx: ProjectContext) -> Any:
         """The project's eval store after closing runs no job of this process works on."""
@@ -298,7 +326,7 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
                 raise
             thread = threading.Thread(
                 target=execute,
-                args=(api, ctx.store, run_id, revision, cancel),
+                args=(api, ctx.store, run_id, revision, cancel, refused_audit(ctx)),
                 name=f"eval-{run_id}",
                 daemon=True,
             )

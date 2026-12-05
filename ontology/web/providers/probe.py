@@ -88,18 +88,22 @@ async def router_call(
             "seconds": round(time.monotonic() - start, 2),
             "error": f"chat router unreachable: {type(exc).__name__}",
         }
-    elapsed = round(time.monotonic() - start, 2)
+    return _pong_result(resp.status_code, resp.content, round(time.monotonic() - start, 2))
+
+
+def _pong_result(status: int, raw: bytes | None, elapsed: float) -> dict[str, Any]:
+    """The probe result for an answer (*status*, JSON *raw* body) to the pong request."""
     try:
-        data = resp.json()
+        data = json.loads(raw or b"")
     except ValueError:
-        data = {"error": {"message": resp.text[:300]}}
-    if resp.status_code != 200:
+        data = {"error": {"message": (raw or b"")[:300].decode("utf-8", "replace")}}
+    if status != 200:
         err = data.get("error") if isinstance(data, dict) else None
         err = err if isinstance(err, dict) else {"message": str(data)}
         return {
             "ok": False,
             "seconds": elapsed,
-            "status": resp.status_code,
+            "status": status,
             "error": _mask(str(err.get("message") or data)),
             "remedy": str(err.get("remedy") or ""),
         }
@@ -115,6 +119,26 @@ async def router_call(
         "answer": answer if isinstance(answer, str) else _mask(str(content)[:120]),
         "usage": data.get("usage"),
     }
+
+
+async def provider_call(provider: Any, model: str, timeout: float) -> dict[str, Any]:
+    """The pong request straight to *provider* (a passthrough provider, such as the internal
+    model), not through the router and its grade routing; only the fixed ping is sent.
+    Never raises for a failed call."""
+    start = time.monotonic()
+    try:
+        resp = await asyncio.wait_for(provider.forward(ping_body(model), None), timeout)
+    except (httpx.HTTPError, asyncio.TimeoutError) as exc:
+        return {
+            "ok": False,
+            "seconds": round(time.monotonic() - start, 2),
+            "error": f"model endpoint unreachable: {type(exc).__name__}",
+        }
+    return _pong_result(
+        resp.status_code,
+        bytes(getattr(resp, "body", b"") or b""),
+        round(time.monotonic() - start, 2),
+    )
 
 
 async def run_test_async(

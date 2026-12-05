@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { NativeSelect } from "@/components/native-select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -29,9 +30,11 @@ import {
   type EmbedProviderName, type RestartState, type SettingsState, type SettingsTest,
 } from "@/lib/api"
 import { fmtSeconds } from "@/lib/labels"
+import { GRADE_CODES } from "@/lib/grade-tone"
 import {
   BASE_URL_VAR, CHAT_MODEL_VAR, CHAT_PROVIDERS, changeOf, EMBED_MODEL_VAR, EMBED_PROVIDER_VAR, EMBED_PROVIDERS,
-  formFrom, hasChanges, isLocked, KEY_VAR, PROVIDER_VAR, providerState, RestartTimeout, savedKeyElsewhere,
+  formFrom, GRADE_VAR, hasChanges, INTERNAL_KEY_VAR, INTERNAL_MODEL_VAR, INTERNAL_URL_VAR, internalKeyElsewhere,
+  isLocked, KEY_VAR, PROVIDER_VAR, providerState, RestartTimeout, savedKeyElsewhere,
   urlOrigin, usesOpenai,
   waitForRestart, type ProviderState, type SettingsForm,
 } from "@/lib/settings"
@@ -219,6 +222,80 @@ function OpenaiEndpoint({ s, form, setForm }: { s: SettingsState; form: Settings
   )
 }
 
+/** Data-grade routing: the highest grade the external (chat) model may see, and the internal
+    model that gets everything above it. Off (empty) leaves every request on the chat model. */
+function Routing({ s, form, setForm }: { s: SettingsState; form: SettingsForm; setForm: (f: SettingsForm) => void }) {
+  const t = useT()
+  const keyHint = useId()
+  const grade = form.externalMaxGrade
+  const known = GRADE_CODES.includes(grade as (typeof GRADE_CODES)[number])
+  const elsewhere = internalKeyElsewhere(s, form)
+  const keySaved = s.routing.internal_api_key_set && !form.clearInternalKey && !elsewhere
+  return (
+    <Card className="gap-4" id="settings-routing">
+      <CardHeader>
+        <CardTitle className="text-base">{t("settings.routing.title")}</CardTitle>
+        <CardDescription>{t("settings.routing.hint")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <Field id="settings-grade" label={t("settings.routing.grade")}
+               hint={known ? t("settings.routing.grade.hint.on", { grade: t(`grade.${grade}` as MessageKey) })
+                 : t("settings.routing.grade.hint.off")}>
+          <NativeSelect id="settings-grade" value={grade} disabled={isLocked(s, GRADE_VAR)} className="w-auto"
+                        aria-describedby="settings-grade-hint"
+                        onChange={(e) => setForm({ ...form, externalMaxGrade: e.target.value })}>
+            <option value="">{t("settings.routing.grade.off")}</option>
+            {GRADE_CODES.map((c) => <option key={c} value={c}>{t(`grade.${c}` as MessageKey)}</option>)}
+            {grade && !known && <option value={grade}>{grade}</option>}
+          </NativeSelect>
+        </Field>
+        <Locked s={s} name={GRADE_VAR} />
+        <ModelInput id="settings-internal-model" label={t("settings.routing.internalModel")} value={form.internalModel}
+                    options={s.ollama.models} disabled={isLocked(s, INTERNAL_MODEL_VAR)}
+                    onChange={(v) => setForm({ ...form, internalModel: v })} />
+        <Locked s={s} name={INTERNAL_MODEL_VAR} />
+        <Field id="settings-internal-url" label={t("settings.routing.internalUrl")}
+               hint={t("settings.routing.internalUrl.hint")}>
+          <Input id="settings-internal-url" type="url" inputMode="url" value={form.internalBaseUrl} spellCheck={false}
+                 autoCapitalize="off" autoComplete="off" placeholder={t("settings.routing.internalUrl.placeholder")}
+                 aria-describedby="settings-internal-url-hint" disabled={isLocked(s, INTERNAL_URL_VAR)}
+                 onChange={(e) => setForm({ ...form, internalBaseUrl: e.target.value })} />
+        </Field>
+        <Locked s={s} name={INTERNAL_URL_VAR} />
+        <div className="grid gap-1.5">
+          <Label htmlFor="settings-internal-key" className="flex flex-wrap items-center gap-2">
+            {t("settings.routing.internalKey")}
+            <span className={cn("text-xs font-normal", keySaved ? "text-green-900" : "text-muted-foreground")}
+                  id="settings-internal-key-state" data-key-saved={keySaved}>
+              {keySaved ? t("settings.apiKey.saved")
+                : form.clearInternalKey ? t("settings.apiKey.willClear") : t("settings.apiKey.none")}
+            </span>
+          </Label>
+          <Input id="settings-internal-key" type="password" autoComplete="off" spellCheck={false} autoCapitalize="off"
+                 value={form.internalKey} aria-describedby={keyHint} disabled={isLocked(s, INTERNAL_KEY_VAR)}
+                 placeholder={keySaved ? "••••••••" : ""}
+                 onChange={(e) => setForm({ ...form, internalKey: e.target.value, clearInternalKey: false })} />
+          {elsewhere && (
+            <p className="rounded-md border border-amber-400 bg-amber-100 p-2 text-xs" id="settings-internal-key-elsewhere" role="alert">
+              {t("settings.apiKey.otherEndpoint", { origin: urlOrigin(s.routing.internal_base_url).replace(/:(80|443)$/, "") || "?" })}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground" id={keyHint}>{t("settings.apiKey.hint")}</p>
+          {s.routing.internal_api_key_set && !isLocked(s, INTERNAL_KEY_VAR) && (
+            <div>
+              <Button type="button" size="sm" variant="ghost" id="btn-clear-internal-key"
+                      onClick={() => setForm({ ...form, internalKey: "", clearInternalKey: !form.clearInternalKey })}>
+                {form.clearInternalKey ? t("settings.apiKey.clearUndo") : t("settings.apiKey.clear")}
+              </Button>
+            </div>
+          )}
+          <Locked s={s} name={INTERNAL_KEY_VAR} />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 function Embeddings({ s, form, setForm, dimensionWarning }: {
   s: SettingsState; form: SettingsForm; setForm: (f: SettingsForm) => void; dimensionWarning: string | null
 }) {
@@ -268,7 +345,7 @@ function Embeddings({ s, form, setForm, dimensionWarning }: {
 
 function TestResults({ result }: { result: SettingsTest }) {
   const t = useT()
-  const { chat, embed } = result
+  const { chat, embed, internal } = result
   return (
     <div className="grid gap-1 text-xs" id="settings-test-result" role="status">
       <p className={chat.ok ? "text-green-900" : "break-words text-destructive"} data-test-chat={chat.ok ? "ok" : "error"}>
@@ -283,6 +360,16 @@ function TestResults({ result }: { result: SettingsTest }) {
           ? t("settings.test.embedOk", { model: embed.model, dimension: embed.dimension, time: fmtSeconds(embed.seconds) })
           : t("settings.test.embedFailed", { model: embed.model, error: embed.error || "?" })}
       </p>
+      {internal && (
+        <>
+          <p className={internal.ok ? "text-green-900" : "break-words text-destructive"} data-test-internal={internal.ok ? "ok" : "error"}>
+            {internal.ok
+              ? t("settings.test.internalOk", { model: internal.model, time: fmtSeconds(internal.seconds) })
+              : t("settings.test.internalFailed", { model: internal.model, error: internal.error || internal.answer || "?" })}
+          </p>
+          {!internal.ok && internal.remedy && <p>{t("common.fix")} <Code>{internal.remedy}</Code></p>}
+        </>
+      )}
     </div>
   )
 }
@@ -451,6 +538,7 @@ function SettingsBody() {
             <ChatDetails s={s} form={form} setForm={setForm} />
           </CardContent>
         </Card>
+        <Routing s={s} form={form} setForm={setForm} />
         {usesOpenai(form) && <OpenaiEndpoint s={s} form={form} setForm={setForm} />}
         <Embeddings s={s} form={form} setForm={setForm} dimensionWarning={dimensionWarning} />
         <div className="grid gap-3 rounded-xl border p-4" id="settings-actions">

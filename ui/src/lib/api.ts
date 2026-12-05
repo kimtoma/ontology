@@ -2,7 +2,7 @@
    `{error, detail}` with a matching HTTP status; they surface as ApiError. The payloads
    mirror ontology/web/api.py, web/concepts.py and web/playground_api.py. */
 
-import { t } from "@/i18n/core"
+import { t, type MessageKey } from "@/i18n/core"
 import type { Formats } from "@/lib/formats"
 
 export const API = "/api"
@@ -666,6 +666,17 @@ export interface ServiceStatus {
   doctor: string
   /** ONTOLOGY_UPLOAD_MAX_MB: cap per upload request (all files together). */
   upload_max_mb?: number
+  /** only with model routing on or an internal model configured */
+  routing?: RoutingStatus
+}
+
+export type RoutingWarning = "grades_off" | "no_internal_model" | "external_embeddings" | "invalid_ceiling"
+export interface RoutingStatus {
+  enabled: boolean
+  /** the highest grade the external model may see ("" when routing is off) */
+  ceiling: GradeCode | ""
+  internal: { model: string; base_url: string; ok: boolean; detail: string }
+  warnings: RoutingWarning[]
 }
 
 /* --- settings (GET/PUT /api/settings, web/settings_api.py) --------------------------------- */
@@ -691,6 +702,8 @@ export interface SettingsState {
   embed: { provider: EmbedProviderName; model: string; origin: SettingOrigin }
   running: { chat_provider: string; chat_model: string; embed_provider: string; embed_model: string }
   openai: { base_url: string; api_key_set: boolean; chat_model: string; embed_model: string }
+  /** grade-based model routing (empty ceiling = off); the key is never returned */
+  routing: { external_max_grade: string; internal_chat_model: string; internal_base_url: string; internal_api_key_set: boolean }
   cli: { claude: CliProviderInfo; codex: CliProviderInfo }
   ollama: { endpoint: string; reachable: boolean; models: string[]; chat_model: string; embed_model: string }
   origins: Record<string, SettingOrigin>
@@ -716,6 +729,13 @@ export interface SettingsChange {
   api_key?: string
   use_saved_key?: boolean
   clear_api_key?: boolean
+  /** "" (routing off) or one of O S C R */
+  external_max_grade?: string
+  internal_chat_model?: string
+  internal_base_url?: string
+  /** a new key; never sent back by the server */
+  internal_api_key?: string
+  clear_internal_api_key?: boolean
   confirm_reingest?: boolean
 }
 
@@ -724,6 +744,9 @@ export interface SettingsTest {
           error?: string | null; remedy?: string | null }
   embed: { ok: boolean; provider: string; model: string; seconds?: number; dimension?: number;
            error?: string; mismatch_with_store: boolean; stored_dimension: number | null }
+  /** only when an internal model is configured: the fixed ping sent to it directly */
+  internal?: { ok: boolean; model: string; seconds?: number; answer?: string | null;
+               error?: string | null; remedy?: string | null }
 }
 
 export interface SettingsSaved { written: string[]; backup: string | null; restart_required: boolean }
@@ -1292,9 +1315,34 @@ export const api = {
 export function errorMessage(err: unknown): string {
   // a role without the permission: name it (the server stays the judge)
   if (isForbidden(err)) return t("auth.forbidden", { permission: String(err.body?.permission ?? "") })
+  // grade routing refused the request: a sentence in the UI language with the two grades
+  const refusal = routingRefusal(err)
+  if (refusal) return refusal
   // a write to an archived project: say so in the UI language
   if (err instanceof ApiError && err.code === "project_archived") return t("projects.error.project_archived")
   return err instanceof Error ? err.message : String(err)
+}
+
+const isGradeCode = (v: string): v is GradeCode => v === "O" || v === "S" || v === "C" || v === "R"
+
+/** The sentence for a request grade routing refused (403 `model_not_allowed` /
+    `embedding_not_allowed`), or null for any other error. */
+export function routingRefusal(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 403) return null
+  if (err.code !== "model_not_allowed" && err.code !== "embedding_not_allowed") return null
+  const grade = String(err.body?.grade ?? "")
+  const limit = String(err.body?.limit ?? "")
+  if (!isGradeCode(grade) || !isGradeCode(limit)) return null // an older server: keep its message
+  return t(err.code === "model_not_allowed" ? "routing.refused.model" : "routing.refused.embedding",
+           { grade: t(`grade.${grade}` as MessageKey), limit: t(`grade.${limit}` as MessageKey) })
+}
+
+/** The text of a stream `error` event (`{status, error, detail, ...}`): the refusal sentence
+    for a grade-routing refusal, else the server's detail. */
+export function streamErrorMessage(d: Record<string, unknown>): string {
+  const detail = String(d.detail ?? d.error)
+  const refusal = routingRefusal(new ApiError(detail, Number(d.status) || 0, String(d.error ?? ""), d))
+  return refusal ?? detail
 }
 
 /** Whether *err* says the project of the request is gone (renamed) or became read-only:

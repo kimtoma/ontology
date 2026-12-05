@@ -66,6 +66,17 @@ def _error_message(raw: bytes) -> str:
     return str(data)[:300]
 
 
+def _error_code(raw: bytes | str) -> str:
+    """``provider_error``, or the router's own refusal type (``model_not_allowed``): the
+    grade-routing refusals keep their code so callers can word and audit them."""
+    try:
+        data = json.loads(raw)
+        kind = (data.get("error") or {}).get("type") if isinstance(data, dict) else None
+    except (ValueError, AttributeError):
+        kind = None
+    return kind if kind in ("model_not_allowed", "embedding_not_allowed") else "provider_error"
+
+
 class RouterLLM:
     def __init__(
         self,
@@ -135,9 +146,8 @@ class RouterLLM:
                     "POST", f"{self.base_url}/v1/chat/completions", json=body
                 ) as resp:
                     if resp.status_code >= 400:
-                        raise LLMError(
-                            resp.status_code, "provider_error", _error_message(await resp.aread())
-                        )
+                        raw = await resp.aread()
+                        raise LLMError(resp.status_code, _error_code(raw), _error_message(raw))
                     if "text/event-stream" not in resp.headers.get("content-type", ""):
                         data = json.loads(await resp.aread())
                         choice = data["choices"][0]
@@ -212,7 +222,9 @@ class RouterLLM:
                     502, "provider_unreachable", f"chat router unreachable: {type(exc).__name__}"
                 ) from exc
         if resp.status_code >= 400:
-            raise LLMError(resp.status_code, "provider_error", _error_message(resp.content))
+            raise LLMError(
+                resp.status_code, _error_code(resp.content), _error_message(resp.content)
+            )
         content = resp.json()["choices"][0]["message"].get("content") or ""
         try:
             value = parse_json_answer(content)

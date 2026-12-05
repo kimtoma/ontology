@@ -174,6 +174,11 @@ def add_verify_routes(router: Any, api: Any, ctx_dep: Any) -> None:
             found = verify_claim(api, ctx.store, req.statement, req.concept_ids)
         except VerifyError as exc:
             raise ApiError(exc.status, exc.code, exc.message) from exc
+        if found.get("reason") == "model_not_allowed":  # grade routing refused the model call
+            from ontology import model_route
+
+            grade = model_route.project_grade(ctx.store, api.settings)
+            ctx.audit_refusal(api.settings, grade, "model_not_allowed", "verify")
         ctx.audit(
             "claim.verify",
             detail={"verdict": found["verdict"], "model_called": found["model_called"]},

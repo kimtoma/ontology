@@ -405,6 +405,38 @@ MESSAGES: dict[str, str] = {
     "provider.restart_short": "or: `uv run onto restart`",
     "restart.failed": "restart failed (exit {code}): see the output above (also in {log})",
     "restart.bad_only": "--only must be one of {choices}, got {value!r}",
+    "status.routing.off": "Model routing: off (every request goes to the chat model)",
+    "status.routing.limit": "External model limit: {grade}",
+    "status.routing.internal": "Internal model: {model} at {url} ({state})",
+    "status.routing.internal_none": "Internal model: not set",
+    "status.routing.ready": "ready",
+    "status.routing.not_ready": "not ready",
+    "status.routing.warn.grades_off": (
+        "data grades are off: every source counts as Restricted, so all data goes to the "
+        "internal model"
+    ),
+    "status.routing.warn.no_internal_model": (
+        "no internal model: requests above the external model limit are refused"
+    ),
+    "status.routing.warn.external_embeddings": (
+        "embeddings go to an external address: content above the limit cannot be embedded"
+    ),
+    "status.routing.warn.invalid_ceiling": (
+        "ONTOLOGY_EXTERNAL_MAX_GRADE is not a grade (O, S, C, R): it is treated as Public"
+    ),
+    "remedy.routing_grades_off": (
+        "set ONTOLOGY_DATA_GRADES=on and confirm each source's grade on the Sources page"
+    ),
+    "remedy.routing_no_internal_model": (
+        "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-premises model) or raise "
+        "ONTOLOGY_EXTERNAL_MAX_GRADE"
+    ),
+    "remedy.routing_external_embeddings": (
+        "use ONTOLOGY_EMBED_PROVIDER=ollama or point ONTOLOGY_OPENAI_BASE_URL at the "
+        "internal address"
+    ),
+    "remedy.routing_invalid_ceiling": "set ONTOLOGY_EXTERNAL_MAX_GRADE to O, S, C or R",
+    "remedy.routing_internal_down": "check ONTOLOGY_INTERNAL_BASE_URL and ONTOLOGY_INTERNAL_CHAT_MODEL",
 }
 
 

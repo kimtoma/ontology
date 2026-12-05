@@ -312,7 +312,8 @@ async def _guarded(
         status, code, message = _err(exc)
         if status >= 500 and code == "internal_error":
             logger.error("playground stream failed", exc_info=exc)
-        yield _event("error", {"status": status, "error": code, "detail": message})
+        extra = exc.extra if isinstance(exc, ApiError) else {}
+        yield _event("error", {"status": status, "error": code, "detail": message, **extra})
     finally:
         stack.close()
 
@@ -378,15 +379,17 @@ def _routes(
         """The project's data grade ("" with routing off)."""
         return model_route.project_grade(view, api.settings)
 
-    def require_embeddable(view: ProjectStore) -> str:
-        """The project's data grade; 403 ``embedding_not_allowed`` when its content may not
-        go to the configured embedding endpoint."""
-        grade = data_grade(view)
+    def require_embeddable(ctx: ProjectContext) -> str:
+        """The project's data grade; 403 ``embedding_not_allowed`` (audited as
+        ``model.refused``) when its content may not go to the configured embedding endpoint."""
+        grade = data_grade(ctx.store)
         if not model_route.embedding_allowed(grade, api.settings):
+            ctx.audit_refusal(api.settings, grade, "embedding_not_allowed", "chat")
             raise ApiError(
                 403,
                 "embedding_not_allowed",
                 model_route.embedding_refusal(grade, api.settings),
+                **model_route.refusal_error_fields(api.settings, grade),
             )
         return grade
 
@@ -399,7 +402,7 @@ def _routes(
     @router.post("/index")
     async def index_build(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("playground.ask")
-        require_embeddable(ctx.store)
+        require_embeddable(ctx)
         s = scope(ctx.store)
         with hold(s):
             try:
@@ -412,7 +415,7 @@ def _routes(
     @playground_question
     async def chat(body: ChatIn, ctx: ProjectContext = Ctx) -> EventSourceResponse:
         ctx.require("playground.ask")
-        grade = require_embeddable(ctx.store)
+        grade = require_embeddable(ctx)
         s = scope(ctx.store)
         # a new conversation is the caller's; an existing one must be theirs to continue
         s.pg.owner = (ctx.user_id, ctx.actor if ctx.user_id else "")
@@ -437,15 +440,27 @@ def _routes(
         stack = hold(s)
 
         async def events() -> AsyncIterator[dict[str, Any]]:
-            async for ev in pg().ask(
-                s,
-                body.question,
-                history=[t.model_dump() for t in body.history],
-                top_k=body.top_k,
-                conversation_id=body.conversation_id,
-                llm=llm,
-            ):
-                yield ev
+            try:
+                async for ev in pg().ask(
+                    s,
+                    body.question,
+                    history=[t.model_dump() for t in body.history],
+                    top_k=body.top_k,
+                    conversation_id=body.conversation_id,
+                    llm=llm,
+                ):
+                    yield ev
+            except LLMError as exc:
+                if exc.code not in model_route.REFUSAL_TYPES:
+                    raise
+                # grade routing refused the model: one audit row, a wording the UI maps
+                ctx.audit_refusal(api.settings, grade, exc.code, "chat")
+                raise ApiError(
+                    exc.status,
+                    exc.code,
+                    exc.message,
+                    **model_route.refusal_error_fields(api.settings, grade),
+                ) from exc
 
         # the generator's finally never runs when the client leaves before the body starts:
         # the background task (after the response, whatever happened) releases the slot too
@@ -635,7 +650,7 @@ def _routes(
     async def run_checks(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         """Ask every check again on the latest revision and record the results."""
         ctx.require("playground.manage")
-        require_embeddable(ctx.store)
+        require_embeddable(ctx)
         s = scope(ctx.store)
         store = checks_of(ctx)
 
@@ -684,7 +699,15 @@ def _routes(
                 held.close()
 
         try:
-            return await _sql_stream(body, payload, target_db, release_all, ctx.id, grade)
+            return await _sql_stream(
+                body,
+                payload,
+                target_db,
+                release_all,
+                ctx.id,
+                grade,
+                lambda: ctx.audit_refusal(api.settings, grade, "model_not_allowed", "sql"),
+            )
         except BaseException:
             release_all()
             raise
@@ -739,6 +762,7 @@ def _routes(
         release: Callable[[], None],
         project_id: str,
         grade: str = "",
+        audit_refused: Callable[[], None] | None = None,
     ) -> EventSourceResponse:
         http = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, read=UPSTREAM_READ_TIMEOUT_S), transport=UPSTREAM_TRANSPORT
@@ -801,6 +825,7 @@ def _routes(
             ) from exc
 
         nodes: set[str] = set()  # the pipeline nodes seen, for answer_kind
+        refusal_audited: list[bool] = []
 
         async def relay() -> AsyncIterator[dict[str, str]]:
             try:
@@ -825,6 +850,15 @@ def _routes(
                     except ValueError:
                         continue
                     name = str(ev.get("type") or "message") if isinstance(ev, dict) else "message"
+                    if (
+                        name == "error"
+                        and audit_refused is not None
+                        and not refusal_audited
+                        and model_route.is_refusal_text(raw)
+                    ):
+                        # the backend's own model call was refused by grade routing (one row)
+                        refusal_audited.append(True)
+                        audit_refused()
                     if name == "step":
                         nodes.add(str(ev.get("node") or ""))
                     elif name == "result":

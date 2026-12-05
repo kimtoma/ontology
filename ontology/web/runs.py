@@ -291,9 +291,11 @@ class RunManager:
         *,
         timeout: float = START_TIMEOUT_S,
         project: str | None = None,
+        after: Callable[[str], None] | None = None,
     ) -> str:
         """Start *call(job_fn, store)* for *source* of *project* (None = the default
-        project) in a thread; return the run id. *store* is the whole (tracking) store:
+        project) in a thread; return the run id. *after(run_id)* runs in the thread once the
+        run is over (whatever its outcome), e.g. to audit how it ended. *store* is the whole (tracking) store:
         the call picks the project (``store.project(id)``). A run of another project
         behind the global build gate is a 409."""
         if kind not in RUN_KINDS:
@@ -386,6 +388,11 @@ class RunManager:
                     exc_info=exc,
                 )
             finally:
+                if after is not None and store.run_id:
+                    try:
+                        after(store.run_id)
+                    except Exception:  # noqa: BLE001 - a follow-up must never mask the run
+                        logger.warning("after-run hook failed", exc_info=True)
                 active.started.set()
                 logging.getLogger().removeHandler(handler)
                 handler.close()

@@ -13,6 +13,10 @@ export const PROVIDER_VAR = "ONTOLOGY_CHAT_PROVIDER"
 export const EMBED_PROVIDER_VAR = "ONTOLOGY_EMBED_PROVIDER"
 export const BASE_URL_VAR = "ONTOLOGY_OPENAI_BASE_URL"
 export const KEY_VAR = "ONTOLOGY_OPENAI_API_KEY"
+export const GRADE_VAR = "ONTOLOGY_EXTERNAL_MAX_GRADE"
+export const INTERNAL_MODEL_VAR = "ONTOLOGY_INTERNAL_CHAT_MODEL"
+export const INTERNAL_URL_VAR = "ONTOLOGY_INTERNAL_BASE_URL"
+export const INTERNAL_KEY_VAR = "ONTOLOGY_INTERNAL_API_KEY"
 export const CHAT_MODEL_VAR: Record<ChatProviderName, string> = {
   ollama: "ONTOLOGY_OLLAMA_CHAT_MODEL",
   openai: "ONTOLOGY_OPENAI_CHAT_MODEL",
@@ -33,6 +37,13 @@ export interface SettingsForm {
   /** a new key typed in this session ("" = keep the saved one) */
   apiKey: string
   clearKey: boolean
+  /** highest grade the external model may see: "" (routing off) or O S C R */
+  externalMaxGrade: string
+  internalModel: string
+  internalBaseUrl: string
+  /** a new internal-model key typed in this session ("" = keep the saved one) */
+  internalKey: string
+  clearInternalKey: boolean
 }
 
 export const savedChatModels = (s: SettingsState): Record<ChatProviderName, string> => ({
@@ -56,6 +67,11 @@ export function formFrom(s: SettingsState): SettingsForm {
     baseUrl: s.openai.base_url,
     apiKey: "",
     clearKey: false,
+    externalMaxGrade: s.routing.external_max_grade,
+    internalModel: s.routing.internal_chat_model,
+    internalBaseUrl: s.routing.internal_base_url,
+    internalKey: "",
+    clearInternalKey: false,
   }
 }
 
@@ -72,10 +88,23 @@ export function changeOf(s: SettingsState, f: SettingsForm): SettingsChange {
   if (url !== s.openai.base_url) out.openai_base_url = url
   if (f.apiKey.trim()) out.api_key = f.apiKey.trim()
   else if (f.clearKey && s.openai.api_key_set) out.clear_api_key = true
+  if (f.externalMaxGrade !== s.routing.external_max_grade) out.external_max_grade = f.externalMaxGrade
+  const internalModel = f.internalModel.trim()
+  if (internalModel !== s.routing.internal_chat_model) out.internal_chat_model = internalModel
+  const internalUrl = f.internalBaseUrl.trim().replace(/\/+$/, "")
+  if (internalUrl !== s.routing.internal_base_url) out.internal_base_url = internalUrl
+  if (f.internalKey.trim()) out.internal_api_key = f.internalKey.trim()
+  else if (f.clearInternalKey && s.routing.internal_api_key_set) out.clear_internal_api_key = true
   return out
 }
 
 export const hasChanges = (c: SettingsChange) => Object.keys(c).length > 0
+
+/** The saved internal-model key cannot follow a changed address (the server refuses it:
+    400 key_required) until the key for the new address is typed. */
+export const internalKeyElsewhere = (s: SettingsState, f: SettingsForm) =>
+  s.routing.internal_api_key_set && !f.clearInternalKey && !f.internalKey.trim()
+  && f.internalBaseUrl.trim().replace(/\/+$/, "") !== s.routing.internal_base_url
 
 export const usesOpenai = (f: SettingsForm) => f.chatProvider === "openai" || f.embedProvider === "openai"
 

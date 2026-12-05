@@ -199,6 +199,18 @@ class ProjectContext:
             detail=detail,
         )
 
+    def audit_refusal(self, settings: Any, grade: str, code: str, what: str) -> None:
+        """Record that a request was refused because of its data grade (grade routing):
+        *code* is ``model_not_allowed`` or ``embedding_not_allowed``; *what* names the
+        request (build, chat, sql, draft, verify, eval)."""
+        from ontology import model_route
+
+        self.audit(
+            "model.refused",
+            target=what,
+            detail=model_route.refusal_detail(settings, grade, code, what),
+        )
+
 
 def audit(
     store: Any,

@@ -225,6 +225,7 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "audit.action.playground.check.add": "점검 추가",
   "audit.action.playground.check.delete": "점검 삭제",
   "audit.action.playground.check.run": "점검 실행",
+  "audit.action.model.refused": "등급별 모델 라우팅이 요청을 거부함",
   "audit.action.settings.update": "설정 변경",
   "audit.action.settings.restart": "서비스 재시작",
   "audit.action.project.create": "프로젝트 생성",

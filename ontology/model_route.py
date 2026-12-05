@@ -177,3 +177,136 @@ def embedding_refusal(grade: str, settings: Settings) -> str:
         f"({limit_label}), and embeddings go to an external address "
         "(ONTOLOGY_OPENAI_BASE_URL). Use Ollama embeddings or an internal address."
     )
+
+
+# --- status and refusals -------------------------------------------------------------------
+
+#: Warning codes of :func:`routing_facts` (the Status page, ``onto status`` and ``onto doctor``).
+WARNING_CODES = ("grades_off", "no_internal_model", "external_embeddings", "invalid_ceiling")
+#: The ``type`` of the router's refusal and of an embedding refusal (routes and jobs).
+REFUSAL_TYPES = ("model_not_allowed", "embedding_not_allowed")
+#: A refusal as it appears in a failed build's error text: the router's sentence (see
+#: ``web/providers/router.py``) or the build's own ``embedding_not_allowed:`` prefix.
+_REFUSAL_TEXT = ("may not go to the external model", "model_not_allowed", "embedding_not_allowed")
+
+
+def display_url(url: str) -> str:
+    """*url* without credentials, query or fragment (``scheme://host:port/path``)."""
+    try:
+        parts = urlsplit(url.strip())
+        if not parts.scheme or not parts.hostname:
+            return ""
+        host = parts.hostname + (f":{parts.port}" if parts.port else "")
+        return f"{parts.scheme}://{host}{parts.path}".rstrip("/")
+    except ValueError:
+        return ""
+
+
+def routing_warnings(settings: Settings) -> list[str]:
+    """The warning codes for a routing-on installation (empty when routing is off)."""
+    if not settings.model_routing:
+        return []
+    found: list[str] = []
+    if settings.external_max_grade not in grades.CODES:
+        found.append("invalid_ceiling")
+    if not settings.data_grades:
+        found.append("grades_off")
+    if grades.rank(settings.external_ceiling) < grades.rank(grades.TOP) and (
+        not settings.internal_model_ready
+    ):
+        found.append("no_internal_model")
+    if not embedding_allowed(grades.TOP, settings):
+        found.append("external_embeddings")
+    return found
+
+
+def internal_status(settings: Settings, registry: Any = None) -> dict[str, Any]:
+    """``{model, base_url, ok, detail}`` of the internal model (``ok``: its provider's
+    ``status()`` says the endpoint is configured; a key is optional, vLLM/Ollama need none)."""
+    out: dict[str, Any] = {"model": "", "base_url": "", "ok": False, "detail": ""}
+    if not settings.internal_model_ready:
+        return out
+    base = display_url(settings.effective_internal_base_url)
+    out.update(model=settings.internal_chat_model, base_url=base)
+    try:
+        provider = None
+        if registry is not None:
+            provider = getattr(registry, "providers", {}).get("internal")
+        if provider is None:
+            from ontology.web.providers.openai import OpenAIProvider
+
+            provider = OpenAIProvider(
+                settings,
+                base_url=settings.effective_internal_base_url,
+                api_key=settings.internal_api_key,
+                chat_model=settings.internal_chat_model,
+                name="internal",
+            )
+        out["ok"] = bool(provider.status().available)
+        out["detail"] = f"{base} model {settings.internal_chat_model}"
+    except Exception as exc:  # noqa: BLE001 - reported, not raised
+        out["detail"] = f"status failed: {type(exc).__name__}"
+    return out
+
+
+def routing_facts(settings: Settings, registry: Any = None) -> dict[str, Any] | None:
+    """The routing block of the status payload, ``None`` when routing is off and no internal
+    model is configured (then nothing about routing is shown anywhere)."""
+    if not (settings.model_routing or settings.internal_model_ready):
+        return None
+    return {
+        "enabled": settings.model_routing,
+        "ceiling": settings.external_ceiling if settings.model_routing else "",
+        "internal": internal_status(settings, registry),
+        "warnings": routing_warnings(settings),
+    }
+
+
+def refusal_detail(settings: Settings, grade: str, code: str, what: str) -> dict[str, str]:
+    """The ``model.refused`` audit detail: ``what`` is build, chat, sql, draft, verify or eval."""
+    return {
+        "grade": normalize(grade),
+        "limit": settings.external_ceiling,
+        "reason": "external_embeddings" if code == "embedding_not_allowed" else "no_internal_model",
+        "what": what,
+    }
+
+
+def refusal_error_fields(settings: Settings, grade: str) -> dict[str, str]:
+    """Extra error-body fields a refused request carries (the UI words the sentence)."""
+    return {"grade": normalize(grade), "limit": settings.external_ceiling}
+
+
+def is_refusal_text(text: str | None) -> bool:
+    """Does a failed run's error text come from a routing refusal?"""
+    return bool(text) and any(marker in str(text) for marker in _REFUSAL_TEXT)
+
+
+def build_refusal(
+    store: Any, settings: Settings, run_id: str | None, message: str = ""
+) -> tuple[str, str] | None:
+    """``(code, grade)`` when a failed build was refused by grade routing, else ``None``.
+
+    A refusal inside a step reaches the build only as an error text, so the text must name
+    it *and* the project's grade must make the refusal certain (every model call of the build
+    carries the project grade: refused when ``decide`` says so, and embeddings above the
+    ceiling to an external address). Failures that leave no such text are not recognised."""
+    if not settings.model_routing:
+        return None
+    texts = [message]
+    if run_id:
+        run = store.get_run(run_id)
+        if run is not None and run.error:
+            texts.append(run.error)
+        for step in store.get_steps(run_id):
+            if step.status == "failed":
+                texts.append(str(step.detail.get("error") or ""))
+    text = " ".join(texts)
+    if not is_refusal_text(text):
+        return None
+    grade = project_grade(store, settings)
+    if "embedding_not_allowed" in text and not embedding_allowed(grade, settings):
+        return "embedding_not_allowed", grade
+    if decide(grade, settings).target == "refuse" and "embedding_not_allowed" not in text:
+        return "model_not_allowed", grade
+    return None

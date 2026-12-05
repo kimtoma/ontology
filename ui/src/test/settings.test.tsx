@@ -20,6 +20,7 @@ function settings(over: Partial<SettingsState> = {}): SettingsState {
     embed: { provider: "ollama", model: "bge-m3", origin: "default" },
     running: { chat_provider: "claude", chat_model: "claude-sonnet-5-5", embed_provider: "ollama", embed_model: "bge-m3" },
     openai: { base_url: "", api_key_set: false, chat_model: "", embed_model: "" },
+    routing: { external_max_grade: "", internal_chat_model: "", internal_base_url: "", internal_api_key_set: false },
     cli: {
       claude: cli("claude-sonnet-5-5"),
       codex: cli("gpt-6-astra", { logged_in: false, login_command: "codex login" }),
@@ -89,6 +90,99 @@ describe("settings form model", () => {
     let t = 0
     await expect(waitForRestart("abc", 100, { sleep: async () => {}, now: () => (t += 1000), timeoutMs: 5000 }))
       .rejects.toBeInstanceOf(RestartTimeout)
+  })
+})
+
+describe("grade routing form model", () => {
+  it("sends only the routing fields that changed, and the key only when typed", () => {
+    const s = settings({ routing: { external_max_grade: "S", internal_chat_model: "llama3", internal_base_url: "http://gpu:8000/v1",
+                                    internal_api_key_set: true } })
+    const f = formFrom(s)
+    expect(changeOf(s, f)).toEqual({})
+    expect(changeOf(s, { ...f, externalMaxGrade: "" })).toEqual({ external_max_grade: "" })
+    expect(changeOf(s, { ...f, internalModel: " qwen " })).toEqual({ internal_chat_model: "qwen" })
+    expect(changeOf(s, { ...f, internalBaseUrl: "http://gpu:8000/v1/" })).toEqual({})
+    expect(changeOf(s, { ...f, internalKey: " k-1 " })).toEqual({ internal_api_key: "k-1" })
+    expect(changeOf(s, { ...f, clearInternalKey: true })).toEqual({ clear_internal_api_key: true })
+  })
+})
+
+describe("Settings page: data-grade routing", () => {
+  it("shows the group after the chat model with the grade select and the key field", async () => {
+    mockFetch({ "GET /settings": settings() })
+    renderPage(<SettingsPage />)
+    const card = await screen.findByText("Data-grade routing")
+    const group = card.closest("#settings-routing") as HTMLElement
+    expect(group).not.toBeNull()
+    expect(document.getElementById("settings-chat")!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(group).getByText(/Data above the chosen grade goes only to the internal model/)).toBeInTheDocument()
+    const grade = within(group).getByLabelText("Highest grade allowed to the external model")
+    expect([...grade.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Off", "Public", "Internal", "Confidential", "Restricted"])
+    expect(grade).toHaveValue("")
+    expect(within(group).getByText("Off: every request goes to the chat model above, as today.")).toBeInTheDocument()
+    expect(within(group).getByLabelText("Internal model")).toHaveValue("")
+    const url = within(group).getByLabelText("Internal model address")
+    expect(url).toHaveAttribute("placeholder", "Empty: the Ollama address")
+    expect(within(group).getByText("OpenAI-compatible (vLLM, LM Studio, Ollama)")).toBeInTheDocument()
+    const key = within(group).getByLabelText(/^Internal model key/, { selector: "input" })
+    expect(key).toHaveAttribute("type", "password")
+    expect(key).toHaveValue("")
+  })
+
+  it("saves the routing fields and never shows the key", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /settings": settings({ routing: { external_max_grade: "", internal_chat_model: "", internal_base_url: "", internal_api_key_set: false } }),
+      "PUT /settings": { written: ["ONTOLOGY_EXTERNAL_MAX_GRADE"], backup: null, restart_required: true },
+      "POST /settings/restart": { restart_id: "0123456789ab", previous_pid: 100 },
+      "GET /health/live": { status: "ok" },
+      "GET /settings/restart/0123456789ab": { id: "0123456789ab", state: "failed", error: "stop here", service_pid: 100 },
+    })
+    renderPage(<SettingsPage />)
+    const grade = await screen.findByLabelText("Highest grade allowed to the external model")
+    await user.selectOptions(grade, "Confidential")
+    expect(screen.getByText("Data graded above Confidential never goes to the external model.")).toBeInTheDocument()
+    await user.type(screen.getByLabelText("Internal model"), "llama3")
+    await user.type(screen.getByLabelText("Internal model address"), "http://gpu:8000/v1")
+    await user.type(screen.getByLabelText(/^Internal model key/, { selector: "input" }), "k-secret-1")
+    await user.click(screen.getByRole("button", { name: "Save and restart" }))
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Save and restart" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true))
+    const put = calls.find((c) => c.method === "PUT")!
+    expect(bodyOf(put.init)).toEqual({
+      external_max_grade: "C", internal_chat_model: "llama3", internal_base_url: "http://gpu:8000/v1",
+      internal_api_key: "k-secret-1",
+    })
+  })
+
+  it("shows a saved key as saved, never its value, and the internal model test", async () => {
+    const user = userEvent.setup()
+    mockFetch({
+      "GET /settings": settings({ routing: { external_max_grade: "S", internal_chat_model: "llama3", internal_base_url: "", internal_api_key_set: true } }),
+      "POST /settings/test": { ...TEST_OK, internal: { ok: true, model: "llama3", seconds: 1.5, answer: "pong", error: null, remedy: null } },
+    })
+    renderPage(<SettingsPage />)
+    const key = await screen.findByLabelText(/^Internal model key/, { selector: "input" })
+    expect(key).toHaveValue("")
+    expect(document.getElementById("settings-internal-key-state")).toHaveAttribute("data-key-saved", "true")
+    expect(screen.queryByText(/k-secret/)).toBeNull()
+    await user.type(screen.getByLabelText("Internal model"), "-2")
+    await user.click(screen.getByRole("button", { name: "Test" }))
+    expect(await screen.findByText(/Internal model: llama3 answered in/)).toBeInTheDocument()
+  })
+
+  it("speaks Korean", async () => {
+    setLang("ko", false)
+    mockFetch({ "GET /settings": settings() })
+    renderPage(<SettingsPage />)
+    expect(await screen.findByText("등급별 모델 라우팅")).toBeInTheDocument()
+    expect(screen.getByLabelText("외부 모델 허용 최고 등급")).toBeInTheDocument()
+    expect(screen.getByLabelText("사내 모델")).toBeInTheDocument()
+    expect(screen.getByLabelText("사내 모델 주소")).toBeInTheDocument()
+    expect(screen.getByLabelText(/^사내 모델 키/, { selector: "input" })).toBeInTheDocument()
+    expect(screen.getByText("끔: 지금처럼 모든 요청이 위의 채팅 모델로 갑니다.")).toBeInTheDocument()
+    setLang("en", false)
   })
 })
 

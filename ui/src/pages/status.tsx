@@ -14,6 +14,7 @@ import type { ServiceStatus, StatusCheck } from "@/lib/api"
 import { extensionsByEngine, extLabel, KORDOC_INSTALL } from "@/lib/formats"
 import { CHECK_LABEL, CHECK_NAME } from "@/lib/labels"
 import { ProviderCard } from "@/components/provider-card"
+import { RoutingRows } from "@/components/routing-status"
 import { CardHeader, CardTitle } from "@/components/ui/card"
 import { t, tx, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -72,7 +73,10 @@ export default function StatusPage() {
             </dl>
             <Card className="gap-3" id="status-providers">
               <CardHeader><CardTitle className="text-base">{t("status.models")}</CardTitle></CardHeader>
-              <CardContent><ProviderCard status={data} /></CardContent>
+              <CardContent>
+                <ProviderCard status={data} />
+                {data.routing && <RoutingRows routing={data.routing} />}
+              </CardContent>
             </Card>
             <Card className="py-0">
               <CardContent className="px-0">

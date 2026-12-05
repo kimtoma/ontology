@@ -57,6 +57,7 @@ REASONS = (
     "no_match",
     "no_evidence",
     "model_error",
+    "model_not_allowed",
     "unverifiable_citation",
     "no_citation",
     "stale_sources",
@@ -80,6 +81,10 @@ _NO_EXPLANATION = {
     "no_match": "No concept in the ontology matches the claim.",
     "no_evidence": "The matching concepts have no evidence quote to check the claim against.",
     "model_error": "The claim could not be judged: the model failed or answered off format.",
+    "model_not_allowed": (
+        "The claim could not be judged: the project's data grade is above the limit for the "
+        "external model and no internal model is set."
+    ),
     "unverifiable_citation": "The model's answer cited evidence that cannot be verified.",
     "no_citation": "The model's answer cited no evidence, so it is not accepted.",
 }
@@ -443,6 +448,8 @@ def check_claim(
         judgment = _ask(judge, messages)
     except JudgeError as exc:
         logger.warning("claim check: model error (%s)", exc.code)
+        if exc.code == "model_not_allowed":  # grade routing refused the call: no model ran
+            return refuse("model_not_allowed", False)
         return refuse("model_error", True)
 
     if judgment.verdict == NOT_FOUND:

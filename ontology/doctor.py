@@ -346,6 +346,44 @@ def check_profile(settings: Settings) -> Check:
     return Check(f"model profile {settings.model_profile}", "OK", detail)
 
 
+_ROUTING_REMEDY = {
+    "grades_off": "remedy.routing_grades_off",
+    "no_internal_model": "remedy.routing_no_internal_model",
+    "external_embeddings": "remedy.routing_external_embeddings",
+    "invalid_ceiling": "remedy.routing_invalid_ceiling",
+}
+
+
+def check_model_routing(settings: Settings) -> Check:
+    """Grade-based model routing: the limit, the internal model and what is misconfigured
+    (listed only with routing on or an internal model configured)."""
+    from ontology import model_route
+
+    facts = model_route.routing_facts(settings)
+    assert facts is not None
+    from ontology.i18n import msg
+
+    limit = (
+        f"external model limit {model_route.GRADE_LABELS[facts['ceiling']]} ({facts['ceiling']})"
+        if facts["enabled"]
+        else "routing off"
+    )
+    internal = facts["internal"]
+    parts = [limit]
+    if internal["model"]:
+        state = "ready" if internal["ok"] else "not ready"
+        parts.append(f"internal model {internal['model']} at {internal['base_url']} ({state})")
+    else:
+        parts.append("no internal model")
+    remedies = [msg(_ROUTING_REMEDY[w], "en") for w in facts["warnings"]]
+    if internal["model"] and not internal["ok"]:
+        remedies.append(msg("remedy.routing_internal_down", "en"))
+    parts += [w.replace("_", " ") for w in facts["warnings"]]
+    return Check(
+        "model routing", "WARN" if remedies else "OK", "; ".join(parts), "; ".join(remedies)
+    )
+
+
 SETUP_OLLAMA = "uv run onto setup"
 NODE_REMEDY = "install Node.js 20+ (only needed for HWP/PDF/DOCX/PPTX/XLSX documents)"
 VISION_REMEDY = "start Ollama (`ollama serve`) and check ONTOLOGY_VISION_MODEL in .env"
@@ -703,6 +741,10 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
     checks.append(_guard("vision model", lambda: check_vision_model(settings), VISION_REMEDY))
     profile = check_profile(settings)
     checks.append(profile)
+    if settings.model_routing or settings.internal_model_ready:
+        checks.append(
+            _guard("model routing", lambda: check_model_routing(settings), "uv run onto doctor")
+        )
     provider = _guard(
         "chat provider",
         lambda: check_chat_provider(settings),

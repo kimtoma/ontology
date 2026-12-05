@@ -60,6 +60,8 @@ AUDIT_ACTIONS: dict[str, str] = {
     "playground.check.add": "playground",
     "playground.check.delete": "playground",
     "playground.check.run": "playground",
+    # grade-based model routing: a request refused because of its data grade
+    "model.refused": "routing",
     # settings and projects
     "settings.update": "settings",
     "settings.restart": "settings",

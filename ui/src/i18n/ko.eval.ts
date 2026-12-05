@@ -72,6 +72,7 @@ export const koEval: Record<keyof typeof enEval, string> = {
   "eval.reason.no_match": "주장과 맞는 개념이 없습니다.",
   "eval.reason.no_evidence": "맞는 개념에 근거 문구가 없습니다.",
   "eval.reason.model_error": "모델이 실패했거나 형식에 맞지 않게 답했습니다.",
+  "eval.reason.model_not_allowed": "프로젝트 데이터 등급이 외부 모델 허용 등급을 넘고 사내 모델도 없습니다.",
   "eval.reason.unverifiable_citation": "인용한 근거를 확인할 수 없습니다.",
   "eval.reason.no_citation": "답이 근거를 인용하지 않았습니다.",
   "eval.reason.check_failed": "이 주장은 검증을 실행하지 못했습니다.",

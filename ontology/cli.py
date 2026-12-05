@@ -488,6 +488,40 @@ def status() -> None:
         summary = None
     if summary:
         typer.echo(summary)
+    for line in _routing_lines(settings):
+        typer.echo(line)
+
+
+def _routing_lines(settings) -> list[str]:
+    """The grade-routing facts for ``onto status`` (none with routing off and no internal
+    model, so the output is unchanged then)."""
+    from ontology import model_route
+
+    try:
+        facts = model_route.routing_facts(settings)
+    except Exception:  # noqa: BLE001 - the process status must print anyway
+        return []
+    if facts is None:
+        return []
+    if facts["enabled"]:
+        lines = [msg("status.routing.limit", grade=msg(f"grade.{facts['ceiling']}"))]
+    else:
+        lines = [msg("status.routing.off")]
+    internal = facts["internal"]
+    if internal["model"]:
+        state = msg("status.routing.ready" if internal["ok"] else "status.routing.not_ready")
+        lines.append(
+            msg(
+                "status.routing.internal",
+                model=internal["model"],
+                url=internal["base_url"],
+                state=state,
+            )
+        )
+    else:
+        lines.append(msg("status.routing.internal_none"))
+    lines += [f"! {msg('status.routing.warn.' + code)}" for code in facts["warnings"]]
+    return lines
 
 
 # --- structured sources / builds -----------------------------------------------------
@@ -723,6 +757,7 @@ def build(
                 project=store.id,
             )
     except (jobs.JobError, BackendError) as exc:
+        _audit_build_refusal(settings, store, getattr(exc, "run_id", None), str(exc))
         hint = f"\nlog: {exc.log_path}" if getattr(exc, "log_path", None) else ""
         retry = "\nretry: uv run onto build --resume" if getattr(exc, "run_id", None) else ""
         _fail(f"build failed: {exc}{hint}{retry}")
@@ -740,6 +775,7 @@ def build(
     for warning in result.warnings:
         typer.echo(f"  warning: {warning}", err=True)
     if result.status != "succeeded":
+        _audit_build_refusal(settings, store, result.run_id)
         for problem in result.problems:
             typer.echo(f"  partial: {problem}", err=True)
         _fail(
@@ -904,6 +940,22 @@ def _tracked(view, detail: dict):
         lambda: False,
         is_top_step,
     )
+
+
+def _audit_build_refusal(settings, view, run_id, message: str = "") -> None:
+    """Audit ``model.refused`` (what: build) when grade routing refused this build."""
+    from ontology import model_route
+
+    try:
+        found = model_route.build_refusal(view, settings, run_id, message)
+        if found is not None:
+            _audit_to(view)(
+                "model.refused",
+                target="build",
+                detail=model_route.refusal_detail(settings, found[1], found[0], "build"),
+            )
+    except Exception:  # noqa: BLE001 - the build failure itself is what the user sees
+        pass
 
 
 def _decide(

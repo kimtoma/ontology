@@ -224,6 +224,7 @@ export const enAccounts = {
   "audit.action.playground.check.add": "Check added",
   "audit.action.playground.check.delete": "Check deleted",
   "audit.action.playground.check.run": "Checks run",
+  "audit.action.model.refused": "Request refused by data-grade routing",
   "audit.action.settings.update": "Settings updated",
   "audit.action.settings.restart": "Service restarted",
   "audit.action.project.create": "Project created",

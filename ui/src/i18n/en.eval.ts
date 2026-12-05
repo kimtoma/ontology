@@ -70,6 +70,7 @@ export const enEval = {
   "eval.reason.no_match": "No concept matches the claim.",
   "eval.reason.no_evidence": "The matching concepts have no evidence quote.",
   "eval.reason.model_error": "The model failed or answered off format.",
+  "eval.reason.model_not_allowed": "The project's data grade is above the limit for the external model, and no internal model is set.",
   "eval.reason.unverifiable_citation": "The cited evidence cannot be verified.",
   "eval.reason.no_citation": "The answer cited no evidence.",
   "eval.reason.check_failed": "The check could not run for this claim.",

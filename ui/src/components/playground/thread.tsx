@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { useLang, useT } from "@/i18n"
-import { api, errorMessage, type ElementChip, type RetrievedElement, type SseEvent } from "@/lib/api"
+import { api, errorMessage, streamErrorMessage, type ElementChip, type RetrievedElement, type SseEvent } from "@/lib/api"
 import { turnsOf, type Turn } from "@/lib/playground-turns"
 import { cn } from "@/lib/utils"
 
@@ -130,7 +130,7 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
         if (d.conversation_id) kept(String(d.conversation_id))
         if (typeof d.message_id === "number") patch(id, (turn) => ({ ...turn, answerId: d.message_id as number }))
       } else if (ev.event === "stream_truncated") chat((c) => ({ ...c, incomplete: true }))
-      else if (ev.event === "error") patch(id, (turn) => ({ ...turn, error: String(d.detail ?? d.error) }))
+      else if (ev.event === "error") patch(id, (turn) => ({ ...turn, error: streamErrorMessage(d) }))
     }
     await api.playground.chat({ question, conversation_id: live.current }, onEvent, signal)
   }
