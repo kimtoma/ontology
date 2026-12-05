@@ -31,7 +31,7 @@ NODE_FIELDS: tuple[str, ...] = (
 def revision_list(store: Store, limit: int = 50, *, consumer: bool = False) -> list[dict[str, Any]]:
     """Newest first: revision, time, the run that wrote it (and its kind), counts, sources.
     While publish approval is on a row also says ``published`` (the one consumers read),
-    ``candidate`` (newer than it), ``was_published`` and ``created_by``. *consumer*
+    ``candidate`` (newer than it and never published), ``was_published`` and ``created_by``. *consumer*
     (outside agents): only revisions that were published, and never those extra keys."""
     kinds: dict[str, str] = {}
     approval, published = store.get_publish_state()
@@ -67,7 +67,7 @@ def revision_row(
     if approval:
         extra = {
             "published": snap.revision == published,
-            "candidate": snap.revision > (published or 0),
+            "candidate": snap.revision > (published or 0) and not snap.published_at,
             "was_published": bool(snap.published_at),
             "created_by": snap.created_by,
         }

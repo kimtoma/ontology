@@ -2,8 +2,10 @@
 """Publish approval: the one place for its rules.
 
 A project with ``publish_approval`` off serves its latest revision, as always. With it on,
-consumers (the UI, agents, exports) read ``published_revision``; every revision newer than it
-is a *candidate*, and only the newest candidate can be published, by an owner who did not
+consumers (the UI, agents, exports) read ``published_revision``. A *candidate* is a revision
+above it that was never published; the publishable one is the project's newest revision, when
+it is a candidate (a newest revision that was published before and then left by a restore is
+offered for restore, not for publishing). Only it can be published, by an owner who did not
 start the run that made it. Publishing and restoring only move the pointer: revisions stay
 exactly ``1..n`` (docs/INVARIANTS.md #2).
 
@@ -70,7 +72,9 @@ class PublishState:
     approval: bool
     published: int | None  # the published revision (None: off, or nothing published yet)
     latest: int | None
-    candidate: int | None  # the newest revision above ``published`` (approval on only)
+    candidate: (
+        int | None
+    )  # the project's newest revision, when above ``published`` and never published
     creator: str | None  # who started the newest candidate's run (name)
     creator_user_id: str | None
     base: int | None  # the published revision when the newest candidate was made
@@ -98,6 +102,8 @@ def state(view: ProjectStore) -> PublishState:
         for s in unpublished
         if (s.created_by or s.created_by_user_id) and not s.published_at
     )
+    if newest.published_at:  # published before, then left by a restore: nothing to approve
+        return PublishState(True, published, latest, None, None, None, None, creators)
     return PublishState(
         True,
         published,

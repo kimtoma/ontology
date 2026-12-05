@@ -247,14 +247,17 @@ def test_agent_export_zip_of_a_candidate_is_not_there(env):
     assert c.get(f"{API}/exports/r0002.zip").status_code == 200
 
 
-def test_basis_gives_no_hint_at_a_rebuilt_source(env, monkeypatch):
+def test_basis_is_judged_as_before_and_names_no_candidate(env, monkeypatch):
     c, _, _, t = env
     rows = [{"name": "hanbit", "stale": False, "last_built_at": "2999-01-01T00:00:00+00:00"}]
     monkeypatch.setattr(
         c.app.state.api, "freshness", lambda refresh=False, project=None: (rows, 0.0)
     )
     body = _data(_tool(c, t, "get_ontology_summary"))
-    assert body["basis"]["revision"] == 1 and body["basis"]["stale_sources"] == []
+    # a source rebuilt after the published revision was made: stale, exactly as with approval
+    # off (the old pin "no hint" judged against the published revision and called it fresh)
+    assert body["basis"]["revision"] == 1 and body["basis"]["stale_sources"] == ["hanbit"]
+    assert "2" not in {str(v) for v in body["basis"].values()}
 
 
 def test_a_decision_applied_into_a_candidate_is_not_shown_on_the_published_concept(env):

@@ -417,7 +417,7 @@ def project_dict(api: Api, project: Project) -> dict[str, Any]:
             "publish_approval": True,
             "published_revision": published,
             "candidate_revision": latest
-            if latest is not None and latest > (published or 0)
+            if latest is not None and latest > (published or 0) and not head.published_at
             else None,
         }
     return {

@@ -154,10 +154,9 @@ def compute_basis(api: Api, view: ProjectStore, rev: int | None) -> dict[str, An
     # an older revision: the freshness compares the inputs with the *last* build, so a
     # source rebuilt after that revision was made no longer matches what is served
     if created and rev is not None:
-        # approval on: the published revision is the newest one an agent may know of, so a
-        # rebuilt source is no hint at an unpublished candidate
-        served = publishing.served_revision(view)
-        latest = view.latest_revision() if served is None else served
+        # judged as always, against the project's newest build (a candidate's too); the
+        # payload only ever names the revision that was asked for
+        latest = view.latest_revision()
         if latest is not None and rev < latest:
             served = _parse_ts(created)
             for r in rows:
