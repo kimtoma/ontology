@@ -144,8 +144,8 @@ def _name_rule(name: str) -> tuple[str, str]:
     ):
         return "C", "address"
     if (
-        "생년" in name
-        or tset & {"birth", "dob", "brth"}
+        _any_sub(name, ("생년", "출생", "생일"))
+        or tset & {"birth", "birthday", "dob", "brth"}
         or any(t.startswith("birth") for t in toks)
     ):
         return "C", "birth"
@@ -211,6 +211,16 @@ _TEXT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
 )
 _CONFIDENTIAL = re.compile(r"대외비|confidential", re.IGNORECASE)
 _INTERNAL = re.compile(r"내부용|사내한|internal use only", re.IGNORECASE)
+
+
+def text_hit(text: str) -> tuple[str, str] | None:
+    """``(grade, rule)`` of the first personal-data pattern (resident number, phone, email)
+    found anywhere in *text* (a substring search, unlike the whole-cell column rules), else
+    ``None``. Used to vet a value before it may be stored."""
+    for g, key, pattern in _TEXT_RULES:
+        if pattern.search(text):
+            return g, key
+    return None
 
 
 def text_grade(text: str) -> tuple[str, list[str]]:

@@ -75,6 +75,8 @@ def test_effective_and_valid():
         ("dob", ("C", "birth")),
         ("birthday", ("C", "birth")),
         ("생년월일", ("C", "birth")),
+        ("출생일자", ("C", "birth")),
+        ("생일", ("C", "birth")),
         ("card_tel", ("R", "financial")),
         ("jumin_no", ("R", "rrn")),
         ("acct_no", ("R", "financial")),
@@ -239,3 +241,12 @@ def test_text_searches_whole_text():
 def test_text_plain():
     assert text_grade("plain text") == ("O", [])
     assert text_grade("") == ("O", [])
+
+
+def test_text_hit_is_a_substring_search():
+    from ontology.grades import text_hit
+
+    assert text_hit("call me at 010-1234-5678 please") == ("C", "phone")
+    assert text_hit("id 900100-1234567.") == ("R", "rrn")
+    assert text_hit("mail a.b@example.com now") == ("C", "email")
+    assert text_hit("order 2024-01-28 shipped") is None

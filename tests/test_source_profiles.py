@@ -65,7 +65,7 @@ def test_statistics_on_a_typed_fixture(tmp_path):
     assert t["rows"] == 40
     cols = t["columns"]
     assert cols["id"]["nulls"] == 0 and cols["id"]["distinct"] in range(38, 43)
-    assert (cols["id"]["min"], cols["id"]["max"]) == (0, 39)
+    assert not {"min", "max"} & set(cols["id"])  # identifier-like integer
     assert cols["age"]["nulls"] == 4
     assert cols["age"]["min"] == 20 and cols["age"]["max"] == 26
     assert cols["joined"]["min"] == "2024-01-01" and cols["joined"]["max"] == "2024-01-28"
@@ -83,8 +83,80 @@ def test_json_column_has_no_min_max(tmp_path):
     path = tmp_path / "j.jsonl"
     path.write_text('{"p": {"a": "%s"}, "n": 1}\n' % SECRET_NAME * 4)
     cols = _profile(path)[0]["tables"]["j"]["columns"]
-    assert cols["p"]["type"] == "jsonb" and not {"min", "max"} & set(cols["p"])
+    assert cols["p"]["type"] == "jsonb" and not {"min", "max", "top"} & set(cols["p"])
     assert cols["n"]["min"] == 1
+    assert SECRET_NAME not in repr(cols)
+
+
+def test_nested_columns_never_get_top_values(tmp_path):
+    path = tmp_path / "n.jsonl"
+    rows = ['{"s": {"nm": "%s", "jumin": "900100-1234567"}, "l": ["%s"]}' % (SECRET_NAME, SECRET_NAME)]
+    path.write_text("\n".join(rows * 6) + "\n")
+    profile = _profile(path)[0]
+    cols = profile["tables"]["n"]["columns"]
+    assert not {"min", "max", "top"} & (set(cols["s"]) | set(cols["l"]))
+    assert "900100-1234567" not in repr(profile) and SECRET_NAME not in repr(profile)
+
+
+def test_scalar_type_excludes_nested_json_and_blob():
+    assert source_profiles.scalar_type("VARCHAR") and source_profiles.scalar_type("BOOLEAN")
+    assert source_profiles.scalar_type("DECIMAL(18,3)") and source_profiles.scalar_type("DATE")
+    assert not source_profiles.scalar_type("STRUCT(a VARCHAR)")
+    assert not source_profiles.scalar_type("VARCHAR[]")
+    assert not source_profiles.scalar_type("VARCHAR", "jsonb")
+    assert not source_profiles.scalar_type("BLOB")
+
+
+def test_a_value_embedding_a_phone_masks_the_whole_column(tmp_path):
+    path = tmp_path / "m.csv"
+    lines = ["memo,kind"]
+    lines += [f"call 010-1234-5678 after lunch,{'a' if i % 2 else 'b'}" for i in range(6)]
+    lines += ["plain,b"] * 2
+    path.write_text("\n".join(lines) + "\n")
+    profile = _profile(path)[0]
+    cols = profile["tables"]["m"]["columns"]
+    assert cols["memo"]["masked"] == "rule" and cols["memo"]["rule"] == "phone"
+    assert not {"min", "max", "top"} & set(cols["memo"])
+    assert "010-1234-5678" not in repr(profile)
+    assert "top" in cols["kind"]
+
+
+def test_identifier_like_integers_have_no_min_max(tmp_path):
+    path = tmp_path / "s.csv"
+    lines = ["subscriber,amount,score"]
+    lines += [f"{1012340000 + i},{i * 1.5},{i % 3}" for i in range(30)]
+    path.write_text("\n".join(lines) + "\n")
+    cols = _profile(path)[0]["tables"]["s"]["columns"]
+    assert "BIGINT" in cols["subscriber"]["type"].upper() or cols["subscriber"]["type"] == "bigint"
+    assert not {"min", "max"} & set(cols["subscriber"])
+    assert cols["amount"]["min"] == 0 and cols["amount"]["max"] == 43.5
+    assert cols["score"]["min"] == 0 and cols["score"]["max"] == 2
+
+
+def test_birth_date_column_is_masked_by_rule(tmp_path):
+    path = tmp_path / "b.csv"
+    path.write_text("출생일자,v\n" + "".join(f"1990-01-{1 + i:02d},{i}\n" for i in range(8)))
+    col = _profile(path)[0]["tables"]["b"]["columns"]["출생일자"]
+    assert col["masked"] == "rule" and col["rule"] == "birth"
+    assert not {"min", "max", "top"} & set(col)
+
+
+def test_distinct_is_exact_for_small_tables_and_capped_at_non_null(tmp_path):
+    path = tmp_path / "d.csv"
+    path.write_text("a\n" + "".join(f"{i % 7}\n" for i in range(50)) + "\n\n")
+    col = _profile(path)[0]["tables"]["d"]["columns"]["a"]
+    assert col["distinct"] == 7 and col["distinct"] <= 50 - col["nulls"]
+
+
+def test_large_tables_use_the_approximate_count_and_a_lower_top_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(source_profiles, "EXACT_DISTINCT_ROWS", 10)
+    path = tmp_path / "big.csv"
+    path.write_text("a,b\n" + "".join(f"{i % 18},{i % 3}\n" for i in range(200)))
+    cols = _profile(path)[0]["tables"]["big"]["columns"]
+    assert "top" not in cols["a"] and "top" in cols["b"]
+    assert source_profiles.aggregate_sql(_plans(path)[0][0], [True, True]).count(
+        "approx_count_distinct"
+    ) == 2
 
 
 def test_storage_filter(tmp_path):

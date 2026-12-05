@@ -172,8 +172,9 @@ def test_unconfirmed_masks_values_for_every_role_and_confirmed_s_shows_them(env,
     shown = _col(after[viewer], "people", "kind")
     assert "masked" not in shown
     assert {t["value"] for t in shown["top"]} == {SECRET_KIND, "beta"}
-    ident = _col(after[viewer], "people", "id")
-    assert (ident["min"], ident["max"]) == (0, 39)
+    ident = _col(after[viewer], "people", "age")
+    assert (ident["min"], ident["max"]) == (20, 26)
+    assert "min" not in _col(after[viewer], "people", "id")  # identifier-like integer
     mail = _col(after[viewer], "people", "이메일")  # the storage filter still wins
     assert mail["masked"] == "rule" and mail["rule"] == "email" and "top" not in mail
     assert SECRET not in json.dumps(after[viewer])
