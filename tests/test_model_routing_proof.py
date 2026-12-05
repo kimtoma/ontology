@@ -647,3 +647,91 @@ def test_build_refusal_up_front_uses_the_routers_sentence_and_makes_no_call(make
     assert router_says == model_route.model_refusal(  # header-less, no scope: Restricted
         model_route.decide("R", h.settings), h.settings
     )
+
+
+# --- 9b. a NEW source under the name of a removed one does not cover the old snapshot entry ------
+
+
+def _set_times(
+    h,
+    *,
+    snapshot: str,
+    sources: dict[str, str] | None = None,
+    recorded: dict[str, str] | None = None,
+) -> None:
+    """Pin the snapshot's creation time, every listed source's, and the grades the snapshot
+    recorded per source name (``recorded``)."""
+    import json as _json
+
+    view = h.api.store.project()
+    snap = view.latest_snapshot(with_model=False)
+    entries = [
+        {**e, **({"grade": recorded[e["name"]]} if recorded and e["name"] in recorded else {})}
+        for e in snap.sources
+    ]
+    with h.api.store._conn() as conn:
+        conn.execute(
+            "UPDATE ontology_snapshots SET created_at = ?, sources_json = ?",
+            (snapshot, _json.dumps(entries)),
+        )
+        for name, ts in (sources or {}).items():
+            conn.execute("UPDATE sources SET created_at = ? WHERE name = ?", (ts, name))
+
+
+EARLY, MID, LATE = (f"2026-0{m}-01T00:00:00.000+00:00" for m in (1, 2, 3))
+RECORDED = {"hanbit": "C", "hanbit-docs": "S"}
+
+
+def _readd(h) -> None:
+    view = h.api.store.project()
+    old = view.get_source("hanbit")
+    view.delete_source(old.id)
+    view.add_source(name="hanbit", kind=old.kind, locator=old.locator, pg_database=old.pg_database)
+
+
+def test_data_grade_readded_source_does_not_cover_the_old_snapshot_entry(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**RECORDED)
+    _readd(h)
+    _set_times(h, snapshot=EARLY, sources={"hanbit": MID, "hanbit-docs": EARLY}, recorded=RECORDED)
+    h.grade(**{"hanbit": "O", "hanbit-docs": "S"})  # the new source confirmed Public
+    assert model_route.data_grade(h.api.store, h.settings) == "C"
+
+
+def test_data_grade_source_registered_before_the_snapshot_uses_its_current_grade(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**{"hanbit": "C", "hanbit-docs": "C"})
+    _set_times(
+        h,
+        snapshot=MID,
+        sources={"hanbit": EARLY, "hanbit-docs": EARLY},
+        recorded={"hanbit": "C", "hanbit-docs": "C"},
+    )
+    h.grade(**{"hanbit": "S", "hanbit-docs": "S"})
+    assert model_route.data_grade(h.api.store, h.settings) == "S"
+
+
+def test_data_grade_after_a_rebuild_of_the_readded_source_uses_its_current_grade(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**RECORDED)
+    _readd(h)
+    # the snapshot (a rebuild) is newer than the re-added source
+    _set_times(h, snapshot=LATE, sources={"hanbit": MID, "hanbit-docs": EARLY}, recorded=RECORDED)
+    h.grade(**{"hanbit": "O", "hanbit-docs": "S"})
+    assert model_route.data_grade(h.api.store, h.settings) == "S"
+
+
+def test_data_grade_unparsable_timestamp_falls_back_to_the_recorded_grade(make):
+    from ontology import model_route
+
+    h, _ = make()
+    h.grade(**RECORDED)
+    _set_times(h, snapshot="not a time", recorded=RECORDED)
+    h.grade(**{"hanbit": "O", "hanbit-docs": "O"})
+    assert model_route.data_grade(h.api.store, h.settings) == "C"

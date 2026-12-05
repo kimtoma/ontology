@@ -14,6 +14,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -130,6 +131,15 @@ def project_grade(store: Any, settings: Settings, *, project_id: str | None = No
     return grades.max_grade(*[_effective(rows, s.id) for s in sources])
 
 
+def _parse_time(value: Any) -> datetime | None:
+    """A store timestamp (ISO 8601, UTC) as an aware datetime; None when missing or invalid."""
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+
+
 def data_grade(
     store: Any, settings: Settings, *, project_id: str | None = None, revision: int | None = None
 ) -> str:
@@ -138,8 +148,10 @@ def data_grade(
     that is no longer registered (its recorded grade, ``R`` when it has none). The snapshot is
     the given *revision*, else the project's latest. ``""`` (no query) when routing is off.
 
-    Snapshot entries carry the source name only, so a source counts as still registered when a
-    source of that name exists now."""
+    Snapshot entries carry the source name only, so a source registered now covers an entry of
+    its name only when it existed when the snapshot was built (its ``created_at`` is not later
+    than the snapshot's): a NEW source under the name of a removed one does not hide the old
+    data. A missing or unparsable timestamp counts as not covered."""
     if not settings.model_routing:
         return ""
     from ontology.store.db import scoped
@@ -152,7 +164,14 @@ def data_grade(
         else view.latest_snapshot(with_model=False)
     )
     if snap is not None:
-        registered = {s.name for s in view.list_sources()}
+        built = _parse_time(snap.created_at)
+        registered = {
+            s.name
+            for s in view.list_sources()
+            if built is not None
+            and (made := _parse_time(s.created_at)) is not None
+            and made <= built
+        }
         for entry in snap.sources:
             if str(entry.get("name", "")) in registered:
                 continue
