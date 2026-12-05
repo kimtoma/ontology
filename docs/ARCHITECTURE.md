@@ -559,8 +559,11 @@ nothing else, so revisions stay `1..n`.
   `served_head(view)` is the snapshot itself, and fails closed: approval on with nothing
   published, or a pointer naming no snapshot, is `404 no_snapshot` like an empty project,
   never a fall-through to a candidate. `is_served(view, rev)` is true for an existing
-  revision that, with approval on, has `published_at`. A *candidate* is a revision newer than
-  the published one; only the newest can be published, and it takes the older ones with it.
+  revision that, with approval on, has `published_at`. A *candidate* is a revision above the
+  published one that was never published (`published_at` NULL); the publishable one is the
+  project's newest revision when it is such a revision (a newest revision that was published
+  before and then left by a restore is offered for restore, `no_candidate`). Publishing it
+  stamps only that revision; older never-published ones stay unpublished history.
 - **Publish** (`revisions.publish`, owners): `check_publish` refuses `approval_off`,
   `no_candidate`, `own_candidate` (the actor started the run of any never-published revision
   in (published, candidate]; admins are not exempt), `base_changed` (the candidate was made
@@ -569,6 +572,20 @@ nothing else, so revisions stay `1..n`.
   **Restore** needs a revision that has `published_at` and is not the current one, takes
   effect at once and has no own-candidate rule. Both are audited (`revision.publish`,
   `revision.restore`; the switch is `project.publish_approval`).
+- **Switching off and the creator.** `check_disable` applies the own-candidate rule to
+  `PATCH publish_approval=false` (switching off serves the latest at once, so it would launder
+  a creator's own revision); the machine administrator (no user id) is exempt. The refusal
+  text of `own_candidate` names who made each revision and who may publish; `GET .../publish`
+  reports `can_disable` and the warnings `needs_two_owners`, `no_eligible_publisher`,
+  `accounts_off`. The creator of a revision is whoever started its build or apply run
+  (`_job_call` passes the request's actor, resuming included); decisions inside an apply are
+  not attributed.
+- **Accounts off while approval is on.** Fails closed: `served_revision` ignores accounts, so
+  consumers keep the published revision; the web refuses publish, restore and switching off
+  (`409 accounts_off`, `web_blocked`), the CLI (`ProjectContext.internal`) may do all three.
+- **The engine database is not revision-scoped.** It always holds the latest state, a
+  candidate's terms included: consumers must read through the API, agent endpoints or
+  exports, never the engine database.
 - **Candidate evaluation.** A build or apply started through the web service ends with
   `eval_api.auto_evaluate`, which scores the new candidate and, when it has no succeeded run,
   the published revision (one evaluation runs at a time; none without questions).
@@ -576,7 +593,7 @@ nothing else, so revisions stay `1..n`.
 | Reads the published revision (approval on) | Reads the latest (always) |
 |---|---|
 | `Api.snapshot()` default and everything built on it: summary, concepts, concept detail, graph, tree, quality, trust, SPARQL, claim check, the Playground scope (`latest_model`) | the review inbox and pending count, `apply`, `build`, `save_snapshot` |
-| agent tokens (MCP and REST): default revision, `compute_basis`, MCP instructions; an explicit request or a pin must name a revision with `published_at`, else `404 unknown_revision`; `list_revisions` and `list_exports` hide never-published ones | the revision list and `diff` default, for people (rows gain `published` / `candidate` / `was_published` only while approval is on) |
+| agent tokens (MCP and REST): default revision, MCP instructions (`compute_basis` judges source staleness as before, against the newest build, and names only the revision asked for); an explicit request or a pin must name a revision with `published_at`, else `404 unknown_revision`; `list_revisions` and `list_exports` hide never-published ones | the revision list and `diff` default, for people (rows gain `published` / `candidate` / `was_published` only while approval is on) |
 | the export default (`export_job.run_export`) and the export zip route for agents | an explicit `?revision=N` by a person with `project.read` (previewing a candidate), their export downloads |
 | a manual evaluation run (a body `{"revision": N}` may name the published or the newest candidate) and the data grade of every consumer read | samples-try emptiness check, the apply preflight |
 
