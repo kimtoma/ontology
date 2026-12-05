@@ -1,16 +1,19 @@
 import { Loader2 } from "lucide-react"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 
 import { GradeChip, GradeLabel } from "@/components/grade-chip"
 import { KindBadge } from "@/components/kind-badge"
 import { NativeSelect } from "@/components/native-select"
 import { DetectedHigher, LowerWarning } from "@/components/source-grades"
+import { SourceProfileTables } from "@/components/source-profile"
+import { useRuleText } from "@/hooks/use-rule-text"
 import { Button } from "@/components/ui/button"
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useT, type MessageKey } from "@/i18n"
+import { useSourceProfile } from "@/hooks/queries"
 import type { GradeCode, Source } from "@/lib/api"
 import { isLower, isStaleUpward, useConfirmGrades } from "@/hooks/use-confirm-grades"
 import { useCan } from "@/lib/auth"
@@ -18,20 +21,11 @@ import { GRADE_CODES } from "@/lib/grade-tone"
 import { KIND_LABEL, fmtTime } from "@/lib/labels"
 import { useArchived } from "@/lib/project"
 
-const RULES = ["rrn", "financial", "id_document", "phone", "subscriber_id", "email", "name", "address", "birth",
-               "marked_confidential", "marked_internal"]
-
-/** An unknown rule key shows the key itself. */
-function useRuleText() {
-  const t = useT()
-  return (key: string) => (RULES.includes(key) ? t(`grade.rule.${key}` as MessageKey) : key)
-}
-
 /** The side panel of one source: its grade, who confirmed it and why the rules chose it. */
 export function SourceSheet({ source, onClose }: { source: Source | null; onClose: () => void }) {
   return (
     <Sheet open={!!source} onOpenChange={(o) => { if (!o) onClose() }}>
-      <SheetContent className="w-full gap-0 sm:max-w-xl" aria-describedby="source-sheet-desc" focusSelf>
+      <SheetContent className="w-full gap-0 sm:max-w-3xl" aria-describedby="source-sheet-desc" focusSelf>
         {source?.grade && <SourceSheetBody key={source.name} source={source} />}
       </SheetContent>
     </Sheet>
@@ -50,6 +44,29 @@ function SourceSheetBody({ source }: { source: Source }) {
   const columns = grade.findings.columns ?? []
   const documents = grade.findings.documents ?? []
   const noFindings = !columns.length && !documents.length
+  const structured = source.kind !== "documents"
+  const flagged = columns.length > 0 && (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("sourceSheet.col.table")}</TableHead>
+          <TableHead>{t("sourceSheet.col.column")}</TableHead>
+          <TableHead>{t("sourceSheet.col.grade")}</TableHead>
+          <TableHead>{t("sourceSheet.col.reason")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {columns.map((c) => (
+          <TableRow key={`${c.table}.${c.column}.${c.rule}`}>
+            <TableCell className="break-all whitespace-normal">{c.table}</TableCell>
+            <TableCell className="break-all whitespace-normal">{c.column}</TableCell>
+            <TableCell><GradeLabel code={c.grade} /></TableCell>
+            <TableCell className="whitespace-normal">{ruleText(c.rule)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
   const note = source.kind === "database" ? "database" : source.kind === "documents" ? "documents" : "files"
   return (
     <>
@@ -96,30 +113,10 @@ function SourceSheetBody({ source }: { source: Source }) {
             </div>
           )}
         </section>
+        {structured && <ProfileSection source={source} fallback={flagged || null} />}
         <section className="grid gap-2">
           <h3 className="text-sm font-medium">{t("sourceSheet.findings")}</h3>
-          {columns.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("sourceSheet.col.table")}</TableHead>
-                  <TableHead>{t("sourceSheet.col.column")}</TableHead>
-                  <TableHead>{t("sourceSheet.col.grade")}</TableHead>
-                  <TableHead>{t("sourceSheet.col.reason")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {columns.map((c) => (
-                  <TableRow key={`${c.table}.${c.column}.${c.rule}`}>
-                    <TableCell className="break-all whitespace-normal">{c.table}</TableCell>
-                    <TableCell className="break-all whitespace-normal">{c.column}</TableCell>
-                    <TableCell><GradeLabel code={c.grade} /></TableCell>
-                    <TableCell className="whitespace-normal">{ruleText(c.rule)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          {structured ? null : flagged}
           {documents.length > 0 && (
             <Table>
               <TableHeader>
@@ -147,5 +144,30 @@ function SourceSheetBody({ source }: { source: Source }) {
         </section>
       </div>
     </>
+  )
+}
+
+/** The columns of a structured source (summary + lineage + concepts); when the answer is
+    missing or empty, the flagged columns of the grade findings take its place. */
+function ProfileSection({ source, fallback }: { source: Source; fallback: ReactNode }) {
+  const t = useT()
+  const q = useSourceProfile(source.name)
+  const profile = q.data
+  const shown = profile && profile.tables.length > 0
+  return (
+    <section className="grid gap-2">
+      <h3 className="text-sm font-medium">{t("sourceProfile.title")}</h3>
+      {q.isPending && (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
+          <Loader2 className="size-3 animate-spin" aria-hidden />{t("sourceProfile.loading")}
+        </p>
+      )}
+      {q.isError && <p className="text-xs text-muted-foreground" role="alert">{t("sourceProfile.error")}</p>}
+      {profile && shown && <SourceProfileTables profile={profile} kind={source.kind} />}
+      {profile && !shown && profile.unavailable && (
+        <p className="text-xs text-muted-foreground">{t(`sourceProfile.unavailable.${profile.unavailable}` as MessageKey)}</p>
+      )}
+      {!q.isPending && !shown && fallback}
+    </section>
   )
 }

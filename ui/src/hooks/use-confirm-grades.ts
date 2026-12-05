@@ -16,7 +16,10 @@ export function useConfirmGrades(onDone?: () => void) {
       onDone?.()
     },
     onError: (e) => toast.error(t("sources.grade.failed"), { description: errorMessage(e) }),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.sources }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.sources })
+      qc.invalidateQueries({ queryKey: keys.sourceProfiles })
+    },
   })
 }
 

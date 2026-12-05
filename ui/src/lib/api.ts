@@ -125,6 +125,41 @@ export interface SourceGrade {
   }
 }
 
+/** One column of `GET /sources/{name}/profile`; optional keys are absent when they do not apply. */
+export interface ProfileColumn {
+  name: string
+  original?: string
+  type?: string
+  nulls?: number
+  distinct?: number
+  min?: string | number
+  max?: string | number
+  top?: { value: string; count: number }[]
+  /** Why no values are shown: grade not confirmed, source grade above Internal, or a personal-data rule. */
+  masked?: "unconfirmed" | "grade" | "rule"
+  grade?: GradeCode
+  rule?: string
+  references?: { table: string; column: string; inferred?: true }
+  concepts: { id: string; label: string; kind: string }[]
+}
+
+export interface ProfileTable {
+  name: string
+  rows: number | null
+  origin: { kind?: "file" | "sheet" | "sqlite" | "table" | "view"; file?: string; sheet?: string }
+  derived_from: string[]
+  columns: ProfileColumn[]
+  skipped?: string
+}
+
+export interface SourceProfile {
+  source: string
+  kind: SourceKind
+  grade?: SourceGrade
+  tables: ProfileTable[]
+  unavailable?: "not_built" | "no_introspector" | "unreachable"
+}
+
 /* --- runs --------------------------------------------------------------------------------- */
 
 export interface Step {
@@ -1245,6 +1280,7 @@ export const api = {
   deleteSource: (name: string, dropDb: boolean) =>
     request<{ removed: string; messages: string[] }>(
       `/sources/${enc(name)}${dropDb ? "?drop_db=true" : ""}`, { method: "DELETE" }),
+  sourceProfile: (name: string) => request<SourceProfile>(`/sources/${enc(name)}/profile`),
   confirmGrades: (grades: Record<string, GradeCode>) =>
     request<{ sources: Source[] }>("/sources/grades", json("PUT", { grades })),
   runs: (limit = 40) => request<{ runs: Run[] }>(`/runs?limit=${limit}`).then((r) => r.runs),

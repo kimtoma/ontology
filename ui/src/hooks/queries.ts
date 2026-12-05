@@ -19,6 +19,8 @@ export const keys = {
   // the current project's (getters: read at use, after the project route set the project)
   get scope() { return scope() },
   get sources() { return [...scope(), "sources"] as const },
+  get sourceProfiles() { return [...scope(), "source-profile"] as const },
+  sourceProfile: (name: string) => [...scope(), "source-profile", name] as const,
   get runs() { return [...scope(), "runs"] as const },
   run: (id: string) => [...scope(), "run", id] as const,
   get ontology() { return [...scope(), "ontology"] as const },
@@ -57,7 +59,7 @@ export const REVIEW_POLL_MS = 30_000
 
 /** Everything a finished run (build, export, apply) may have changed. */
 export function invalidateAfterRun(qc: QueryClient) {
-  for (const key of [keys.runs, keys.sources, keys.exports, keys.ontology, keys.graph, keys.conceptsAll,
+  for (const key of [keys.runs, keys.sources, keys.sourceProfiles, keys.exports, keys.ontology, keys.graph, keys.conceptsAll,
                      keys.conceptAll, keys.review, keys.pendingCount, keys.revisions, keys.diffAll, keys.freshness,
                      keys.projects, keys.publish]) {
     qc.invalidateQueries({ queryKey: key })
@@ -86,6 +88,10 @@ export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: api.status, refetchInterval: 60_000 })
 
 export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: api.sources })
+
+/** The column summaries and lineage of one source; asked only while its panel is open. */
+export const useSourceProfile = (name: string) =>
+  useQuery({ queryKey: keys.sourceProfile(name), queryFn: () => api.sourceProfile(name), retry: retryServerErrors })
 
 /** `/api/ontology`: revision, workspace and counts of the latest snapshot. */
 export const useOntology = () =>
