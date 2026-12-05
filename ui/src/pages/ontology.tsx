@@ -8,6 +8,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 import { ConceptSheet, OriginBadge, RelationChip } from "@/components/concept-sheet"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
+import { PublishBanner, ViewingNote } from "@/components/publish-panel"
 import { RevisionChanges } from "@/components/revision-changes"
 import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
@@ -17,11 +18,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { keys, retryServerErrors, useOntology } from "@/hooks/queries"
+import { keys, retryServerErrors, useOntology, usePublishState } from "@/hooks/queries"
 import { useDebounced } from "@/hooks/use-debounced"
 import { api, isNoSnapshot, type OntologySummary } from "@/lib/api"
 import { fmtDate, fmtNumber, t, tn, useT } from "@/i18n"
 import { CKIND_LABEL, ORIGIN_LABEL, RUN_LABEL } from "@/lib/labels"
+import { useApproval, useProject } from "@/lib/project"
 
 const ALL = "__all"
 const KINDS = ["term", "entity", "metric", "attribute", "process", "rule", "other"]
@@ -97,6 +99,7 @@ export default function OntologyPage() {
   const conceptId = params.get("concept")
   const revisionParam = Number(params.get("revision")) || null
   const changed = !!params.get("changed")
+  const changedFrom = Number(params.get("from")) || null
   const debounced = useDebounced(q.trim(), 300)
 
   const update = (patch: Record<string, string | null>) => {
@@ -115,9 +118,18 @@ export default function OntologyPage() {
 
   const latestSummary = useOntology()
   const revisions = useQuery({ queryKey: keys.revisions, queryFn: () => api.revisions(50), retry: retryServerErrors })
-  const latest = revisions.data?.[0]?.revision ?? latestSummary.data?.revision ?? null
-  // the latest revision is never pinned in the URL: a new build moves the page along
+  // with publish approval on, the page opens the published revision (what consumers read),
+  // not the newest one; the newest may be a candidate
+  const approval = useApproval()
+  const scope = useProject()
+  const publish = usePublishState(approval)
+  const published = approval ? (publish.data?.published_revision ?? scope?.project?.published_revision ?? null) : null
+  const latest = approval ? published
+    : revisions.data?.[0]?.revision ?? latestSummary.data?.revision ?? null
+  // the default revision is never pinned in the URL: a new build (or a publish) moves the page along
   const revision = revisionParam && revisionParam !== latest ? revisionParam : null
+  const rows = revisions.data ?? []
+  const rowOf = (n: number | null) => rows.find((r) => r.revision === n)
   const older = useQuery({ queryKey: [...keys.ontology, revision], queryFn: () => api.ontology(revision),
                            enabled: !!revision, retry: retryServerErrors })
   const ontology = revision ? older : latestSummary
@@ -151,6 +163,7 @@ export default function OntologyPage() {
   return (
     <>
       <PageHeader title={t("ontology.title")} description={t("ontology.description")} />
+      {approval && publish.data && <PublishBanner state={publish.data} />}
       {noSnapshot ? (
         <EmptyState icon={Hammer} title={t("ontology.empty.title")}
                     hint={t("ontology.empty.hint")}
@@ -161,17 +174,26 @@ export default function OntologyPage() {
             : ontology.data ? <Summary o={ontology.data} />
             : <SummarySkeleton />}
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center" id="revision-bar">
-            <Select value={String(shown ?? "")} onValueChange={(v) => update({ revision: Number(v) === latest ? null : v, page: null, concept: null })}>
+            <Select value={String(shown ?? "")} onValueChange={(v) => update({ revision: Number(v) === latest ? null : v, page: null, concept: null, from: null })}>
               <SelectTrigger aria-label={t("ontology.revision.select")} id="revision-select" className="w-full sm:w-72">
                 <History aria-hidden /><SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(revisions.data ?? (latest ? [{ revision: latest, run_kind: null, created_at: "" }] : [])).map((r) => (
-                  <SelectItem key={r.revision} value={String(r.revision)} data-revision={r.revision}>
-                    {r.revision === latest ? t("ontology.revision.latest", { n: r.revision })
-                      : t("ontology.revision.item", { n: r.revision, kind: RUN_LABEL[r.run_kind ?? ""] ?? r.run_kind ?? "-", date: fmtDate(r.created_at) })}
-                  </SelectItem>
-                ))}
+                {(revisions.data ?? (latest ? [{ revision: latest, run_kind: null, created_at: "" }] : [])).map((r) => {
+                  const detail = { n: r.revision, kind: RUN_LABEL[r.run_kind ?? ""] ?? r.run_kind ?? "-", date: fmtDate(r.created_at) }
+                  return (
+                    <SelectItem key={r.revision} value={String(r.revision)} data-revision={r.revision}
+                                data-published={approval && r.revision === published ? "" : undefined}
+                                data-candidate={approval && r.revision !== published && "candidate" in r && r.candidate ? "" : undefined}>
+                      {approval
+                        ? r.revision === published ? t("publish.revision.published", { n: r.revision })
+                          : "candidate" in r && r.candidate ? t("publish.revision.candidate", detail)
+                          : t("ontology.revision.item", detail)
+                        : r.revision === latest ? t("ontology.revision.latest", { n: r.revision })
+                          : t("ontology.revision.item", detail)}
+                    </SelectItem>
+                  )
+                })}
               </SelectContent>
             </Select>
             <div className="flex flex-wrap gap-2" role="group">
@@ -187,14 +209,20 @@ export default function OntologyPage() {
               )}
             </div>
           </div>
-          {revision && (
+          {approval && revision && (
+            <ViewingNote revision={revision} candidate={!!rowOf(revision)?.candidate}
+                         wasPublished={!!rowOf(revision)?.was_published}
+                         onBack={() => update({ revision: null, concept: null, changed: null, from: null })}
+                         onRestored={() => update({ revision: null, concept: null, from: null })} />
+          )}
+          {!approval && revision && (
             <p className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-amber-400 bg-amber-100 px-3 py-2 text-sm" id="old-revision">
               {t("ontology.oldRevision", { n: revision })}
               <Button size="sm" variant="link" className="h-auto px-0" onClick={() => update({ revision: null, concept: null })}>{t("ontology.toLatest")}</Button>
             </p>
           )}
           {changed && shown ? (
-            <RevisionChanges from={null} to={shown} onOpen={(id) => update({ concept: id })} />
+            <RevisionChanges from={approval ? changedFrom : null} to={shown} onOpen={(id) => update({ concept: id })} />
           ) : (
           <>
           <form role="search" id="concept-search" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() || null, page: null }) }}

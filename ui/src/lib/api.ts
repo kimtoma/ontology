@@ -490,6 +490,40 @@ export interface RevisionEntry {
   run_kind: string | null
   counts: Record<string, number>
   sources: { name: string; kind: string; included: boolean }[]
+  /** only while publish approval is on */
+  published?: boolean
+  candidate?: boolean
+  was_published?: boolean
+  created_by?: string | null
+}
+
+/* --- publish approval (ontology/web/publish_api.py) --------------------------------------- */
+
+export type PublishRefusal = "forbidden" | "approval_off" | "no_candidate" | "own_candidate" | "base_changed"
+export type EnableRefusal = "already_on" | "accounts_off" | "needs_two_owners"
+
+export interface PublishScoreRun {
+  succeeded: null | {
+    run_id: string; finished_at: string | null; total: number | null; correct: number | null
+    accuracy: number | null; supported_precision: number | null; fabricated_citations: number | null
+    passed: boolean | null
+  }
+  running: null | { run_id: string; done: number | null; total: number | null }
+}
+
+export interface PublishState {
+  approval: boolean
+  published_revision: number | null
+  latest_revision: number | null
+  candidate: null | { revision: number; created_by: string | null; created_at: string | null; base_revision: number | null }
+  creators: { revision: number; name: string | null }[]
+  can_publish: boolean
+  publish_refusal: PublishRefusal | null
+  can_enable: boolean
+  enable_refusal: EnableRefusal | null
+  restorable: { revision: number; created_at: string; published_at: string; published_by: string | null }[]
+  evaluation: { no_items: boolean; candidate: PublishScoreRun | null; published: PublishScoreRun | null }
+  warnings: { code: string; message: string }[]
 }
 
 export interface DiffNode { id: string; name: string; type?: string; kind?: string; fields?: string[] }
@@ -991,6 +1025,10 @@ export interface Project {
   role?: "viewer" | "reviewer" | "editor" | "owner" | string
   /** the caller's project permissions (`PROJECT_PERMISSIONS` in web/projects.py) */
   permissions?: string[]
+  /** publish approval (only present while it is on) */
+  publish_approval?: boolean
+  published_revision?: number | null
+  candidate_revision?: number | null
 }
 
 /** An active agent token in `GET /api/projects/{project}/delete-impact`. */
@@ -1062,7 +1100,7 @@ async function listProjects(): Promise<ProjectList> {
   }
 }
 
-export interface ProjectChange { name?: string; description?: string; slug?: string }
+export interface ProjectChange { name?: string; description?: string; slug?: string; publish_approval?: boolean }
 
 /** A slug a project may take (create, or a rename to a different slug): 2-24 characters, a
     lowercase letter, then a-z, 0-9 and "-", with no "--" and no trailing "-" (the slug goes into
@@ -1224,6 +1262,11 @@ export const api = {
     const qs = sp.toString()
     return request<OntologyDiff>(`/ontology/diff${qs ? `?${qs}` : ""}`)
   },
+  publishState: () => request<PublishState>("/ontology/publish"),
+  publish: (body: { expected_published: number | null; expected_candidate: number }) =>
+    request<{ published_revision: number }>("/ontology/publish", json("POST", body)),
+  restore: (revision: number) =>
+    request<{ published_revision: number }>("/ontology/restore", json("POST", { revision })),
   freshness: (refresh = false) => request<FreshnessList>(`/sources/freshness${refresh ? "?refresh=1" : ""}`),
   review: (params: { category?: ReviewCategory | null; status?: ReviewStatus; page?: number; size?: number } = {}) => {
     const sp = new URLSearchParams({ status: params.status ?? "pending", page: String(params.page ?? 1),
@@ -1281,6 +1324,8 @@ export const api = {
       request<{ slug: string; sources: number; revisions: number }>(`/projects/${enc(slug)}`, { method: "DELETE" }),
     /** What deleting the project affects (installation admins). */
     deleteImpact: (slug: string) => request<DeleteImpact>(`/projects/${enc(slug)}/delete-impact`),
+    /** The publish state of any project (the edit dialog reads `can_enable`). */
+    publishState: (slug: string) => request<PublishState>(`/projects/${enc(slug)}/ontology/publish`),
   },
   eval: {
     items: () => request<{ items: EvalItem[]; count: number }>("/eval/items"),
@@ -1290,7 +1335,9 @@ export const api = {
     deleteItem: (id: string) => request<{ deleted: string }>(`/eval/items/${enc(id)}`, { method: "DELETE" }),
     /** The 40 labelled claims of the hanbit sample. */
     sample: () => request<EvalImportResult>("/eval/sample", { method: "POST" }),
-    startRun: () => request<{ run: EvalRun }>("/eval/runs", { method: "POST" }),
+    /** No revision: the one consumers read. With publish approval on: the published or the candidate. */
+    startRun: (revision?: number) =>
+      request<{ run: EvalRun }>("/eval/runs", revision ? json("POST", { revision }) : { method: "POST" }),
     runs: () => request<{ runs: EvalRun[] }>("/eval/runs").then((r) => r.runs),
     run: (id: string) => request<EvalRunDetail>(`/eval/runs/${enc(id)}`),
     cancel: (id: string) => request<{ run: EvalRun }>(`/eval/runs/${enc(id)}/cancel`, { method: "POST" }),

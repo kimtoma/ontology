@@ -34,6 +34,7 @@ export const keys = {
   get review() { return [...scope(), "review"] as const },
   reviewPage: (p: object) => [...scope(), "review", p] as const,
   get pendingCount() { return [...scope(), "review-pending"] as const },
+  get publish() { return [...scope(), "publish"] as const },
   get revisions() { return [...scope(), "revisions"] as const },
   get trust() { return [...scope(), "trust"] as const },
   get diffAll() { return [...scope(), "diff"] as const },
@@ -58,9 +59,16 @@ export const REVIEW_POLL_MS = 30_000
 export function invalidateAfterRun(qc: QueryClient) {
   for (const key of [keys.runs, keys.sources, keys.exports, keys.ontology, keys.graph, keys.conceptsAll,
                      keys.conceptAll, keys.review, keys.pendingCount, keys.revisions, keys.diffAll, keys.freshness,
-                     keys.projects]) {
+                     keys.projects, keys.publish]) {
     qc.invalidateQueries({ queryKey: key })
   }
+}
+
+/** After publishing, restoring or switching approval: everything the project's pages read
+    (consumers now see another revision), and the project rows. */
+export function invalidateAfterPublish(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: keys.scope })
+  qc.invalidateQueries({ queryKey: keys.projects })
 }
 
 /** After a decision: the inbox, its badge and the concept details that show decisions. */
@@ -87,6 +95,17 @@ export const useOntology = () =>
 export const usePendingCount = () =>
   useQuery({ queryKey: keys.pendingCount, queryFn: api.pendingCount, retry: retryServerErrors,
              refetchInterval: REVIEW_POLL_MS })
+
+/** `GET .../ontology/publish`; only asked while approval is on (`enabled`). Polled while an
+    evaluation of the candidate or the published revision runs. */
+export const usePublishState = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.publish, queryFn: api.publishState, enabled, retry: retryServerErrors,
+    refetchInterval: (q) => {
+      const e = q.state.data?.evaluation
+      return e?.candidate?.running || e?.published?.running ? EVAL_POLL_MS : false
+    },
+  })
 
 export const useSamples = () => useQuery({ queryKey: keys.samples, queryFn: api.samples })
 

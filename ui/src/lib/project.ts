@@ -26,6 +26,19 @@ export const useProject = () => useContext(ProjectContext)
 /** Whether the current project is archived (read-only). */
 export const useArchived = () => useContext(ProjectContext)?.archived ?? false
 
+/** Whether publish approval is on for the current project (false outside a project route). */
+export const useApproval = () => useContext(ProjectContext)?.project?.publish_approval === true
+
+/** "Published r5 · candidate r7" for a project with approval on, else null. */
+export function publishStatus(p: Pick<Project, "publish_approval" | "published_revision" | "candidate_revision">): string | null {
+  if (!p.publish_approval) return null
+  const n = p.published_revision, c = p.candidate_revision
+  if (n && c) return t("publish.status.both", { n, c })
+  if (n) return t("publish.status.published", { n })
+  if (c) return t("publish.status.candidateOnly", { c })
+  return null
+}
+
 /** The display name of *project* (its name, else its slug). */
 export const projectName = (project: Pick<Project, "name" | "slug"> | null | undefined, slug = "") =>
   project?.name?.trim() || project?.slug || slug
@@ -110,6 +123,8 @@ export function freeSlug(taken: Iterable<string>, prefix = "project"): string {
 const PROJECT_ERRORS = new Set([
   "invalid_slug", "project_exists", "run_active", "exports_conflict", "default_project", "project_archived",
   "unknown_project", "project_not_archived", "remove_failed",
+  // publish approval (switch, publish, restore)
+  "accounts_off", "needs_two_owners", "conflict", "own_candidate", "base_changed", "no_candidate", "approval_off",
 ])
 
 /** A project API error in the UI language (409 run_active, exports_conflict, ...). */

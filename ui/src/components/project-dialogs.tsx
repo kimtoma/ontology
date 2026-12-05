@@ -1,20 +1,25 @@
 /* "New project" and "Edit project" dialogs: name, slug (suggested from the name, editable,
    checked against ^[a-z][a-z0-9-]{1,23}$ and the existing slugs) and description. */
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { keys, useProjects } from "@/hooks/queries"
+import { invalidateAfterPublish, keys, retryServerErrors, useProjects } from "@/hooks/queries"
 import { useT } from "@/i18n"
 import { api, EXISTING_SLUG_RE, RESERVED_SLUG_RE, SLUG_RE, type Project, type ProjectChange } from "@/lib/api"
 import { setTryPending } from "@/lib/sample-try"
@@ -31,7 +36,7 @@ function slugProblem(slug: string, taken: Set<string>, own?: string): SlugProble
 
 type ProjectValues = { name: string; slug: string; description: string; sample?: boolean }
 
-function ProjectForm({ id, initial, own, busy, submitLabel, offerSample, onSubmit, onCancel }: {
+function ProjectForm({ id, initial, own, busy, submitLabel, offerSample, onSubmit, onCancel, extra }: {
   id: string
   initial: { name: string; slug: string; description: string }
   own?: string
@@ -41,6 +46,8 @@ function ProjectForm({ id, initial, own, busy, submitLabel, offerSample, onSubmi
   offerSample?: boolean
   onSubmit: (v: ProjectValues) => void
   onCancel: () => void
+  /** more fields between the description and the buttons (the edit form's publish switch) */
+  extra?: ReactNode
 }) {
   const t = useT()
   const projects = useProjects()
@@ -89,6 +96,7 @@ function ProjectForm({ id, initial, own, busy, submitLabel, offerSample, onSubmi
                   placeholder={t("projects.form.description.placeholder")}
                   onChange={(e) => setDescription(e.target.value)} />
       </div>
+      {extra}
       {offerSample && (
         <div className="flex items-start gap-2">
           <input type="checkbox" id={`${id}-sample`} checked={sample} onChange={(e) => setSample(e.target.checked)}
@@ -144,6 +152,90 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
   )
 }
 
+/** The "Publish approval" switch of the edit form. It reads `can_enable` of the project's
+    publish state; a refusal is written under the switch (not only in a tooltip). */
+function ApprovalField({ id, project, value, onChange }: {
+  id: string; project: Project; value: boolean; onChange: (v: boolean) => void
+}) {
+  const t = useT()
+  const state = useQuery({
+    queryKey: [...keys.projects, "publish", project.slug],
+    queryFn: () => api.projects.publishState(project.slug),
+    retry: retryServerErrors,
+  })
+  const was = project.publish_approval === true
+  // turning it off is always possible; turning it on needs `can_enable`
+  const refusal = was ? null
+    : state.isPending ? "loading"
+    : state.error ? "unknown"
+    : state.data && !state.data.can_enable ? (state.data.enable_refusal ?? "unknown") : null
+  const reason = refusal === "loading" ? t("publish.switch.loading")
+    : refusal === "accounts_off" ? t("publish.switch.accounts_off")
+    : refusal === "needs_two_owners" ? t("publish.switch.needs_two_owners")
+    : refusal ? t("publish.switch.unknown") : null
+  return (
+    <div className="flex items-start gap-3" data-publish-approval>
+      <Switch id={`${id}-approval`} checked={value} onCheckedChange={onChange} disabled={!!refusal}
+              aria-describedby={`${id}-approval-hint`} className="mt-0.5" />
+      <div className="grid gap-0.5">
+        <Label htmlFor={`${id}-approval`}>{t("publish.switch.label")}</Label>
+        <p id={`${id}-approval-hint`} className="text-xs text-muted-foreground">{t("publish.switch.hint")}</p>
+        {reason && <p className="text-xs text-destructive" id={`${id}-approval-reason`} data-approval-refusal={refusal}
+                      role={refusal === "loading" ? undefined : "note"}>{reason}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** The edit form with its publish switch; turning approval off while a candidate exists asks first. */
+function EditBody({ project, busy, onSave, onCancel }: {
+  project: Project; busy: boolean
+  onSave: (change: ProjectChange) => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  const was = project.publish_approval === true
+  const [approval, setApproval] = useState(was)
+  const [pending, setPending] = useState<ProjectChange | null>(null)
+  const candidate = project.candidate_revision ?? null
+  const submit = (v: { name: string; slug: string; description: string }) => {
+    const change: ProjectChange = {}
+    if (v.name !== project.name) change.name = v.name
+    if (v.description !== (project.description ?? "")) change.description = v.description
+    if (v.slug !== project.slug) change.slug = v.slug
+    if (approval !== was) change.publish_approval = approval
+    if (!Object.keys(change).length) { onCancel(); return }
+    if (was && !approval) setPending(change)
+    else onSave(change)
+  }
+  return (
+    <>
+      <ProjectForm id="edit-project" own={project.slug}
+                   initial={{ name: project.name, slug: project.slug, description: project.description ?? "" }}
+                   busy={busy} submitLabel={t("projects.edit.submit")}
+                   extra={<ApprovalField id="edit-project" project={project} value={approval} onChange={setApproval} />}
+                   onSubmit={submit} onCancel={onCancel} />
+      <AlertDialog open={!!pending} onOpenChange={(o) => { if (!o) setPending(null) }}>
+        <AlertDialogContent id="approval-off-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("publish.switch.offConfirm.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("publish.switch.offConfirm.body")}
+              {candidate != null && ` ${t("publish.switch.offConfirm.candidate", { n: candidate })}`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <Button id="btn-confirm-approval-off" onClick={() => { const c = pending; setPending(null); if (c) onSave(c) }}>
+              {t("publish.switch.offConfirm.button")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
 /** "Edit project": name, slug and description (a new slug opens the project at its new URL). */
 export function EditProjectDialog({ project, onClose }: { project: Project | null; onClose: () => void }) {
   const t = useT()
@@ -151,8 +243,9 @@ export function EditProjectDialog({ project, onClose }: { project: Project | nul
   const navigate = useNavigate()
   const save = useMutation({
     mutationFn: ({ slug, change }: { slug: string; change: ProjectChange }) => api.projects.update(slug, change),
-    onSuccess: (p, { slug }) => {
+    onSuccess: (p, { slug, change }) => {
       qc.invalidateQueries({ queryKey: keys.projects })
+      if (change.publish_approval !== undefined) invalidateAfterPublish(qc)
       onClose()
       toast.success(t("projects.saved", { name: projectName(p) }))
       if (p.slug !== slug) {
@@ -162,15 +255,6 @@ export function EditProjectDialog({ project, onClose }: { project: Project | nul
     },
     onError: (e) => toast.error(t("projects.saveFailed"), { description: projectErrorMessage(e) }),
   })
-  const onSubmit = (v: { name: string; slug: string; description: string }) => {
-    if (!project) return
-    const change: ProjectChange = {}
-    if (v.name !== project.name) change.name = v.name
-    if (v.description !== (project.description ?? "")) change.description = v.description
-    if (v.slug !== project.slug) change.slug = v.slug
-    if (!Object.keys(change).length) { onClose(); return }
-    save.mutate({ slug: project.slug, change })
-  }
   return (
     <Dialog open={!!project} onOpenChange={(o) => { if (!o && !save.isPending) onClose() }}>
       <DialogContent className="sm:max-w-md" id="edit-project-dialog">
@@ -179,10 +263,8 @@ export function EditProjectDialog({ project, onClose }: { project: Project | nul
           <DialogDescription>{t("projects.edit.description")}</DialogDescription>
         </DialogHeader>
         {project && (
-          <ProjectForm key={project.slug} id="edit-project" own={project.slug}
-                       initial={{ name: project.name, slug: project.slug, description: project.description ?? "" }}
-                       busy={save.isPending} submitLabel={t("projects.edit.submit")}
-                       onSubmit={onSubmit} onCancel={onClose} />
+          <EditBody key={project.slug} project={project} busy={save.isPending}
+                    onSave={(change) => save.mutate({ slug: project.slug, change })} onCancel={onClose} />
         )}
       </DialogContent>
     </Dialog>

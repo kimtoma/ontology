@@ -36,7 +36,7 @@ import { fmtSeconds, fmtTime, progressText, RUN_LABEL, runSeconds } from "@/lib/
 import { cn } from "@/lib/utils"
 import { NewSourceDialog } from "@/pages/sources"
 import { useCan } from "@/lib/auth"
-import { useArchived } from "@/lib/project"
+import { publishStatus, useArchived, useProject } from "@/lib/project"
 
 /** Poll while a step is incomplete (the runs' SSE stream also refreshes on every step). */
 const POLL_MS = 5000
@@ -151,6 +151,8 @@ export default function HomePage() {
   const canRunsStart = useCan("runs.start")
   // read-only: archived, or a role without the permission (the server decides too)
   const archived = useArchived() || !canSourcesWrite || !canRunsStart
+  const scopedProject = useProject()?.project
+  const publishLine = scopedProject ? publishStatus(scopedProject) : null
   const qc = useQueryClient()
   const interval = () => (allDone(cachedStates(qc)) ? false : POLL_MS)
   const status = useQuery({ queryKey: keys.status, queryFn: api.status, refetchInterval: interval })
@@ -260,6 +262,7 @@ export default function HomePage() {
             {ontologyValue && (
               <p className="text-sm">{tx("home.build.revision", { revision: <b key="r">{ontologyValue.revision}</b>, date: fmtTime(ontologyValue.created_at) })}</p>
             )}
+            {publishLine && <p className="text-xs text-muted-foreground" id="publish-status">{publishLine}</p>}
             {eta && !ontologyValue && (
               <p className="text-xs text-muted-foreground" id="build-eta">
                 {t("home.build.eta", { set: set?.set ?? "", provider: status.data?.providers.chat_provider ?? "", time: eta })}

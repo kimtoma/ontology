@@ -11,7 +11,8 @@ import { isActiveRun } from "@/lib/checklist"
 import { humanStep } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 import { useCan } from "@/lib/auth"
-import { useArchived } from "@/lib/project"
+import { useApproval, useArchived } from "@/lib/project"
+import { ProjectLink as Link } from "@/components/project-link"
 
 /** The step an apply run is on, in plain words ("" before the first step). */
 function currentStep(run: Run | undefined): string {
@@ -30,6 +31,9 @@ export function ApplyBanner({ className }: { className?: string }) {
   const pending = usePendingCount()
   const [runId, setRunId] = useState<string | null>(null)
   const announced = useRef<string | null>(null)
+  const approval = useApproval()
+  // with publish approval on an apply makes a candidate: say that it waits for an owner
+  const [candidate, setCandidate] = useState<number | null>(null)
   const run = useQuery({
     queryKey: keys.run(runId ?? ""),
     queryFn: () => api.run(runId!),
@@ -55,17 +59,31 @@ export function ApplyBanner({ className }: { className?: string }) {
       // nothing was pending (a decision undone meanwhile): merge and snapshot are skipped
       const noop = done.steps.some((s) => s.name === "snapshot" && s.status === "skipped")
       if (noop) toast.info(typeof rev === "number" ? t("apply.nothing", { n: rev }) : t("apply.doneNoRevision"))
-      else toast.success(typeof rev === "number" ? t("apply.done", { n: rev }) : t("apply.doneNoRevision"))
+      else {
+        toast.success(typeof rev === "number" ? t("apply.done", { n: rev }) : t("apply.doneNoRevision"))
+        if (approval && typeof rev === "number") setCandidate(rev)
+      }
     } else {
       toast.error(t("apply.failed"), { description: done.error?.slice(0, 200) || undefined })
     }
     invalidateAfterRun(qc)
     setRunId(null)
-  }, [done, qc, t])
+  }, [done, qc, t, approval])
 
   const n = pending.data?.unapplied ?? 0
   const applying = start.isPending || (!!runId && !done)
-  if (!n && !applying) return null
+  if (!n && !applying) {
+    if (!approval || candidate == null) return null
+    return (
+      <div id="apply-banner" role="region" aria-label={t("run.apply")} data-candidate={candidate}
+           className={cn("flex flex-col gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4 sm:flex-row sm:items-center", className)}>
+        <p className="min-w-0 flex-1 font-medium">{t("publish.apply.candidate", { n: candidate })}</p>
+        <Button asChild variant="outline" className="shrink-0">
+          <Link to="/ontology" id="link-candidate">{t("publish.apply.open")}</Link>
+        </Button>
+      </div>
+    )
+  }
   return (
     <div id="apply-banner" role="region" aria-label={t("run.apply")} data-unapplied={n} data-applying={applying}
          className={cn("flex flex-col gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4 sm:flex-row sm:items-center",

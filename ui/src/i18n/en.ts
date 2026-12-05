@@ -9,6 +9,7 @@ import { enGrades } from "@/i18n/en.grades"
 import { enExplore } from "@/i18n/en.explore"
 import { enOps } from "@/i18n/en.ops"
 import { enProjects } from "@/i18n/en.projects"
+import { enPublish } from "@/i18n/en.publish"
 
 const enCore = {
   // durations (fmtSecs)
@@ -527,4 +528,4 @@ const enCore = {
   "nav.settings.hint": "Models and API keys",
 } as const
 
-export const en = { ...enCore, ...enExplore, ...enOps, ...enConnect, ...enEval, ...enOnboard, ...enProjects, ...enAccounts, ...enGrades }
+export const en = { ...enCore, ...enExplore, ...enOps, ...enConnect, ...enEval, ...enOnboard, ...enProjects, ...enAccounts, ...enGrades, ...enPublish }

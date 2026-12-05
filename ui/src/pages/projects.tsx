@@ -29,7 +29,7 @@ import { keys, useProjects } from "@/hooks/queries"
 import { fmtDate, fmtNumber, useT } from "@/i18n"
 import { api, type Project, type ProjectList } from "@/lib/api"
 import { allows, roleLabel, useAccounts, useCan, useMe } from "@/lib/auth"
-import { homeSlug, LAST_PROJECT_KEY, lastProject, projectErrorMessage, projectName, projectPath, rememberProject } from "@/lib/project"
+import { homeSlug, LAST_PROJECT_KEY, lastProject, projectErrorMessage, projectName, projectPath, publishStatus, rememberProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
@@ -79,7 +79,8 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
         )}
         <Stat label={t("projects.col.revision")}>
           {p.latest_revision
-            ? <span title={fmtDate(p.latest_revision_at)}>r{p.latest_revision}
+            ? <span title={fmtDate(p.latest_revision_at)}>
+                {publishStatus(p) ?? `r${p.latest_revision}`}
                 <span className="text-xs text-muted-foreground"> · {fmtDate(p.latest_revision_at)}</span></span>
             : <span className="text-muted-foreground">{t("projects.notBuilt")}</span>}
         </Stat>

@@ -31,7 +31,7 @@ import {
   endpoints, snippet, SNIPPETS, tokenScope, TOKEN_PLACEHOLDER, type Endpoints,
 } from "@/lib/connect"
 import { useCan } from "@/lib/auth"
-import { projectName, useArchived, useProject } from "@/lib/project"
+import { projectName, useApproval, useArchived, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 
 const USAGE_DAYS = 30
@@ -85,8 +85,8 @@ function TokenStatus({ status }: { status: string }) {
   )
 }
 
-const revisionLabel = (pin: number | null) =>
-  pin == null ? t("connect.revision.latest") : t("connect.revision.pinned", { n: pin })
+const revisionLabel = (pin: number | null, approvalOn = false) =>
+  pin == null ? t(approvalOn ? "connect.revision.followPublished" : "connect.revision.latest") : t("connect.revision.pinned", { n: pin })
 
 type Confirm = { kind: "rotate" | "revoke"; token: AgentToken } | null
 
@@ -109,6 +109,7 @@ function TokenRow({ token, calls, onAsk }: {
 }) {
   const active = token.status === "active"
   const archived = useArchived()
+  const approval = useApproval()
   const ro = archived ? t("projects.readOnly") : undefined
   return (
     <li className="grid gap-2 rounded-lg border p-3 lg:grid-cols-[var(--token-cols)]
@@ -123,7 +124,7 @@ function TokenRow({ token, calls, onAsk }: {
       </div>
       <span className="hidden lg:block"><TokenStatus status={token.status} /></span>
       <dl className="contents text-sm">
-        <Cell label={t("connect.col.revision")}>{revisionLabel(token.revision_pin)}</Cell>
+        <Cell label={t("connect.col.revision")}>{revisionLabel(token.revision_pin, approval)}</Cell>
         <Cell label={t("connect.col.expires")}>{token.expires_at ? fmtDate(token.expires_at) : t("connect.never")}</Cell>
         <Cell label={t("connect.col.lastUsed")}>{token.last_used_at ? fmtDate(token.last_used_at) : t("connect.notUsed")}</Cell>
         <Cell label={t("connect.col.calls")} right><span data-calls className="tabular-nums">{fmtNumber(calls)}</span></Cell>
@@ -249,6 +250,7 @@ type Expiry = "30" | "90" | "never"
 function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onCancel: () => void }) {
   const qc = useQueryClient()
   const revisions = useQuery({ queryKey: keys.revisions, queryFn: () => api.revisions() })
+  const approval = useApproval()
   const [name, setName] = useState("")
   const [revision, setRevision] = useState("latest")
   const [expiry, setExpiry] = useState<Expiry>("90")
@@ -287,15 +289,17 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="latest">{t("connect.field.revision.latest")}</SelectItem>
-            {(revisions.data ?? []).map((r) => (
+            <SelectItem value="latest">{t(approval ? "connect.field.revision.published" : "connect.field.revision.latest")}</SelectItem>
+            {(revisions.data ?? []).filter((r) => !approval || r.published || r.was_published).map((r) => (
               <SelectItem key={r.revision} value={String(r.revision)}>
                 {t("connect.field.revision.pin", { n: r.revision, date: fmtDate(r.created_at) })}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground" id="token-revision-hint">{t("connect.field.revision.hint")}</p>
+        <p className="text-xs text-muted-foreground" id="token-revision-hint">
+          {t("connect.field.revision.hint")}{approval && ` ${t("publish.pin.hint")}`}
+        </p>
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="token-expiry">{t("connect.field.expiry")}</Label>
@@ -434,6 +438,7 @@ function UsageCard({ usage }: { usage: AgentUsage }) {
 /** Download the files of the latest revision's export as one zip. When no export covers the
     latest revision yet, an export run is started first and the download follows when it is done. */
 function DownloadCard() {
+  const approval = useApproval()
   const qc = useQueryClient()
   const ontology = useOntology()
   const canRun = useCan("runs.start")
@@ -480,12 +485,12 @@ function DownloadCard() {
       <CardHeader className="flex flex-wrap items-start justify-between gap-2 px-4">
         <div className="grid min-w-0 gap-1.5">
           <CardTitle className="flex items-center gap-2 text-base"><Download className="size-4" aria-hidden /> {t("connect.download")}</CardTitle>
-          <CardDescription>{t("connect.download.hint")}</CardDescription>
+          <CardDescription>{t(approval ? "publish.download.hint" : "connect.download.hint")}</CardDescription>
         </div>
         {ready ? (
           <Button asChild size="sm" variant="outline">
             <a href={api.exportZipUrl(ready.dir)} download id="btn-download-latest">
-              <Download aria-hidden /> {t("connect.download.button")}
+              <Download aria-hidden /> {t(approval ? "publish.download.button" : "connect.download.button")}
             </a>
           </Button>
         ) : (
