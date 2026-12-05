@@ -600,6 +600,7 @@ def load_files_to_postgres(
     on_changes: Callable[[dict[str, list[str]]], Any] | None = None,
     on_sample: Callable[[str, list[str], list[tuple]], Any] | None = None,
     sample_rows: int = 1000,
+    on_profile: Callable[[list[TablePlan], duckdb.DuckDBPyConnection], Any] | None = None,
 ) -> LoadReport:
     """Load every file into *pg_database* (created if missing); tables are replaced and
     tables no longer produced by *paths* are dropped.
@@ -613,6 +614,10 @@ def load_files_to_postgres(
     with up to *sample_rows* rows of each (the loaded column names; the original headers
     are in the report). Sampling is best effort: a failure is logged and never fails the
     load, and the tables not sampled by then are simply not reported to *on_sample*.
+
+    *on_profile(plans, duck)*, when given, runs after sampling while the DuckDB connection is
+    still open (``ontology/source_profiles.py``); it is best effort too: a failure is logged
+    (exception class only) and never fails the load.
     """
     from ontology.engine import pg
 
@@ -643,6 +648,11 @@ def load_files_to_postgres(
                 sample_tables(plans, duck, sample_rows, on_sample)
             except Exception as exc:  # noqa: BLE001 - sampling must never fail a load
                 logger.warning("  could not sample the loaded tables (%s)", type(exc).__name__)
+        if on_profile is not None:
+            try:
+                on_profile(plans, duck)
+            except Exception as exc:  # noqa: BLE001 - profiling must never fail a load
+                logger.warning("  could not profile the loaded tables (%s)", type(exc).__name__)
     finally:
         duck.close()
     return report

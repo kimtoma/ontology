@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ontology import source_grading
+from ontology import source_grading, source_profiles
 from ontology.config import Settings, postgres_env
 from ontology.engine.client import BackendClient
 from ontology.store.db import (
@@ -521,6 +521,13 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
     if ctx.settings.data_grades:  # data grades: sample rows only for the detection below
         extra["on_sample"] = lambda table, names, rows: sampled.__setitem__(table, (names, rows))
         extra["sample_rows"] = source_grading.SAMPLE_ROWS
+        if ctx.source.id:
+            extra["on_profile"] = lambda plans, duck: source_profiles.record(
+                ctx.store,
+                ctx.source.id,
+                *source_profiles.profile_tables(plans, duck, samples=sampled),
+                what=ctx.source.name,
+            )
     report = load_files_to_postgres(
         files,
         ctx.database_name,

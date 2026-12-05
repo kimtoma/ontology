@@ -606,6 +606,20 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # was made, and when/by whom it first became the published one
     # (:func:`_migrate_v20`).
     (20, lambda conn: _migrate_v20(conn)),
+    # Schema v21: the per-source profile and lineage of a files/database source
+    # (``ontology/source_profiles.py``), one row per source, overwritten each build. No
+    # project_id: the row cascades from its source, like ``source_grades``.
+    (
+        21,
+        """
+        CREATE TABLE IF NOT EXISTS source_profiles (
+            source_id TEXT PRIMARY KEY REFERENCES sources (id) ON DELETE CASCADE,
+            profile_json TEXT,
+            lineage_json TEXT,
+            profiled_at TEXT
+        )
+        """,
+    ),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -2220,6 +2234,38 @@ class Store:
                 "VALUES (?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
                 "manifest_json = excluded.manifest_json, updated_at = excluded.updated_at",
                 (source_id, json.dumps(manifest, ensure_ascii=False), now_iso()),
+            )
+
+    def get_source_profile(self, source_id: str) -> dict[str, Any] | None:
+        """The stored ``{"profile", "lineage", "profiled_at"}`` of a source, or ``None``."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM source_profiles WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "profile": json.loads(row["profile_json"]) if row["profile_json"] else None,
+            "lineage": json.loads(row["lineage_json"]) if row["lineage_json"] else None,
+            "profiled_at": row["profiled_at"],
+        }
+
+    def set_source_profile(
+        self, source_id: str, profile: dict[str, Any] | None, lineage: dict[str, Any] | None
+    ) -> None:
+        """Store (overwrite) the profile and lineage of a source."""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO source_profiles (source_id, profile_json, lineage_json, "
+                "profiled_at) VALUES (?, ?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
+                "profile_json = excluded.profile_json, lineage_json = excluded.lineage_json, "
+                "profiled_at = excluded.profiled_at",
+                (
+                    source_id,
+                    None if profile is None else json.dumps(profile, ensure_ascii=False),
+                    None if lineage is None else json.dumps(lineage, ensure_ascii=False),
+                    now_iso(),
+                ),
             )
 
     def get_source_grade(self, source_id: str) -> dict[str, Any] | None:
