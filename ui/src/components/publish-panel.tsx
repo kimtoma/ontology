@@ -28,7 +28,29 @@ function creatorNames(state: PublishState): string[] {
   return [...new Set(names)]
 }
 
+/** "r2 by A, r3 by B": who made each revision that waits to be published. */
+function creatorList(state: PublishState, t: ReturnType<typeof useT>): string {
+  const rows = state.creators.filter((c) => !!c.name)
+  if (!rows.length) return creatorNames(state).join(", ")
+  return rows.map((c) => t("publish.refusal.revisionBy", { n: c.revision, name: c.name! })).join(", ")
+}
+
+/** The state's warnings (fewer than two owners, nobody may publish, accounts off): shown on
+    the banner, and by themselves while there is no candidate. */
+export function PublishWarnings({ state }: { state: PublishState }) {
+  const t = useT()
+  return (
+    <>
+      {state.warnings.map((w) => {
+        const key = `publish.warning.${w.code}` as MessageKey
+        return <p key={w.code} className="text-xs text-muted-foreground" data-warning={w.code}>{t(key) === key ? w.message : t(key)}</p>
+      })}
+    </>
+  )
+}
+
 const REFUSALS: Record<string, MessageKey> = {
+  accounts_off: "publish.refusal.accounts_off",
   own_candidate: "publish.refusal.own_candidate",
   base_changed: "publish.refusal.base_changed",
   no_candidate: "publish.refusal.no_candidate",
@@ -77,9 +99,14 @@ export function PublishBanner({ state }: { state: PublishState }) {
   const names = creatorNames(state)
   const refusal = state.can_publish ? null : state.publish_refusal
   const reason = refusal
-    ? `${t(REFUSALS[refusal] ?? "publish.refusal.forbidden")}${refusal === "own_candidate" && names.length ? ` ${t("publish.refusal.creators", { names: names.join(", ") })}` : ""}`
+    ? `${t(REFUSALS[refusal] ?? "publish.refusal.forbidden")}${refusal === "own_candidate"
+        ? `${names.length ? ` ${t("publish.refusal.creators", { names: creatorList(state, t) })}` : ""} ${t("publish.refusal.wayOut")}`
+        : ""}`
     : null
   const busy = publish.isPending
+  // aria-disabled (not disabled): the button stays focusable, so a screen reader reaches the
+  // reason linked by aria-describedby
+  const blocked = !state.can_publish || archived || busy
   return (
     <div id="publish-banner" role="region" aria-label={t("publish.banner.region")} data-candidate={cand.revision}
          data-published={state.published_revision ?? ""}
@@ -112,9 +139,10 @@ export function PublishBanner({ state }: { state: PublishState }) {
             </Button>
           )}
           {canPublish && (
-            <Button id="btn-publish" disabled={!state.can_publish || archived || busy}
+            <Button id="btn-publish" aria-disabled={blocked || undefined}
                     aria-describedby={reason ? "publish-reason" : undefined}
-                    onClick={() => setConfirming(true)}>
+                    className={blocked ? "cursor-not-allowed opacity-50" : undefined}
+                    onClick={() => { if (!blocked) setConfirming(true) }}>
               {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />} {t("publish.button", { n: cand.revision })}
             </Button>
           )}
@@ -123,10 +151,7 @@ export function PublishBanner({ state }: { state: PublishState }) {
       {canPublish && reason && (
         <p className="text-sm text-muted-foreground" id="publish-reason" data-refusal={refusal}>{reason}</p>
       )}
-      {state.warnings.map((w) => {
-        const key = `publish.warning.${w.code}` as MessageKey
-        return <p key={w.code} className="text-xs text-muted-foreground" data-warning={w.code}>{t(key) === key ? w.message : t(key)}</p>
-      })}
+      <PublishWarnings state={state} />
       <AlertDialog open={confirming} onOpenChange={(o) => { if (!o && !busy) setConfirming(false) }}>
         <AlertDialogContent id="publish-dialog">
           <AlertDialogHeader>

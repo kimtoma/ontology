@@ -20,7 +20,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { invalidateAfterPublish, keys, retryServerErrors, useProjects } from "@/hooks/queries"
-import { useT } from "@/i18n"
+import { useT, type MessageKey } from "@/i18n"
 import { api, EXISTING_SLUG_RE, RESERVED_SLUG_RE, SLUG_RE, type Project, type ProjectChange } from "@/lib/api"
 import { setTryPending } from "@/lib/sample-try"
 import { freeSlug, projectErrorMessage, projectName, rememberProject, suggestSlug } from "@/lib/project"
@@ -164,24 +164,35 @@ function ApprovalField({ id, project, value, onChange }: {
     retry: retryServerErrors,
   })
   const was = project.publish_approval === true
-  // turning it off is always possible; turning it on needs `can_enable`
-  const refusal = was ? null
+  // turning it on needs `can_enable`, turning it off `can_disable` (not for the creator of an
+  // unpublished revision: that would publish it); while loading the server decides
+  const refusal = was
+    ? (state.data && !state.data.can_disable ? `off.${state.data.disable_refusal ?? "forbidden"}` : null)
     : state.isPending ? "loading"
     : state.error ? "unknown"
     : state.data && !state.data.can_enable ? (state.data.enable_refusal ?? "unknown") : null
   const reason = refusal === "loading" ? t("publish.switch.loading")
     : refusal === "accounts_off" ? t("publish.switch.accounts_off")
     : refusal === "needs_two_owners" ? t("publish.switch.needs_two_owners")
+    : refusal === "off.own_candidate" ? t("publish.switch.off.own_candidate")
+    : refusal === "off.accounts_off" ? t("publish.switch.off.accounts_off")
+    : refusal?.startsWith("off.") ? t("publish.switch.off.forbidden")
     : refusal ? t("publish.switch.unknown") : null
+  // warnings that matter without a candidate (fewer than two owners, accounts off)
+  const warnings = was ? (state.data?.warnings ?? []).filter((w) => w.code === "needs_two_owners" || w.code === "accounts_off") : []
   return (
     <div className="flex items-start gap-3" data-publish-approval>
       <Switch id={`${id}-approval`} checked={value} onCheckedChange={onChange} disabled={!!refusal}
-              aria-describedby={`${id}-approval-hint`} className="mt-0.5" />
+              aria-describedby={`${id}-approval-hint${reason ? ` ${id}-approval-reason` : ""}`} className="mt-0.5" />
       <div className="grid gap-0.5">
         <Label htmlFor={`${id}-approval`}>{t("publish.switch.label")}</Label>
         <p id={`${id}-approval-hint`} className="text-xs text-muted-foreground">{t("publish.switch.hint")}</p>
         {reason && <p className="text-xs text-destructive" id={`${id}-approval-reason`} data-approval-refusal={refusal}
                       role={refusal === "loading" ? undefined : "note"}>{reason}</p>}
+        {warnings.map((w) => {
+          const key = `publish.warning.${w.code}` as MessageKey
+          return <p key={w.code} className="text-xs text-muted-foreground" data-warning={w.code}>{t(key)}</p>
+        })}
       </div>
     </div>
   )

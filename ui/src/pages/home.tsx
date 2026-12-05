@@ -171,6 +171,10 @@ export default function HomePage() {
     status: status.data, sources: sources.data, ontology: ontologyValue, runs: runs.data,
     exports: exports.data,
   })
+  // approval on, nothing published yet, a candidate waits: the build exists, it is not "no build yet"
+  const pendingFirst = !!scopedProject?.publish_approval && scopedProject.published_revision == null
+    && scopedProject.candidate_revision != null && ontologyValue === null
+  if (pendingFirst && states.build !== "checking") states.build = "done"
   const doneCount = STEP_ORDER.filter((s) => states[s] === "done").length
 
   const build = latestRun(runs.data, "build")
@@ -261,6 +265,12 @@ export default function HomePage() {
             )}
             {ontologyValue && (
               <p className="text-sm">{tx("home.build.revision", { revision: <b key="r">{ontologyValue.revision}</b>, date: fmtTime(ontologyValue.created_at) })}</p>
+            )}
+            {pendingFirst && (
+              <p className="text-sm" id="publish-first">
+                {t("publish.empty.title")}. {t("publish.empty.hint", { n: scopedProject!.candidate_revision! })}{" "}
+                <Link className="underline underline-offset-4" to="/ontology">{t("publish.apply.open")}</Link>
+              </p>
             )}
             {publishLine && <p className="text-xs text-muted-foreground" id="publish-status">{publishLine}</p>}
             {eta && !ontologyValue && (

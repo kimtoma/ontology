@@ -9,6 +9,7 @@ import type { Me } from "@/lib/auth"
 import { AuthContext } from "@/lib/auth"
 import type { Project, PublishState, RevisionEntry } from "@/lib/api"
 import { ProjectContext } from "@/lib/project"
+import HomePage from "@/pages/home"
 import OntologyPage from "@/pages/ontology"
 import { mockFetch, renderPage } from "@/test/utils"
 
@@ -55,7 +56,8 @@ const STATE = (extra: Partial<PublishState> = {}): PublishState => ({
   approval: true, published_revision: 5, latest_revision: 7,
   candidate: { revision: 7, created_by: "a@example.com", created_at: "2026-12-03T10:00:00Z", base_revision: 5 },
   creators: [{ revision: 6, name: "a@example.com" }, { revision: 7, name: "a@example.com" }],
-  can_publish: true, publish_refusal: null, can_enable: false, enable_refusal: "already_on", restorable: [],
+  can_publish: true, publish_refusal: null, can_enable: false, enable_refusal: "already_on",
+  can_disable: true, disable_refusal: null, restorable: [],
   evaluation: {
     no_items: false,
     candidate: { succeeded: { run_id: "e1", finished_at: "x", total: 10, correct: 8, accuracy: 0.82,
@@ -104,7 +106,9 @@ describe("revision select", () => {
     expect(list.querySelector("[data-revision='5']")).toHaveTextContent("r5 (published)")
     expect(list.querySelector("[data-revision='7']")).toHaveTextContent(/· candidate$/)
     expect(list.querySelector("[data-revision='6']")).toHaveTextContent(/· candidate$/)
-    expect(list.querySelector("[data-revision='4']")).not.toHaveTextContent(/candidate|published/)
+    // below the published one and published before: neither candidate nor current
+    expect(list.querySelector("[data-revision='4']")).toHaveTextContent(/was published$/)
+    expect(list.querySelector("[data-revision='4']")).not.toHaveTextContent(/candidate/)
   })
 })
 
@@ -150,17 +154,20 @@ describe("candidate banner", () => {
     mockFetch(routes(STATE({ can_publish: false, publish_refusal: "own_candidate" })))
     renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
     const button = await screen.findByRole("button", { name: "Publish r7" })
-    expect(button).toBeDisabled()
+    // aria-disabled, not disabled: still focusable, so the linked reason is read
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    expect(button).not.toBeDisabled()
     const reason = document.getElementById("publish-reason")!
     expect(reason).toHaveTextContent("It contains changes you made, so another owner has to publish it.")
-    expect(reason).toHaveTextContent("Made by: a@example.com.")
+    expect(reason).toHaveTextContent("Made by: r6 by a@example.com, r7 by a@example.com.")
+    expect(reason).toHaveTextContent("Another owner who made none of these revisions can publish it, or the machine administrator from the terminal (onto ontology publish).")
     expect(button).toHaveAttribute("aria-describedby", "publish-reason")
   })
 
   it("disables Publish with what to do when the base changed", async () => {
     mockFetch(routes(STATE({ can_publish: false, publish_refusal: "base_changed" })))
     renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
-    expect(await screen.findByRole("button", { name: "Publish r7" })).toBeDisabled()
+    expect(await screen.findByRole("button", { name: "Publish r7" })).toHaveAttribute("aria-disabled", "true")
     expect(document.getElementById("publish-reason")).toHaveTextContent(/made before a restore\. Apply or build again/)
   })
 
@@ -256,7 +263,7 @@ describe("Edit project: publish approval switch", () => {
     const sw = await screen.findByRole("switch", { name: "Publish approval" })
     await waitFor(() => expect(document.querySelector("[data-approval-refusal=needs_two_owners]")).not.toBeNull())
     expect(sw).toBeDisabled()
-    expect(sw).toHaveAttribute("aria-describedby", "edit-project-approval-hint")
+    expect(sw).toHaveAttribute("aria-describedby", "edit-project-approval-hint edit-project-approval-reason")
     expect(screen.getByText("Needs at least two owners (admins count as owners).")).toBeInTheDocument()
     expect(screen.getByText("When on, new revisions stay candidates until another owner publishes them.")).toBeInTheDocument()
   })
@@ -286,5 +293,89 @@ describe("Edit project: publish approval switch", () => {
     await user.click(within(dialog).getByRole("button", { name: "Turn off" }))
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true))
     expect(JSON.parse(String(calls.find((c) => c.method === "PATCH")!.init?.body))).toEqual({ publish_approval: false })
+  })
+})
+
+describe("final-review fixes", () => {
+  const open = (project: Project, publishState: PublishState) => {
+    mockFetch({ "GET /ontology/publish": publishState })
+    renderPage(<EditProjectDialog project={project} onClose={() => {}} />)
+  }
+
+  it("does not let the creator of an unpublished revision switch approval off", async () => {
+    open(PROJECT(ON), STATE({ can_disable: false, disable_refusal: "own_candidate" }))
+    const sw = await screen.findByRole("switch", { name: "Publish approval" })
+    await waitFor(() => expect(sw).toBeDisabled())
+    expect(sw).toHaveAttribute("aria-describedby", "edit-project-approval-hint edit-project-approval-reason")
+    expect(document.getElementById("edit-project-approval-reason"))
+      .toHaveTextContent("You started the run of a revision that is waiting to be published")
+  })
+
+  it("tells the edit dialog about fewer than two owners without a candidate", async () => {
+    open(PROJECT({ ...ON, candidate_revision: null }),
+         STATE({ candidate: null, warnings: [{ code: "needs_two_owners", message: "x" }] }))
+    await screen.findByRole("switch", { name: "Publish approval" })
+    expect(await screen.findByText(/Fewer than two people own this project/)).toBeInTheDocument()
+  })
+
+  it("shows the owner warning next to the revision select when there is no candidate", async () => {
+    mockFetch(routes(STATE({ candidate: null, creators: [], published_revision: 7, latest_revision: 7,
+                             warnings: [{ code: "needs_two_owners", message: "x" }] })))
+    renderPage(<In project={PROJECT({ ...ON, published_revision: 7, candidate_revision: null })}><OntologyPage /></In>)
+    expect(await screen.findByText(/Fewer than two people own this project/)).toBeInTheDocument()
+    expect(document.getElementById("publish-banner")).toBeNull()
+  })
+
+  it("warns when no owner may publish the candidate", async () => {
+    mockFetch(routes(STATE({ can_publish: false, publish_refusal: "own_candidate",
+                             warnings: [{ code: "no_eligible_publisher", message: "x" }] })))
+    renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
+    await screen.findByRole("region", { name: "Candidate waiting to be published" })
+    expect(document.querySelector("[data-warning=no_eligible_publisher]")).toHaveTextContent(/No owner can publish the candidate/)
+  })
+
+  it("offers a restore for a revision above the published one that was published before", async () => {
+    // r6 was published, then a restore left r5 published: r6 is no candidate
+    mockFetch(routes(STATE({ candidate: null, creators: [], latest_revision: 6 }), {
+      "GET /ontology/revisions": { revisions: [
+        { revision: 6, created_at: "2026-12-02T10:00:00Z", run_id: "b", run_kind: "apply", counts: {}, sources: [],
+          published: false, candidate: false, was_published: true, created_by: "a@example.com" },
+        { revision: 5, created_at: "2026-12-01T10:00:00Z", run_id: "c", run_kind: "build", counts: {}, sources: [],
+          published: true, candidate: false, was_published: true, created_by: "b@example.com" },
+      ] },
+    }))
+    renderPage(<In project={PROJECT({ ...ON, candidate_revision: null })}><OntologyPage /></In>, "/ontology?revision=6")
+    await screen.findByText("You are looking at revision 6, not the published one.")
+    expect(await screen.findByRole("button", { name: "Restore this revision" })).toBeInTheDocument()
+    expect(document.getElementById("publish-banner")).toBeNull()
+  })
+
+  it("says nothing is published yet, with the candidate, instead of 'no build yet'", async () => {
+    mockFetch({
+      "GET /ontology": () => json({ error: "no_snapshot", detail: "no ontology yet" }, 404),
+      "GET /concepts": () => json({ error: "no_snapshot", detail: "no ontology yet" }, 404),
+      "GET /ontology/revisions": { revisions: [{ revision: 1, created_at: "2026-12-01T10:00:00Z", run_id: "a", run_kind: "build",
+        counts: {}, sources: [], published: false, candidate: true, was_published: false, created_by: "a@example.com" }] },
+      "GET /ontology/publish": STATE({ published_revision: null, latest_revision: 1, creators: [],
+        candidate: { revision: 1, created_by: "a@example.com", created_at: "x", base_revision: null } }),
+    })
+    renderPage(<In project={PROJECT({ publish_approval: true, published_revision: null, candidate_revision: 1 })}><OntologyPage /></In>)
+    expect(await screen.findByText("No revision is published yet")).toBeInTheDocument()
+    expect(screen.getByText("Publish candidate r1 and it will appear here.")).toBeInTheDocument()
+    expect(document.getElementById("publish-banner")).not.toBeNull()
+    expect(document.getElementById("btn-go-build")).toBeNull()
+  })
+
+  it("says it on the home page too", async () => {
+    vi.stubGlobal("EventSource", class { static CLOSED = 2; readyState = 0; addEventListener() {} close() {} })
+    mockFetch({
+      "GET /status": { status: "ok", version: "0", providers: { chat: { name: "claude", available: true, logged_in: true }, embed: { name: "ollama" } }, checks: {}, formats: [] },
+      "GET /sources": { sources: [{ name: "s", kind: "structured", path: "/x" }] },
+      "GET /ontology": () => json({ error: "no_snapshot", detail: "no ontology yet" }, 404),
+      "GET /runs": { runs: [] }, "GET /exports": { exports: [] }, "GET /samples": [],
+    })
+    renderPage(<In project={PROJECT({ publish_approval: true, published_revision: null, candidate_revision: 1 })}><HomePage /></In>)
+    const line = await screen.findByText(/No revision is published yet\./)
+    expect(line).toHaveTextContent("Publish candidate r1 and it will appear here.")
   })
 })

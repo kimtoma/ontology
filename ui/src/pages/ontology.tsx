@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { BookOpen, ChevronLeft, ChevronRight, GitCompare, Hammer, History, Search } from "lucide-react"
+import { BookOpen, ChevronLeft, ChevronRight, GitCompare, GitPullRequestArrow, Hammer, History, Search } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 
@@ -8,7 +8,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 import { ConceptSheet, OriginBadge, RelationChip } from "@/components/concept-sheet"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
-import { PublishBanner, ViewingNote } from "@/components/publish-panel"
+import { PublishBanner, PublishWarnings, ViewingNote } from "@/components/publish-panel"
 import { RevisionChanges } from "@/components/revision-changes"
 import { TrustBadge } from "@/components/trust-badge"
 import { Badge } from "@/components/ui/badge"
@@ -153,6 +153,8 @@ export default function OntologyPage() {
     else if (listBox.current) setHeld((h) => h ?? listBox.current!.offsetHeight)
   }, [searching])
   const noSnapshot = isNoSnapshot(ontology.error) || isNoSnapshot(concepts.error)
+  // approval on, nothing published yet, a candidate waits: not "no build yet"
+  const pendingCandidate = approval && published == null ? (publish.data?.candidate?.revision ?? null) : null
   // a stale ?page past the end (the list shrank after a rebuild): go to the last page
   const lastPage = concepts.data && !concepts.isPlaceholderData ? Math.max(1, concepts.data.pages) : null
   useEffect(() => {
@@ -164,7 +166,11 @@ export default function OntologyPage() {
     <>
       <PageHeader title={t("ontology.title")} description={t("ontology.description")} />
       {approval && publish.data && <PublishBanner state={publish.data} />}
-      {noSnapshot ? (
+      {noSnapshot && pendingCandidate != null ? (
+        <EmptyState icon={GitPullRequestArrow} title={t("publish.empty.title")}
+                    hint={t("publish.empty.hint", { n: pendingCandidate })}
+                    action={<Button asChild variant="outline" id="btn-preview-candidate"><Link to={`/ontology?revision=${pendingCandidate}`}>{t("publish.empty.view", { n: pendingCandidate })}</Link></Button>} />
+      ) : noSnapshot ? (
         <EmptyState icon={Hammer} title={t("ontology.empty.title")}
                     hint={t("ontology.empty.hint")}
                     action={<Button asChild id="btn-go-build"><Link to="/sources"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
@@ -188,6 +194,7 @@ export default function OntologyPage() {
                       {approval
                         ? r.revision === published ? t("publish.revision.published", { n: r.revision })
                           : "candidate" in r && r.candidate ? t("publish.revision.candidate", detail)
+                          : "was_published" in r && r.was_published ? t("publish.revision.wasPublished", detail)
                           : t("ontology.revision.item", detail)
                         : r.revision === latest ? t("ontology.revision.latest", { n: r.revision })
                           : t("ontology.revision.item", detail)}
@@ -209,6 +216,7 @@ export default function OntologyPage() {
               )}
             </div>
           </div>
+          {approval && publish.data && !publish.data.candidate && <div className="mb-4 grid gap-1"><PublishWarnings state={publish.data} /></div>}
           {approval && revision && (
             <ViewingNote revision={revision} candidate={!!rowOf(revision)?.candidate}
                          wasPublished={!!rowOf(revision)?.was_published}

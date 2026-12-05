@@ -499,7 +499,8 @@ export interface RevisionEntry {
 
 /* --- publish approval (ontology/web/publish_api.py) --------------------------------------- */
 
-export type PublishRefusal = "forbidden" | "approval_off" | "no_candidate" | "own_candidate" | "base_changed"
+export type PublishRefusal = "forbidden" | "approval_off" | "no_candidate" | "own_candidate" | "base_changed" | "accounts_off"
+export type DisableRefusal = "forbidden" | "approval_off" | "own_candidate" | "accounts_off"
 export type EnableRefusal = "already_on" | "accounts_off" | "needs_two_owners"
 
 export interface PublishScoreRun {
@@ -521,6 +522,8 @@ export interface PublishState {
   publish_refusal: PublishRefusal | null
   can_enable: boolean
   enable_refusal: EnableRefusal | null
+  can_disable: boolean
+  disable_refusal: DisableRefusal | null
   restorable: { revision: number; created_at: string; published_at: string; published_by: string | null }[]
   evaluation: { no_items: boolean; candidate: PublishScoreRun | null; published: PublishScoreRun | null }
   warnings: { code: string; message: string }[]
