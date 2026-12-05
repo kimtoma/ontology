@@ -547,6 +547,45 @@ changes and runs; the audit actions are `eval.item.add`, `eval.item.import`,
 `cli_ops.py`) calls the service first and falls back to the in-process routes for reads and
 item changes; a run needs the service.
 
+### Publish approval (`ontology/publishing.py`, `web/publish_api.py`)
+
+One module holds every rule; routes, the CLI and the consumers call it and decide nothing
+themselves. State is two columns on `projects` and five on `ontology_snapshots` (see the
+store table); publishing and restoring move the pointer `projects.published_revision` and
+nothing else, so revisions stay `1..n`.
+
+- **The served-revision rule.** `served_revision(view)` is None while approval is off (every
+  reader takes the latest, exactly as before) and `published_revision` while it is on;
+  `served_head(view)` is the snapshot itself, and fails closed: approval on with nothing
+  published, or a pointer naming no snapshot, is `404 no_snapshot` like an empty project,
+  never a fall-through to a candidate. `is_served(view, rev)` is true for an existing
+  revision that, with approval on, has `published_at`. A *candidate* is a revision newer than
+  the published one; only the newest can be published, and it takes the older ones with it.
+- **Publish** (`revisions.publish`, owners): `check_publish` refuses `approval_off`,
+  `no_candidate`, `own_candidate` (the actor started the run of any never-published revision
+  in (published, candidate]; admins are not exempt), `base_changed` (the candidate was made
+  before a restore); the store then compares and sets inside the write lock, and the caller
+  names what it reviewed (`expected_published`, `expected_candidate`), else `conflict`.
+  **Restore** needs a revision that has `published_at` and is not the current one, takes
+  effect at once and has no own-candidate rule. Both are audited (`revision.publish`,
+  `revision.restore`; the switch is `project.publish_approval`).
+- **Candidate evaluation.** A build or apply started through the web service ends with
+  `eval_api.auto_evaluate`, which scores the new candidate and, when it has no succeeded run,
+  the published revision (one evaluation runs at a time; none without questions).
+
+| Reads the published revision (approval on) | Reads the latest (always) |
+|---|---|
+| `Api.snapshot()` default and everything built on it: summary, concepts, concept detail, graph, tree, quality, trust, SPARQL, claim check, the Playground scope (`latest_model`) | the review inbox and pending count, `apply`, `build`, `save_snapshot` |
+| agent tokens (MCP and REST): default revision, `compute_basis`, MCP instructions; an explicit request or a pin must name a revision with `published_at`, else `404 unknown_revision`; `list_revisions` and `list_exports` hide never-published ones | the revision list and `diff` default, for people (rows gain `published` / `candidate` / `was_published` only while approval is on) |
+| the export default (`export_job.run_export`) and the export zip route for agents | an explicit `?revision=N` by a person with `project.read` (previewing a candidate), their export downloads |
+| a manual evaluation run (a body `{"revision": N}` may name the published or the newest candidate) and the data grade of every consumer read | samples-try emptiness check, the apply preflight |
+
+`project_dict` adds `publish_approval`, `published_revision` and `candidate_revision` only
+while approval is on, so a project with approval off answers with the same keys as before.
+Restoring does not roll back anything outside the snapshots: engine terms and synonyms,
+source data and review decisions stay as they are, so SQL questions and the next build use
+the latest state.
+
 ## Store tables (SQLite, `store/db.py`)
 
 | Table | Holds |

@@ -566,6 +566,16 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 
 알려진 한계가 하나 있습니다. 등급이 없는 모델 호출은 그 컴퓨터에서 진행 중인 빌드와 SQL 질문 가운데 가장 높은 등급으로 판단하고, 진행 중인 것이 없으면 극비로 봅니다. 그래서 이미 끝난 빌드의 늦은 재시도는 다른 작업의 등급으로 판단될 수 있습니다. (빌드 자체의 프로세스 내 모델 클라이언트는 등급을 헤더로 보내므로 여기에 기대지 않습니다.) 거부는 모두 감사 로그에 `model.refused`로 남습니다(등급, 허용 등급, 이유, 거부된 요청). 설정 페이지에 "등급별 모델 라우팅" 그룹이 있고, 상태 페이지와 `onto status`, `onto doctor`가 허용 등급, 사내 모델, 경고(데이터 등급 꺼짐, 사내 모델 없음, 사내 주소가 외부 주소와 같음, 외부 임베딩, 잘못된 허용 등급)를 보여 줍니다.
 
+### 게시 승인과 복원
+
+기본적으로 빌드나 적용이 새 리비전을 쓰는 순간부터 에이전트, 내보내기, 플레이그라운드가 그 리비전을 읽습니다. 프로젝트에 **게시 승인**을 켜면(편집 대화상자 또는 `onto project approval <slug> on`) 새 리비전은 소유자가 게시하기 전까지 **후보**로 남습니다. 에이전트 토큰, 플레이그라운드, 내보내기, 온톨로지 페이지의 기본 화면은 계속 **게시본**을 읽고, 프로젝트 멤버는 리비전을 골라(`?revision=N`, 리비전 메뉴) 후보를 열어 볼 수 있으며 검토함은 최신 리비전을 기준으로 동작합니다. 켜려면 계정(`ONTOLOGY_AUTH=accounts`)과 소유자 두 명 이상이 필요하고(관리자도 소유자로 셉니다), 그 시점의 최신 리비전이 게시본이 됩니다. 끄면 최신 리비전이 곧바로 서비스됩니다.
+
+소유자가 가장 새 후보를 게시합니다(`onto ontology publish`, `POST /api/ontology/publish`에 `expected_published`와 `expected_candidate`를 함께 보내므로 검토한 것만 게시됩니다). 단, 그 후보까지 한 번도 게시되지 않은 리비전 중 하나라도 본인이 실행을 시작했다면 게시할 수 없고(403 `own_candidate`) 다른 소유자가 게시해야 합니다. 거부 사유는 `approval_off`, `no_candidate`, `base_changed`(복원 이전에 만든 후보: 다시 적용하거나 빌드), `conflict`(그 사이 게시본이나 후보가 바뀜: 새로 고치고 다시 시도)입니다.
+
+**복원**은 예전에 게시된 적 있는 리비전을 다시 게시본으로 만듭니다(`onto ontology restore <rev>`, `POST /api/ontology/restore`). 즉시 반영되고 본인 후보 제한도 없으며, 떠나온 리비전은 목록에 "게시된 적 있음"으로 남습니다. 복원은 포인터만 옮깁니다. 엔진의 용어와 동의어, 소스 데이터, 검토 결정은 되돌리지 않으므로 SQL 질문과 다음 빌드는 최신 상태를 씁니다.
+
+승인이 켜져 있을 때 웹 UI에서 시작한 빌드나 적용은, 프로젝트에 평가 질문이 있으면 새 후보(그리고 완료된 평가가 없는 게시본)를 자동으로 평가하며, 온톨로지 페이지에 두 점수가 **게시** 버튼 옆에 나옵니다. CLI에서는 자동으로 시작되지 않으므로 `POST /api/eval/runs`에 `{"revision": N}`(게시본 또는 가장 새 후보)을 보내 실행합니다. `GET /api/ontology/publish`는 상태, 점수, 게시 가능 여부를 돌려줍니다. 감사 로그에는 `project.publish_approval`, `revision.publish`, `revision.restore`가 실행한 사람과 함께 남습니다.
+
 ## 레퍼런스
 
 ### 아키텍처
@@ -621,6 +631,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto build [--source N ...] [--resume] [--no-cache]` | 모든 소스를 스냅샷 하나로 빌드합니다. `--source`는 지정한 소스만 다시 빌드합니다(align, merge, snapshot은 여전히 전체를 대상으로 합니다). `--resume`은 최근 빌드를 이어 가며, 입력이 바뀌지 않은 단계는 유지합니다([빌드 이어 가기](#빌드-이어-가기) 참고). `--no-cache`는 이 빌드의 모든 호출을 모델에 다시 묻습니다. 빌드가 도는 동안 서비스의 LLM 응답 캐시를 읽지도 쓰지도 않습니다(엔진 자체의 호출 포함, 동시에 도는 다른 빌드도 우회). |
 | `onto ontology [--revision R] [--json]` | 스냅샷(기본: 최신)의 리비전, 소스, 개수를 보여 줍니다. |
 | `onto ontology revisions [--limit N]` / `diff [--from R] [--to R]` | 리비전 목록, 두 리비전 사이의 변경 사항(기본: 직전 -> 최신). |
+| `onto ontology publish [--expected N]` / `restore <rev>` | 가장 새 후보를 게시하거나(`--expected`는 검토한 후보 번호) 예전에 게시된 리비전을 다시 게시본으로 만듭니다. 둘 다 승인이 켜져 있고 소유자여야 합니다(`--as <email>`은 그 사용자에게 같은 규칙을 적용, 그냥 CLI는 `cli`로 동작). [게시 승인과 복원](#게시-승인과-복원) 참고. |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | 개념 목록·검색, 페이지 단위(온톨로지 페이지의 표). |
 | `onto ontology concept <id> [--revision R]` | 개념 하나: 정의, 동의어, 거절된 별칭, 정렬과 상태, 근거 인용, 검토 결정. |
 | `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | 그래프의 노드와 엣지(`--out`은 JSON을 파일로 저장). |
@@ -643,6 +654,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto tools status` | 사용 중인 kordoc 엔진과 Node 바이너리를 보여 줍니다. |
 | `onto tools clear-llm-cache` | 서비스의 LLM 응답 캐시(`<home>/cache/llm.db`)를 비우고 지운 답변 수와 MB를 출력합니다. 다음 빌드는 모든 호출을 모델에 다시 묻습니다. 크기는 `doctor`의 `llm cache` 행에 나옵니다. |
 | `onto tools prune-connections [NAME ...] [--dry-run] [--include-unowned [--drop-db]]` | 데이터베이스가 사라진 `ontology_src_*` 업스트림 연결을 지웁니다. 데이터베이스는 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 목록에만 나오고 `--include-unowned`일 때만 지웁니다(카탈로그를 공유하는 다른 체크아웃이 쓸 수 있음). 그때 `--drop-db`는 그 데이터베이스도 삭제합니다. |
+| `onto project approval <slug> on\|off` | 게시 승인을 켜거나(계정과 소유자 두 명 필요) 끕니다. 켜 두면 `project show`와 `list`에 게시본과 후보 리비전이 나옵니다. |
 | `onto project list [--no-archived]` / `show [SLUG]` / `create <slug> [--name N] [--description D]` / `rename <slug> [--name N] [--slug S] [--description D]` / `archive <slug>` / `unarchive <slug>` / `delete <slug> [--yes] [--force]` | 프로젝트 목록(최신 리비전, 소스 수, 마지막 빌드, 상태), 하나 보기(기본: `--project`, 없으면 기본 프로젝트), 만들기, 이름·설명·슬러그 변경(새 슬러그는 `exports/<slug>/`도 옮김, 실행 중이면 409), 보관(읽기 전용, 목록에서 숨김)과 되돌리기, 보관된 프로젝트의 영구 삭제(관리자; `--yes`가 없으면 슬러그 입력 확인, `--force`는 `source rm`과 같음). 변경은 서비스가 켜져 있으면 서비스를 거칩니다. |
 | `onto version` | 버전을 출력합니다. |
 
@@ -707,6 +719,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/ontology/concepts?q=&kind=&origin=&source=&page=&size=&revision=` | 용어와 문서 개념을 한 목록으로 페이지 단위 제공. |
 | `GET /api/ontology/concepts/{term-…\|concept-…}[?revision=]` | 개념 하나: 정의, 동의어, 컬럼, 매칭, 관계, 근거, `decisions`(누가 언제 수락·거절했고 어느 리비전에 적용됐는지). |
 | `GET /api/ontology/revisions[?limit=]` | 스냅샷 목록(최신 순): 리비전, 시각, 실행 종류(`build`, `apply`), 개수, 소스. |
+| `GET /api/ontology/publish` / `POST /api/ontology/publish` / `POST /api/ontology/restore` | 게시 승인(POST는 `revisions.publish`, 소유자): 상태(`approval`, `published_revision`, `candidate`, `can_publish`, `publish_refusal`, `restorable`, `evaluation`), 게시 본문 `{expected_published, expected_candidate}`, 복원 본문 `{revision}`. 오류: 403 `own_candidate`, 409 `conflict`, `approval_off`, `no_candidate`, `base_changed`, `not_restorable`, `already_published`. 감사 로그에 남습니다. |
 | `GET /api/ontology/quality[?revision=]` | 스냅샷이 얼마나 채워졌는지: 기준별(`connected`, `defined`, `evidenced`, 정형 데이터가 있으면 `grounded`)로 해당 개념 중 통과한 수와 통과하지 못한 처음 50개. 스냅샷에서 계산하며 모델을 호출하지 않습니다. |
 | `GET /api/ontology/diff[?from=&to=]` | 두 리비전 사이의 변경(기본값: 최신과 그 직전): 추가·삭제·변경된 클래스(바뀐 필드 포함), 공리, 병합, 소스, 개수 변화. |
 | `GET /api/review?category=&status=pending\|decided\|all&page=&size=` | 검토 대기 목록: 분류별 `counts`, `unapplied`, 항목(개념, 용어, 관계, 신뢰도, 근거 설명, 근거 인용, `decision`). `category=folds`는 자동 병합 목록(배지에 안 셈), 신선도는 `category=stale_sources`나 `?sources=1`일 때만 계산. |

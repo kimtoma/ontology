@@ -775,6 +775,28 @@ On the **Ontology** page, the revision menu opens any earlier revision, and **Ch
 r{n}** lists what that revision added, changed, removed and merged. A concept's sheet says
 whether a person accepted or rejected it, who and when, or that it is still a proposal.
 
+### Publish approval and restore
+
+Normally a revision is live the moment it is written: agents, exports and the Playground read the latest one. When a second pair of eyes should decide what goes live, turn on **publish approval**. A new revision then waits as a **candidate**, and everyone who consumes the ontology (agent tokens, the Playground, exports, the default Ontology page) keeps reading the **published** revision until an owner publishes the candidate. People in the project can still look at the candidate; the review inbox and **Apply** keep working on the latest revision.
+
+**Turn it on.** An owner opens **Projects**, presses **Edit** on the project and switches on **Publish approval**. It needs sign-in accounts (chapter 9) and at least two owners; admins count as owners. The switch says what is missing. The revision that is the latest now becomes the published one. Turning it off asks for confirmation: from then on every new revision is read right away, and a waiting candidate goes live at once.
+
+**Read the candidate banner.** After an apply or a build, the **Ontology** page shows a banner **Candidate r{n}**: who made it, a link to **See changes against published r{n}**, and the evaluation scores of the candidate and the published revision side by side (when the project has evaluation questions, a build or apply started in the browser scores both by itself; **Run evaluation** starts one by hand). Compare the scores and the changes before you publish.
+
+**Publish.** Press **Publish r{n}** and confirm. Concepts, relations, answers and agents now read that revision. You cannot publish a candidate that contains a revision whose run you started: another owner has to. When something is refused, the banner says why:
+
+| Message | Meaning and what to do |
+|---|---|
+| It contains changes you made, so another owner has to publish it. | You started the run of this candidate or of a revision before it that was never published. Ask another owner. |
+| This candidate was made before a restore. Apply or build again to make a new candidate. | A restore happened after this candidate was made. Run an apply or a build; the new revision is the new candidate. |
+| The published revision or the candidate changed while you were looking... | Someone published, restored or applied meanwhile. The page reloads: check what is there now and try again. |
+| There is no candidate to publish. / Publish approval is off. | Nothing newer than the published revision exists, or the switch is off. |
+| Your role may not publish. | Only owners (and admins) publish and restore. |
+
+**Restore.** If the published revision turns out to be wrong, open a revision that was published before (the revision menu marks the states), press **Restore this revision** and confirm. It becomes the published one immediately, and no second owner is needed. The revision you left stays in the list as "was published", and agents may still pin it. Restore moves the published pointer only: engine terms and synonyms, source data and review decisions are not rolled back, so SQL questions and the next build use the latest state. A candidate made before the restore cannot be published any more (see above): apply or build again.
+
+The audit log (chapter 9) records who turned the switch (*Publish approval changed*), started the apply, published and restored.
+
 ### Run it on a schedule
 
 Nobody has to press the buttons. A nightly cron entry (`crontab -e`) that builds what
@@ -803,6 +825,7 @@ work with it down.
 | Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `source grade <name>... --set O\|S\|C\|R` *(owners; data grades on)*, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
 | Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
 | Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
+| Publish approval *(owners)* | `uv run onto project approval <slug> on\|off`, `ontology publish [--expected N]`, `ontology restore <rev>`; `ontology revisions` gains a STATE column while approval is on. `--as <email>` applies the rules to that user; a candidate's evaluation needs `POST /api/eval/runs` with `{"revision": N}` from a terminal |
 | Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
 | Playground, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
 | Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample [--set S]`, `eval run --wait`, `eval runs`, `eval show <run-id>` |

@@ -1,6 +1,6 @@
 # Invariants
 
-Eleven properties Ontology relies on (two more, numbers 10 and 12, were removed with the
+Twelve properties Ontology relies on (two more, numbers 10 and 12, were removed with the
 executable-ontology layer; the numbering stays stable), where the code enforces them, and how they are
 checked. The checks live in `tests/property/` (Hypothesis; `HYPOTHESIS_PROFILE=default`
 runs about 100 examples per property, `thorough` about 2000):
@@ -29,6 +29,7 @@ stores, FastAPI `TestClient`, fakes and pure functions.
 | 11 | Alignment normalization | counterexample (`norm_alias`) fixed |
 | 12 | Approval | removed in Unreleased |
 | 13 | Agent proposals | holds; never change the ontology without a person's decision, never evidence |
+| 14 | Published pointer | holds; NULL or a revision that has `published_at`, revisions never deleted or renumbered |
 
 Commits are on branch `quality`; fixes reference the property that found them.
 
@@ -264,6 +265,23 @@ which was removed. The number is kept so other documents stay valid.
   zero-width text: forged quotes refused, planted text in a valid quote stored as data with
   no decision created, `verify_claim` still fails closed), `ui/src/test/agent-proposals.test.tsx`
   (an `<img onerror>` in every field renders as text).
+- **Result**: holds.
+
+## 14. With approval on, the published pointer names a published revision
+
+- **Statement**: with publish approval on, `projects.published_revision` is NULL (nothing
+  published yet) or names an existing revision whose `published_at` is set; with approval off
+  it is NULL. Publishing and restoring only move the pointer: revisions are never deleted or
+  renumbered, so they stay exactly `1..n` (invariant 2).
+- **Enforced**: `ontology/store/db.py` `set_publish_approval` (turning on sets the pointer to
+  the latest revision and stamps every revision; turning off clears it) and
+  `set_published_revision` (compare-and-set under the write lock; stamps `published_at` the
+  first time; raises for a revision the project does not have);
+  `ontology/publishing.py` `restore` (refuses a revision with no `published_at`).
+- **Checked**: `tests/property/test_inv_publish.py`: a `RuleBasedStateMachine` over a temporary
+  SQLite store that saves revisions, switches approval on and off, publishes the newest
+  candidate and restores arbitrary revision numbers (refusals are expected); the invariant
+  is checked after every step. The scenario tests are `tests/test_publishing*.py`.
 - **Result**: holds.
 
 ## Decisions: kept as they are
