@@ -90,10 +90,14 @@ class AlignBackends:
     judge_llm: LLMBackend | None = None
     embedder: Embedder | None = None
     model: str | None = None
+    #: the data grade the model client declares ("" = routing off, no header)
+    grade: str = ""
 
     def judge(self) -> LLMBackend:
         if self.judge_llm is None:
-            self.judge_llm = upstream_backend(self.settings, role="non_reasoning", max_tokens=1024)
+            self.judge_llm = upstream_backend(
+                self.settings, role="non_reasoning", max_tokens=1024, grade=self.grade
+            )
         return self.judge_llm
 
     def embed(self) -> Embedder:

@@ -217,7 +217,9 @@ def model_refusal_hint(route: Route) -> str:
             "point ONTOLOGY_INTERNAL_BASE_URL at an on-prem model (not "
             "ONTOLOGY_OPENAI_BASE_URL) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
         )
-    return "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
+    return (
+        "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
+    )
 
 
 def embedding_allowed(grade: str, settings: Settings) -> bool:

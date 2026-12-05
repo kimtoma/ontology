@@ -80,8 +80,41 @@ def pool_thread_prefix() -> str:
     return f"{threading.current_thread().name}:extract"
 
 
+def attach_grade_header(llm: Any, grade: str) -> bool:
+    """Make a LangChain ``ChatOpenAI`` send the data-grade header on every request (its
+    engine bearer key already makes the router trust it). The OpenAI SDK clients are
+    replaced by copies with the header (``with_options``): nothing under ``vendor/`` changes.
+    False when *llm* is not such a client (``ChatNVIDIA`` has no header hook): the build's
+    grade scope stays the only mechanism then."""
+    from ontology.model_route import GRADE_HEADER, normalize
+
+    headers = {GRADE_HEADER: normalize(grade)}
+    swaps: list[tuple[str, str, Any]] = []
+    try:
+        for root_name, sub_name in (
+            ("root_client", "client"),
+            ("root_async_client", "async_client"),
+        ):
+            root = getattr(llm, root_name, None)
+            if root is None or not callable(getattr(root, "with_options", None)):
+                return False
+            new = root.with_options(default_headers=headers)
+            swaps.append((root_name, sub_name, new))
+        for root_name, sub_name, new in swaps:
+            setattr(llm, root_name, new)
+            setattr(llm, sub_name, new.chat.completions)
+    except Exception:  # noqa: BLE001 - the scope still applies
+        logger.warning("could not attach the data grade header to the model client", exc_info=True)
+        return False
+    return True
+
+
 def upstream_backend(
-    settings: Settings, *, role: str = "reasoning", max_tokens: int = EXTRACT_MAX_TOKENS
+    settings: Settings,
+    *,
+    role: str = "reasoning",
+    max_tokens: int = EXTRACT_MAX_TOKENS,
+    grade: str = "",
 ) -> UpstreamBackend:
     from ontology.engine.jobs import prepare_upstream_env
 
@@ -99,6 +132,8 @@ def upstream_backend(
     # local Ollama alias accepts it, and extraction should be deterministic.
     if settings.chat_provider == "ollama" and getattr(llm, "temperature", 0.0) is None:
         llm.temperature = 0.0
+    if grade and settings.model_routing:
+        attach_grade_header(llm, grade)
     return UpstreamBackend(llm, safe_invoke_with_structured_output, safe_invoke_text)
 
 

@@ -72,15 +72,19 @@ class Backends:
     llm: LLMBackend | None = None
     judge_llm: LLMBackend | None = None
     embedder: Callable[[list[str]], list[list[float] | None]] | None = None
+    #: the data grade the model clients declare ("" = routing off, no header)
+    grade: str = ""
 
     def extraction(self) -> LLMBackend:
         if self.llm is None:
-            self.llm = upstream_backend(self.settings, role="reasoning")
+            self.llm = upstream_backend(self.settings, role="reasoning", grade=self.grade)
         return self.llm
 
     def judge(self) -> LLMBackend:
         if self.judge_llm is None:
-            self.judge_llm = upstream_backend(self.settings, role="non_reasoning", max_tokens=1024)
+            self.judge_llm = upstream_backend(
+                self.settings, role="non_reasoning", max_tokens=1024, grade=self.grade
+            )
         return self.judge_llm
 
     def embed(self) -> Callable[[list[str]], list[list[float] | None]]:

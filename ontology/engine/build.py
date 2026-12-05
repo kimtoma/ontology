@@ -261,6 +261,7 @@ class _Build:
         extract_backends: extract_job.Backends | None,
         align_backends: align_job.AlignBackends | None,
         writer: Any,
+        grade: str = "",
     ) -> None:
         self.settings = settings
         self.store = store
@@ -268,8 +269,13 @@ class _Build:
         self.sources = sources
         self.client = client
         self.resume = resume
-        self.extract_backends = extract_backends or extract_job.Backends(settings)
-        self.align_backends = align_backends
+        #: the build's data grade ("" = routing off): sent as a header by the engine's own
+        #: model clients where the client can carry one (see ``upstream_backend``)
+        self.grade = grade
+        self.extract_backends = extract_backends or extract_job.Backends(settings, grade=grade)
+        self.align_backends = align_backends or (
+            align_job.AlignBackends(settings, grade=grade) if grade else None
+        )
         self.writer = writer
         self.model: Any = None
         #: the review decisions the merge read (:class:`~ontology.store.decisions.Decision`)
@@ -736,6 +742,7 @@ def run_build(
             writer=writer,
             check_service=check_service,
             log_path=log_path,
+            grade=grade,
         )
 
 
@@ -753,6 +760,7 @@ def _run_held(
     writer: Any,
     check_service: bool,
     log_path: Path,
+    grade: str = "",
 ) -> BuildResult:
     client = client or BackendClient(settings.backend_url)
     if any(s.kind in STRUCTURED_KINDS for s in registered):
@@ -824,6 +832,7 @@ def _run_held(
         extract_backends=extract_backends,
         align_backends=align_backends,
         writer=writer,
+        grade=grade,
     )
     build.reuse_concepts = reuse_concepts
     build.changed = changed

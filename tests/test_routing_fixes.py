@@ -87,3 +87,89 @@ def test_settings_save_rejects_an_internal_address_equal_to_the_external_one(env
     assert res.status_code == 400, res.text
     assert "internal_is_external" in res.text
     assert "ONTOLOGY_INTERNAL_BASE_URL" not in envfile.read_text()
+
+
+# --- I1: the engine's in-process client sends the grade header -------------------------------
+
+
+def _chat_openai(handler):
+    import httpx
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model="openai/m",
+        api_key="aoe-test",
+        base_url="http://router.invalid/v1",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+
+
+def _answer(request):
+    import httpx
+
+    seen.append(dict(request.headers))
+    return httpx.Response(
+        200,
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": "hi"},
+                }
+            ],
+        },
+    )
+
+
+seen: list[dict] = []
+
+
+def test_attach_grade_header_sends_it_on_sync_and_async_calls():
+    import asyncio
+
+    from ontology.unstructured.extractor import attach_grade_header
+
+    seen.clear()
+    llm = _chat_openai(_answer)
+    assert attach_grade_header(llm, "c") is True  # normalised
+    llm.invoke("ping")
+    asyncio.run(llm.ainvoke("ping"))
+    assert len(seen) == 2
+    for headers in seen:
+        assert headers[model_route.GRADE_HEADER.lower()] == "C"
+        assert headers["authorization"] == "Bearer aoe-test"  # the engine key still goes
+
+
+def test_attach_grade_header_declines_a_client_without_the_hook():
+    from ontology.unstructured.extractor import attach_grade_header
+
+    assert attach_grade_header(object(), "C") is False
+
+
+def test_backends_hand_the_build_grade_to_the_upstream_clients(monkeypatch):
+    from ontology.engine import align as align_job
+    from ontology.engine import extract as extract_job
+
+    calls = []
+
+    def fake(settings, **kw):
+        calls.append(kw)
+        return object()
+
+    monkeypatch.setattr(extract_job, "upstream_backend", fake)
+    monkeypatch.setattr(align_job, "upstream_backend", fake)
+    s = _same(openai_base_url="http://x/v1")
+    extract_job.Backends(s, grade="C").extraction()
+    extract_job.Backends(s, grade="C").judge()
+    align_job.AlignBackends(s, grade="C").judge()
+    assert [c["grade"] for c in calls] == ["C", "C", "C"]
+    calls.clear()
+    extract_job.Backends(s).extraction()  # routing off / no grade: nothing is declared
+    assert calls[0]["grade"] == ""

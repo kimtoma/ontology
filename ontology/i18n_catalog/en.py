@@ -436,8 +436,7 @@ MESSAGES: dict[str, str] = {
         "ONTOLOGY_EXTERNAL_MAX_GRADE"
     ),
     "remedy.routing_internal_is_external": (
-        "point ONTOLOGY_INTERNAL_BASE_URL at an on-premises model, not at "
-        "ONTOLOGY_OPENAI_BASE_URL"
+        "point ONTOLOGY_INTERNAL_BASE_URL at an on-premises model, not at ONTOLOGY_OPENAI_BASE_URL"
     ),
     "remedy.routing_external_embeddings": (
         "use ONTOLOGY_EMBED_PROVIDER=ollama or point ONTOLOGY_OPENAI_BASE_URL at the "
