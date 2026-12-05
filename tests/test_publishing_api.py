@@ -168,18 +168,27 @@ def test_two_owner_scenario(world):
     assert resp.status_code == 200 and resp.json() == {"published_revision": 2}
     assert _agent_revision(w, token) == 2
     _error(w.publish("b", 2, 2), 409, "no_candidate")
-    # B applies r3; A restores r1: r3 was made before the restore
+    # B applies r3 and A publishes it; A applies r4 (a candidate, base r3)
     assert w.apply("b") == 3
+    assert w.publish("a", 2, 3).status_code == 200
+    assert w.apply("a") == 4
+    # A restores r1: r4 was made before the restore
     resp = a.post(f"{BETA}/ontology/restore", json={"revision": 1})
     assert resp.status_code == 200 and resp.json() == {"published_revision": 1}
     assert _agent_revision(w, token) == 1
     _error(a.post(f"{BETA}/ontology/restore", json={"revision": 1}), 409, "already_published")
-    _error(a.post(f"{BETA}/ontology/restore", json={"revision": 3}), 409, "not_restorable")
-    assert [r["revision"] for r in w.state("a")["restorable"]] == [2]
-    # a (made r2) and b (made r3) are both above the restored r1; a third owner sees why
-    _error(w.publish("a", 1, 3), 403, "own_candidate")
-    w.own("d")
-    _error(w.publish("d", 1, 3), 409, "base_changed")
+    _error(a.post(f"{BETA}/ontology/restore", json={"revision": 4}), 409, "not_restorable")
+    assert [r["revision"] for r in w.state("a")["restorable"]] == [3, 2]
+    # only never-published revisions count: B made the published r3, not r4
+    assert w.state("b")["creators"] == [{"revision": 4, "name": "a@example.com"}]
+    _error(w.publish("a", 1, 4), 403, "own_candidate")
+    _error(w.publish("b", 1, 4), 409, "base_changed")
+    # a NEW candidate after the restore, made by A: B publishes it although B made r3
+    assert w.apply("a") == 5
+    assert w.state("b")["can_publish"] is True
+    resp = w.publish("b", 1, 5)
+    assert resp.status_code == 200 and resp.json() == {"published_revision": 5}
+    assert _agent_revision(w, token) == 5
     # the audit log, oldest first
     rows = [
         (e["action"], e["actor"], e["detail"])
@@ -189,11 +198,14 @@ def test_two_owner_scenario(world):
     assert [(r[0], r[1]) for r in rows] == [
         ("project.publish_approval", "a@example.com"),
         ("revision.publish", "b@example.com"),
+        ("revision.publish", "a@example.com"),
         ("revision.restore", "a@example.com"),
+        ("revision.publish", "b@example.com"),
     ]
     assert rows[0][2]["published_revision"] == 1
     assert rows[1][2] == {"from": 1, "to": 2, "creator": "a@example.com"}
-    assert rows[2][2] == {"from": 2, "to": 1}
+    assert rows[3][2] == {"from": 3, "to": 1}
+    assert rows[4][2] == {"from": 1, "to": 5, "creator": "a@example.com"}
 
 
 def test_switch_off_and_validation(world):

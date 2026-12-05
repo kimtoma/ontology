@@ -401,6 +401,25 @@ def test_a_creator_of_any_unpublished_revision_may_not_publish(project, people, 
     assert got == 3
 
 
+def test_only_never_published_revisions_block_after_a_restore(project, people):
+    ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
+    carol = people["accounts"].create_user("carol@example.com")
+    people["accounts"].add_member(project.id, carol.id, "owner")
+    pub.enable(project, carol, ON)  # published r1
+    _save(project, ann)  # r2
+    pub.publish(project, bob, expected_published=1, expected_candidate=2)
+    _save(project, bob)  # r3
+    pub.publish(project, ann, expected_published=2, expected_candidate=3)
+    pub.restore(project, 1, carol)  # published r1; r2 (ann) and r3 (bob) were published once
+    assert pub.state(project).creators == ()
+    _save(project, ann)  # r4, base r1
+    st = pub.state(project)
+    assert [(c.revision, c.user_id) for c in st.creators] == [(4, ann.user_id)]
+    assert pub.check_publish(project, ann).code == "own_candidate"
+    assert pub.check_publish(project, bob) is None  # bob made r3, already published once
+    assert pub.publish(project, bob, expected_published=1, expected_candidate=4) == 4
+
+
 def test_revisions_without_a_creator_block_nobody(project, people):
     ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
     pub.enable(project, ann, ON)

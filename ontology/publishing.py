@@ -74,8 +74,9 @@ class PublishState:
     creator: str | None  # who started the newest candidate's run (name)
     creator_user_id: str | None
     base: int | None  # the published revision when the newest candidate was made
-    #: the creators of every revision in (published, candidate], oldest first: publishing
-    #: the newest candidate publishes all of them
+    #: the creators of every never-published revision in (published, candidate], oldest
+    #: first: publishing the newest candidate publishes all of them for the first time (a
+    #: revision that was published once, then left by a restore, was already approved)
     creators: tuple[Creator, ...] = ()
 
 
@@ -95,7 +96,7 @@ def state(view: ProjectStore) -> PublishState:
     creators = tuple(
         Creator(s.revision, s.created_by, s.created_by_user_id)
         for s in unpublished
-        if s.created_by or s.created_by_user_id
+        if (s.created_by or s.created_by_user_id) and not s.published_at
     )
     return PublishState(
         True,
@@ -157,7 +158,7 @@ def _made(creator: Creator, actor: Actor) -> bool:
 
 
 def _own(st: PublishState, actor: Actor) -> bool:
-    """*actor* started the run of any revision that publishing would publish."""
+    """*actor* started the run of any never-published revision that publishing would publish."""
     return any(_made(c, actor) for c in st.creators)
 
 
