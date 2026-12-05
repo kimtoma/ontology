@@ -394,6 +394,9 @@ MESSAGES: dict[str, str] = {
     "status.routing.warn.no_internal_model": (
         "사내 모델이 없습니다: 외부 모델 허용 등급을 넘는 요청은 거부됩니다"
     ),
+    "status.routing.warn.internal_is_external": (
+        "사내 모델 주소가 외부 모델 주소와 같습니다: 허용 등급을 넘는 요청은 거부됩니다"
+    ),
     "status.routing.warn.external_embeddings": (
         "임베딩이 외부 주소로 갑니다: 허용 등급을 넘는 내용은 임베딩할 수 없습니다"
     ),
@@ -406,6 +409,9 @@ MESSAGES: dict[str, str] = {
     "remedy.routing_no_internal_model": (
         "ONTOLOGY_INTERNAL_CHAT_MODEL(사내 모델)을 설정하거나 ONTOLOGY_EXTERNAL_MAX_GRADE를 "
         "올리세요"
+    ),
+    "remedy.routing_internal_is_external": (
+        "ONTOLOGY_INTERNAL_BASE_URL을 ONTOLOGY_OPENAI_BASE_URL이 아닌 사내 모델 주소로 바꾸세요"
     ),
     "remedy.routing_external_embeddings": (
         "ONTOLOGY_EMBED_PROVIDER=ollama를 쓰거나 ONTOLOGY_OPENAI_BASE_URL을 사내 주소로 바꾸세요"

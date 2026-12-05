@@ -349,6 +349,7 @@ def check_profile(settings: Settings) -> Check:
 _ROUTING_REMEDY = {
     "grades_off": "remedy.routing_grades_off",
     "no_internal_model": "remedy.routing_no_internal_model",
+    "internal_is_external": "remedy.routing_internal_is_external",
     "external_embeddings": "remedy.routing_external_embeddings",
     "invalid_ceiling": "remedy.routing_invalid_ceiling",
 }

@@ -670,7 +670,7 @@ export interface ServiceStatus {
   routing?: RoutingStatus
 }
 
-export type RoutingWarning = "grades_off" | "no_internal_model" | "external_embeddings" | "invalid_ceiling"
+export type RoutingWarning = "grades_off" | "no_internal_model" | "internal_is_external" | "external_embeddings" | "invalid_ceiling"
 export interface RoutingStatus {
   enabled: boolean
   /** the highest grade the external model may see ("" when routing is off) */
@@ -1333,7 +1333,13 @@ export function routingRefusal(err: unknown): string | null {
   const grade = String(err.body?.grade ?? "")
   const limit = String(err.body?.limit ?? "")
   if (!isGradeCode(grade) || !isGradeCode(limit)) return null // an older server: keep its message
-  return t(err.code === "model_not_allowed" ? "routing.refused.model" : "routing.refused.embedding",
+  const key: MessageKey =
+    err.code !== "model_not_allowed"
+      ? "routing.refused.embedding"
+      : err.body?.reason === "internal_is_external"
+        ? "routing.refused.internal_is_external"
+        : "routing.refused.model"
+  return t(key,
            { grade: t(`grade.${grade}` as MessageKey), limit: t(`grade.${limit}` as MessageKey) })
 }
 

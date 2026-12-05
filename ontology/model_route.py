@@ -33,7 +33,7 @@ GRADE_LABELS = {"O": "Public", "S": "Internal", "C": "Confidential", "R": "Restr
 class Route:
     target: str  # "external" | "internal" | "refuse"
     grade: str  # the grade the decision used ("" when routing is off)
-    reason: str = ""  # for refuse: "no_internal_model"
+    reason: str = ""  # for refuse: "no_internal_model" | "internal_is_external"
 
 
 def normalize(grade: str | None) -> str:
@@ -49,6 +49,8 @@ def decide(grade: str | None, settings: Settings) -> Route:
     if grades.rank(code) <= grades.rank(settings.external_ceiling):
         return Route("external", code)
     if settings.internal_model_ready:
+        if internal_is_external(settings):  # "internal" would be the external endpoint
+            return Route("refuse", code, "internal_is_external")
         return Route("internal", code)
     return Route("refuse", code, "no_internal_model")
 
@@ -185,21 +187,37 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
     return parts.scheme.lower(), host, port
 
 
+def internal_is_external(settings: Settings) -> bool:
+    """Is the internal chat address the external one (same scheme, host and port as
+    ``ONTOLOGY_OPENAI_BASE_URL`` while the chat provider is ``openai``)? Then "internal" is
+    the external endpoint and cannot hold data above the limit."""
+    if settings.chat_provider != "openai":
+        return False
+    external = _origin(settings.openai_base_url)
+    return external is not None and external == _origin(settings.effective_internal_base_url)
+
+
 def model_refusal(route: Route, settings: Settings) -> str:
     """The sentence for a refused chat call (the router's error message and a build's
     ``model_not_allowed:`` error)."""
     label = GRADE_LABELS.get(route.grade, route.grade)
     limit = GRADE_LABELS.get(settings.external_ceiling, settings.external_ceiling)
-    return (
-        f"data graded {label} may not go to the external model (limit: {limit}) "
-        "and no internal model is configured"
+    why = (
+        "the internal model address is the external model's address"
+        if route.reason == "internal_is_external"
+        else "no internal model is configured"
     )
+    return f"data graded {label} may not go to the external model (limit: {limit}) and {why}"
 
 
-#: The remedy that goes with :func:`model_refusal`.
-MODEL_REFUSAL_HINT = (
-    "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
-)
+def model_refusal_hint(route: Route) -> str:
+    """The remedy that goes with :func:`model_refusal`."""
+    if route.reason == "internal_is_external":
+        return (
+            "point ONTOLOGY_INTERNAL_BASE_URL at an on-prem model (not "
+            "ONTOLOGY_OPENAI_BASE_URL) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
+        )
+    return "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
 
 
 def embedding_allowed(grade: str, settings: Settings) -> bool:
@@ -230,7 +248,13 @@ def embedding_refusal(grade: str, settings: Settings) -> str:
 # --- status and refusals -------------------------------------------------------------------
 
 #: Warning codes of :func:`routing_facts` (the Status page, ``onto status`` and ``onto doctor``).
-WARNING_CODES = ("grades_off", "no_internal_model", "external_embeddings", "invalid_ceiling")
+WARNING_CODES = (
+    "grades_off",
+    "no_internal_model",
+    "internal_is_external",
+    "external_embeddings",
+    "invalid_ceiling",
+)
 #: The ``type`` of the router's refusal and of an embedding refusal (routes and jobs).
 REFUSAL_TYPES = ("model_not_allowed", "embedding_not_allowed")
 #: A refusal as it appears in a failed build's error text: the router's sentence (see
@@ -263,6 +287,12 @@ def routing_warnings(settings: Settings) -> list[str]:
         not settings.internal_model_ready
     ):
         found.append("no_internal_model")
+    if (
+        grades.rank(settings.external_ceiling) < grades.rank(grades.TOP)
+        and settings.internal_model_ready
+        and internal_is_external(settings)
+    ):
+        found.append("internal_is_external")
     if not embedding_allowed(grades.TOP, settings):
         found.append("external_embeddings")
     return found
@@ -315,14 +345,22 @@ def refusal_detail(settings: Settings, grade: str, code: str, what: str) -> dict
     return {
         "grade": normalize(grade),
         "limit": settings.external_ceiling,
-        "reason": "external_embeddings" if code == "embedding_not_allowed" else "no_internal_model",
+        "reason": (
+            "external_embeddings"
+            if code == "embedding_not_allowed"
+            else decide(grade, settings).reason or "no_internal_model"
+        ),
         "what": what,
     }
 
 
 def refusal_error_fields(settings: Settings, grade: str) -> dict[str, str]:
     """Extra error-body fields a refused request carries (the UI words the sentence)."""
-    return {"grade": normalize(grade), "limit": settings.external_ceiling}
+    return {
+        "grade": normalize(grade),
+        "limit": settings.external_ceiling,
+        "reason": decide(grade, settings).reason,
+    }
 
 
 def is_refusal_text(text: str | None) -> bool:

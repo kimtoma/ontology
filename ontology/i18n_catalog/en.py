@@ -418,6 +418,10 @@ MESSAGES: dict[str, str] = {
     "status.routing.warn.no_internal_model": (
         "no internal model: requests above the external model limit are refused"
     ),
+    "status.routing.warn.internal_is_external": (
+        "the internal model address is the external model's address: requests above the "
+        "limit are refused"
+    ),
     "status.routing.warn.external_embeddings": (
         "embeddings go to an external address: content above the limit cannot be embedded"
     ),
@@ -430,6 +434,10 @@ MESSAGES: dict[str, str] = {
     "remedy.routing_no_internal_model": (
         "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-premises model) or raise "
         "ONTOLOGY_EXTERNAL_MAX_GRADE"
+    ),
+    "remedy.routing_internal_is_external": (
+        "point ONTOLOGY_INTERNAL_BASE_URL at an on-premises model, not at "
+        "ONTOLOGY_OPENAI_BASE_URL"
     ),
     "remedy.routing_external_embeddings": (
         "use ONTOLOGY_EMBED_PROVIDER=ollama or point ONTOLOGY_OPENAI_BASE_URL at the "

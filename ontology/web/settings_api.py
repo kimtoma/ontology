@@ -251,10 +251,41 @@ def candidate_settings(pending: Settings, body: SettingsIn, *, test: bool) -> Se
             saved_origin=url_origin(pending.openai_base_url),
         )
     cand = dataclasses.replace(pending, **updates, **_routing_updates(pending, body))
+    if not test:
+        _reject_internal_is_external(cand, body)
     problems = validate_model_profile(cand)
     if problems:
         raise ApiError(400, "invalid_settings", "; ".join(problems), problems=problems)
     return cand
+
+
+def _reject_internal_is_external(cand: Settings, body: SettingsIn) -> None:
+    """400 when this save leaves routing on with the internal address equal to the external
+    chat address (a save that does not touch any of the involved fields is left alone, so an
+    existing bad state never blocks unrelated changes)."""
+    from ontology import model_route
+
+    touched = (
+        body.chat_provider,
+        body.openai_base_url,
+        body.internal_base_url,
+        body.internal_chat_model,
+        body.external_max_grade,
+    )
+    if (
+        cand.model_routing
+        and cand.internal_model_ready
+        and any(v is not None for v in touched)
+        and model_route.internal_is_external(cand)
+    ):
+        raise ApiError(
+            400,
+            "invalid_settings",
+            "the internal model address is the same as the external model address "
+            "(ONTOLOGY_OPENAI_BASE_URL): it would send data above the limit to the external "
+            "model. Use the address of an on-premises model.",
+            problems=["internal_is_external"],
+        )
 
 
 def _routing_updates(pending: Settings, body: SettingsIn) -> dict[str, Any]:

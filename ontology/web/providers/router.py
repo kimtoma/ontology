@@ -470,7 +470,7 @@ def build_router(
                 403,
                 "model_not_allowed",
                 message,
-                model_route.MODEL_REFUSAL_HINT,
+                model_route.model_refusal_hint(route),
             )
         )
 
