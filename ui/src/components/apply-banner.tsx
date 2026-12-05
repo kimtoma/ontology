@@ -51,6 +51,10 @@ export function ApplyBanner({ className }: { className?: string }) {
     }),
   })
   const done = run.data && !isActiveRun(run.data) ? run.data : undefined
+  // a finished apply that made a revision: derived while rendering (the effect below clears the run)
+  const madeRev = approval && done?.status === "succeeded" && !done.steps.some((s) => s.name === "snapshot" && s.status === "skipped")
+    && typeof done.params.applied_revision === "number" ? done.params.applied_revision : null
+  if (madeRev != null && madeRev !== candidate) setCandidate(madeRev)
   useEffect(() => {
     if (!done || announced.current === done.id) return
     announced.current = done.id
@@ -59,16 +63,13 @@ export function ApplyBanner({ className }: { className?: string }) {
       // nothing was pending (a decision undone meanwhile): merge and snapshot are skipped
       const noop = done.steps.some((s) => s.name === "snapshot" && s.status === "skipped")
       if (noop) toast.info(typeof rev === "number" ? t("apply.nothing", { n: rev }) : t("apply.doneNoRevision"))
-      else {
-        toast.success(typeof rev === "number" ? t("apply.done", { n: rev }) : t("apply.doneNoRevision"))
-        if (approval && typeof rev === "number") setCandidate(rev)
-      }
+      else toast.success(typeof rev === "number" ? t("apply.done", { n: rev }) : t("apply.doneNoRevision"))
     } else {
       toast.error(t("apply.failed"), { description: done.error?.slice(0, 200) || undefined })
     }
     invalidateAfterRun(qc)
     setRunId(null)
-  }, [done, qc, t, approval])
+  }, [done, qc, t])
 
   const n = pending.data?.unapplied ?? 0
   const applying = start.isPending || (!!runId && !done)

@@ -125,12 +125,20 @@ describe("candidate banner", () => {
     expect(within(banner).queryByRole("button", { name: "Run evaluation" })).toBeNull()
   })
 
-  it("says evaluating while a run is active and offers a run when a score is missing", async () => {
+  it("says evaluating with progress while a run is active and offers no run then", async () => {
     const running = { succeeded: null, running: { run_id: "e2", done: 2, total: 10 } }
     mockFetch(routes(STATE({ evaluation: { no_items: false, candidate: running, published: null } })))
     renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
-    expect(await screen.findByText("Evaluation: candidate evaluating… · published not run")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Run evaluation" })).toBeInTheDocument()
+    expect(await screen.findByText("Evaluation: candidate evaluating 2/10 · published not run")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Run evaluation" })).toBeNull()
+  })
+
+  it("offers no run while the published revision is being evaluated", async () => {
+    const running = { succeeded: null, running: { run_id: "e2", done: null, total: null } }
+    mockFetch(routes(STATE({ evaluation: { no_items: false, candidate: null, published: running } })))
+    renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
+    expect(await screen.findByText("Evaluation: candidate not run · published evaluating…")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Run evaluation" })).toBeNull()
   })
 
   it("starts the evaluation of the candidate when it has none", async () => {

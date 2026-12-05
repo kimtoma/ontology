@@ -22,6 +22,7 @@ export const enPublish = {
   "publish.banner.region": "Candidate waiting to be published",
   "publish.eval.scores": "Evaluation: candidate {candidate} · published {published}",
   "publish.eval.running": "evaluating…",
+  "publish.eval.progress": "evaluating {done}/{total}",
   "publish.eval.missing": "not run",
   "publish.eval.noItems": "No evaluation questions",
   "publish.eval.run": "Run evaluation",

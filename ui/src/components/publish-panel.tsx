@@ -90,11 +90,12 @@ export function PublishBanner({ state }: { state: PublishState }) {
   if (!cand) return null
   const ev = state.evaluation
   const score = (s: PublishScoreRun | null) =>
-    s?.running ? t("publish.eval.running")
+    s?.running ? (s.running.done != null && s.running.total ? t("publish.eval.progress", { done: s.running.done, total: s.running.total }) : t("publish.eval.running"))
       : s?.succeeded ? pct(s.succeeded.accuracy)
       : t("publish.eval.missing")
   const missing = (s: PublishScoreRun | null) => !s?.running && !s?.succeeded
-  const toScore: number | null = missing(ev.candidate) ? cand.revision
+  const anyRunning = !!(ev.candidate?.running || ev.published?.running)
+  const toScore: number | null = anyRunning ? null : missing(ev.candidate) ? cand.revision
     : state.published_revision != null && missing(ev.published) ? state.published_revision : null
   const names = creatorNames(state)
   const refusal = state.can_publish ? null : state.publish_refusal

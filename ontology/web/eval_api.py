@@ -34,7 +34,7 @@ class _Jobs:
     """The runs this process works on: ``run id -> (cancel event, thread)``."""
 
     def __init__(self) -> None:
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()  # a finishing run keeps it while it starts its follow-up
         self.live: dict[str, tuple[threading.Event, threading.Thread | None]] = {}
 
     def ids(self) -> set[str]:
@@ -188,7 +188,20 @@ def execute(
     from ontology.web.verify_api import llm_of, make_judge, verify_claim
 
     store = view.evaluation()
+    jobs = jobs_of(api)
     rows: list[dict[str, Any]] = []
+    held = False
+
+    def finish(*args: Any, **kwargs: Any) -> None:
+        # From the moment the row ends until the follow-up run is registered, the jobs lock
+        # is held: a manual start cannot take the one-run slot in that gap, and a waiter
+        # (wait_runs) cannot see an idle project between a run and its follow-up.
+        nonlocal held
+        if not held:
+            jobs.lock.acquire()
+            held = True
+        store.finish_run(*args, **kwargs)
+
     try:
         items = store.list_items()
         try:
@@ -200,7 +213,7 @@ def execute(
         refused = False
         for item in items:
             if cancel.is_set():
-                store.finish_run(run_id, "cancelled", metrics=core.score(rows))
+                finish(run_id, "cancelled", metrics=core.score(rows))
                 return
             started = time.monotonic()
             found: dict[str, Any] | None
@@ -223,7 +236,7 @@ def execute(
             rows.append(row)
             store.record_result(run_id, row)
             if streak >= MAX_CONSECUTIVE_ERRORS:
-                store.finish_run(
+                finish(
                     run_id,
                     "failed",
                     metrics=core.score(rows),
@@ -232,16 +245,21 @@ def execute(
                 return
         metrics = core.score(rows)
         metrics["passed"] = core.passed(metrics)
-        store.finish_run(run_id, "succeeded", metrics=metrics)
+        finish(run_id, "succeeded", metrics=metrics)
     except Exception as exc:  # pragma: no cover - defensive: never leave a run 'running'
         logger.exception("evaluation run failed")
-        store.finish_run(run_id, "failed", metrics=core.score(rows), error=type(exc).__name__)
+        finish(run_id, "failed", metrics=core.score(rows), error=type(exc).__name__)
     finally:
-        jobs = jobs_of(api)
-        with jobs.lock:
+        try:
+            if not held:
+                jobs.lock.acquire()
+                held = True
+            if then is not None:
+                then()  # registers the follow-up run (re-entrant lock) before this one leaves
             jobs.live.pop(run_id, None)
-        if then is not None:
-            then()
+        finally:
+            if held:
+                jobs.lock.release()
 
 
 def sample_eval_sets(api: Any, ctx: Any, requested: Any = None) -> list[str]:

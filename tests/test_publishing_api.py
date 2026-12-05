@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +19,7 @@ from ontology.ontology import model as merged
 from ontology.store import accounts as acc
 from ontology.store.accounts import Accounts
 from ontology.store.db import BASE_FROM_PROJECT, Store
+from ontology.store.evaluation import EvalStore
 from ontology.web import app as web
 from ontology.web import eval_api
 from ontology.web.eval_api import wait_runs
@@ -336,6 +338,37 @@ def test_a_finished_apply_evaluates_the_candidate_once_and_the_published_revisio
     runs = {r["revision"]: r["id"] for r in c.get(f"{API}/eval/runs").json()["runs"]}
     assert ev["candidate"]["succeeded"]["run_id"] == runs[3]
     assert ev["published"]["succeeded"]["run_id"] == runs[1]
+
+
+def test_a_manual_start_cannot_steal_the_slot_from_the_queued_published_run(plain, monkeypatch):
+    """Between a run ending and its queued follow-up starting there is no gap: a manual start
+    arriving then gets the normal 409 and the published revision's run still happens."""
+    c, _, manager = plain
+    _items(c)
+    api = c.app.state.api
+    real = EvalStore.finish_run
+    ended, answers = threading.Event(), {}
+
+    def slow_finish(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        if not ended.is_set():
+            ended.set()  # the row is finished; the follow-up is not registered yet
+            time.sleep(0.4)
+
+    monkeypatch.setattr(EvalStore, "finish_run", slow_finish)
+
+    def manual():
+        ended.wait(10)
+        answers["resp"] = c.post(f"{API}/eval/runs", json={"revision": 1})
+
+    t = threading.Thread(target=manual)
+    t.start()
+    run_id = c.post(f"{API}/runs", json={"kind": "apply"}).json()["run_id"]
+    manager.join(run_id, 10)
+    t.join(15)
+    assert wait_runs(api, 30)
+    _error(answers["resp"], 409, "run_in_progress")
+    assert _eval_revisions(c) == [1, 2]
 
 
 def test_no_items_or_approval_off_start_no_run(plain):
