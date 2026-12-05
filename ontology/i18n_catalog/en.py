@@ -409,8 +409,7 @@ MESSAGES: dict[str, str] = {
     "status.routing.limit": "External model limit: {grade}",
     "status.routing.internal": "Internal model: {model} at {url} ({state})",
     "status.routing.internal_none": "Internal model: not set",
-    "status.routing.ready": "ready",
-    "status.routing.not_ready": "not ready",
+    "status.routing.configured": "configured, not probed",
     "status.routing.warn.grades_off": (
         "data grades are off: every source counts as Restricted, so all data goes to the "
         "internal model"
@@ -443,7 +442,6 @@ MESSAGES: dict[str, str] = {
         "internal address"
     ),
     "remedy.routing_invalid_ceiling": "set ONTOLOGY_EXTERNAL_MAX_GRADE to O, S, C or R",
-    "remedy.routing_internal_down": "check ONTOLOGY_INTERNAL_BASE_URL and ONTOLOGY_INTERNAL_CHAT_MODEL",
 }
 
 

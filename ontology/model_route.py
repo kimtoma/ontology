@@ -301,31 +301,19 @@ def routing_warnings(settings: Settings) -> list[str]:
 
 
 def internal_status(settings: Settings, registry: Any = None) -> dict[str, Any]:
-    """``{model, base_url, ok, detail}`` of the internal model (``ok``: its provider's
-    ``status()`` says the endpoint is configured; a key is optional, vLLM/Ollama need none)."""
-    out: dict[str, Any] = {"model": "", "base_url": "", "ok": False, "detail": ""}
+    """``{model, base_url, configured, detail}`` of the internal model. ``configured`` only
+    says an address and a model name are set: nothing is probed here (the Settings "test"
+    action is the real check), so the state is never reported as "ready"."""
+    out: dict[str, Any] = {"model": "", "base_url": "", "configured": False, "detail": ""}
     if not settings.internal_model_ready:
         return out
     base = display_url(settings.effective_internal_base_url)
-    out.update(model=settings.internal_chat_model, base_url=base)
-    try:
-        provider = None
-        if registry is not None:
-            provider = getattr(registry, "providers", {}).get("internal")
-        if provider is None:
-            from ontology.web.providers.openai import OpenAIProvider
-
-            provider = OpenAIProvider(
-                settings,
-                base_url=settings.effective_internal_base_url,
-                api_key=settings.internal_api_key,
-                chat_model=settings.internal_chat_model,
-                name="internal",
-            )
-        out["ok"] = bool(provider.status().available)
-        out["detail"] = f"{base} model {settings.internal_chat_model}"
-    except Exception as exc:  # noqa: BLE001 - reported, not raised
-        out["detail"] = f"status failed: {type(exc).__name__}"
+    out.update(
+        model=settings.internal_chat_model,
+        base_url=base,
+        configured=True,
+        detail=f"{base} model {settings.internal_chat_model}",
+    )
     return out
 
 

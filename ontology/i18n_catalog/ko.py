@@ -386,8 +386,7 @@ MESSAGES: dict[str, str] = {
     "status.routing.limit": "외부 모델 허용 등급: {grade}",
     "status.routing.internal": "사내 모델: {model} ({url}, {state})",
     "status.routing.internal_none": "사내 모델: 설정 안 됨",
-    "status.routing.ready": "준비됨",
-    "status.routing.not_ready": "준비 안 됨",
+    "status.routing.configured": "설정됨, 연결은 확인하지 않음",
     "status.routing.warn.grades_off": (
         "데이터 등급이 꺼져 있습니다: 모든 소스를 극비로 취급해 모든 데이터가 사내 모델로 갑니다"
     ),
@@ -417,7 +416,6 @@ MESSAGES: dict[str, str] = {
         "ONTOLOGY_EMBED_PROVIDER=ollama를 쓰거나 ONTOLOGY_OPENAI_BASE_URL을 사내 주소로 바꾸세요"
     ),
     "remedy.routing_invalid_ceiling": "ONTOLOGY_EXTERNAL_MAX_GRADE를 O, S, C, R 중 하나로 설정하세요",
-    "remedy.routing_internal_down": "ONTOLOGY_INTERNAL_BASE_URL과 ONTOLOGY_INTERNAL_CHAT_MODEL을 확인하세요",
 }
 
 

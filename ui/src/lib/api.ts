@@ -675,7 +675,7 @@ export interface RoutingStatus {
   enabled: boolean
   /** the highest grade the external model may see ("" when routing is off) */
   ceiling: GradeCode | ""
-  internal: { model: string; base_url: string; ok: boolean; detail: string }
+  internal: { model: string; base_url: string; configured: boolean; detail: string }
   warnings: RoutingWarning[]
 }
 

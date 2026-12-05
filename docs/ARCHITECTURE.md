@@ -754,14 +754,25 @@ backend's SQL agent): `grade_scope()` writes `<home>/run/grade-scope/<pid>-<uuid
 `run_build`, the ingest shim or a SQL question runs, and the router reads the highest grade
 among markers of live processes (`scoped_grade()`; dead pids are removed, an unreadable
 marker counts as `R`). No header and no marker is the top grade, `R`. Markers are
-process-wide, so a call without a grade during a build is judged at the build's grade: it
-may go internal needlessly, never external wrongly. The project grade is the highest
-effective grade among its sources (`project_grade()`: unconfirmed is `R`, no sources `O`,
-data grades off means `R`), a SQL question uses `source_grade()` of its target. The cache key
+process-wide: a model call that carries no grade is judged by the highest grade among the
+builds and SQL questions in progress on that machine, or as Restricted when none is in
+progress. A late retry of a finished build can therefore be judged by another job's grade.
+Where the client allows it (the engine's LangChain `ChatOpenAI`, via `attach_grade_header()`)
+a build sends its grade as a header instead, so it does not depend on the markers; the
+backend's own clients (SQL agent) cannot, and the scope stays their mechanism. A build uses
+`project_grade()` (the highest effective grade among the sources registered now: unconfirmed is
+`R`, no sources `O`, data grades off means `R`); every request that reads a snapshot (chat,
+index, checks, claim check, evaluation, draft, `apply`) uses `data_grade()`: that plus the
+recorded grade of each snapshot source no longer registered (`R` without a recorded grade). A
+SQL question uses `source_grade()` of its target. `run_build` refuses up front
+(`model_not_allowed`) when `decide()` refuses the project grade, since the engine swallows
+refused model calls; an internal address equal to the external chat address is
+`internal_is_external` (refuse). The cache key
 includes the provider and its base URL, so an internal and an external answer never mix.
 Embeddings bypass the router: `embedding_allowed()` allows Ollama, an endpoint on the same
 origin as the internal address, and any grade at or below the ceiling; otherwise `run_build`,
-the ingest job and the playground's index, chat and checks routes refuse with
+`run_apply` (the backend re-embeds a patched Term), the ingest job and the playground's index,
+chat, checks and SQL routes refuse with
 `embedding_not_allowed` before any run row or model call. Each refusal is audited as
 `model.refused` (`ProjectContext.audit_refusal`; a build refused inside a step is recognised
 from its error text by `build_refusal()`). With routing off none of this reads or writes

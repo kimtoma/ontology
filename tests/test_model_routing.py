@@ -424,3 +424,18 @@ def test_untrusted_caller_cannot_lower_its_grade(tmp_path):
         s, _Req({GRADE_HEADER: "O", "authorization": f"Bearer {engine_api_key(s)}"})
     )
     assert trusted == "O"
+
+
+@pytest.mark.parametrize("name", ["openai/gpt-oss-120b", "qwen3:8b", "org/model@v1"])
+def test_internal_model_name_reaches_the_endpoint_unchanged(name, tmp_path):
+    up = Upstreams()
+    s = dataclasses.replace(_routing(home=tmp_path), internal_chat_model=name)
+    res = _chat(_client(s, up), grade="C")
+    assert res.status_code == 200 and _content(res) == "from internal"
+    assert json.loads(up.requests[0].content)["model"] == name
+
+
+def test_external_model_name_still_loses_only_the_router_prefix(tmp_path):
+    up = Upstreams()
+    _chat(_client(_routing(home=tmp_path), up), grade="S")
+    assert json.loads(up.requests[0].content)["model"] == "ext-model"

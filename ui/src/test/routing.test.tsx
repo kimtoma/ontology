@@ -15,7 +15,7 @@ const STATUS = {
 
 const ROUTING = {
   enabled: true, ceiling: "S",
-  internal: { model: "llama3", base_url: "http://gpu:8000/v1", ok: true, detail: "http://gpu:8000/v1 model llama3" },
+  internal: { model: "llama3", base_url: "http://gpu:8000/v1", configured: true, detail: "http://gpu:8000/v1 model llama3" },
   warnings: [],
 }
 
@@ -33,7 +33,7 @@ describe("Status page: data-grade routing", () => {
     renderPage(<StatusPage />)
     const box = await screen.findByText("Internal model").then((el) => el.closest("#status-routing") as HTMLElement)
     expect(within(box).getByText("llama3")).toBeInTheDocument()
-    expect(within(box).getByText("ready")).toBeInTheDocument()
+    expect(within(box).getByText(/configured/)).toBeInTheDocument()
     expect(box.querySelector("[data-routing=limit]")).toHaveTextContent("External model limit")
     expect(box.querySelector("[data-routing=limit]")).toHaveTextContent("Internal")
     expect(box.querySelectorAll("[data-routing-warning]")).toHaveLength(2)

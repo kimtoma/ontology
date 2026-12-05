@@ -509,7 +509,7 @@ def _routing_lines(settings) -> list[str]:
         lines = [msg("status.routing.off")]
     internal = facts["internal"]
     if internal["model"]:
-        state = msg("status.routing.ready" if internal["ok"] else "status.routing.not_ready")
+        state = msg("status.routing.configured")
         lines.append(
             msg(
                 "status.routing.internal",

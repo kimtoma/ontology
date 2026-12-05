@@ -187,7 +187,8 @@ def test_status_api_payload_without_and_with_routing(offline, isolated_env):  # 
     assert routing["enabled"] is True and routing["ceiling"] == "S"
     assert routing["internal"]["model"] == "llama3"
     assert routing["internal"]["base_url"] == "http://gpu:8000/v1"
-    assert routing["internal"]["ok"] is True
+    assert routing["internal"]["configured"] is True
+    assert "ok" not in routing["internal"]  # nothing is probed
     assert routing["warnings"] == []
     # an internal model with routing off still shows (disabled)
     only = dataclasses.replace(_routing(), external_max_grade="")
@@ -243,6 +244,7 @@ def test_doctor_lists_a_routing_check_only_when_configured(isolated_env):
     assert "pw" not in check.detail
     ok = doctor.check_model_routing(_routing())
     assert ok.status == "OK" and "llama3" in ok.detail
+    assert "configured, not probed" in ok.detail and "ready" not in ok.detail
 
 
 def test_onto_status_prints_routing_lines_only_when_configured(isolated_env, monkeypatch):
@@ -257,7 +259,7 @@ def test_onto_status_prints_routing_lines_only_when_configured(isolated_env, mon
     monkeypatch.setenv("ONTOLOGY_INTERNAL_BASE_URL", "http://gpu:8000/v1")
     on = CLI.invoke(cli_app, ["status"])
     assert "External model limit: Internal" in on.output
-    assert "Internal model: llama3 at http://gpu:8000/v1 (ready)" in on.output
+    assert "Internal model: llama3 at http://gpu:8000/v1 (configured, not probed)" in on.output
     assert "data grades are off" in on.output
     monkeypatch.setenv("ONTOLOGY_LANG", "ko")
     ko = CLI.invoke(cli_app, ["status"])

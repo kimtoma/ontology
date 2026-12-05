@@ -372,13 +372,12 @@ def check_model_routing(settings: Settings) -> Check:
     internal = facts["internal"]
     parts = [limit]
     if internal["model"]:
-        state = "ready" if internal["ok"] else "not ready"
-        parts.append(f"internal model {internal['model']} at {internal['base_url']} ({state})")
+        parts.append(
+            f"internal model {internal['model']} at {internal['base_url']} (configured, not probed)"
+        )
     else:
         parts.append("no internal model")
     remedies = [msg(_ROUTING_REMEDY[w], "en") for w in facts["warnings"]]
-    if internal["model"] and not internal["ok"]:
-        remedies.append(msg("remedy.routing_internal_down", "en"))
     parts += [w.replace("_", " ") for w in facts["warnings"]]
     return Check(
         "model routing", "WARN" if remedies else "OK", "; ".join(parts), "; ".join(remedies)

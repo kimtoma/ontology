@@ -1,4 +1,3 @@
-import { CheckChip } from "@/components/status-chip"
 import { useT, type MessageKey } from "@/i18n"
 import type { RoutingStatus } from "@/lib/api"
 
@@ -17,8 +16,7 @@ export function RoutingRows({ routing }: { routing: RoutingStatus }) {
             {internal.model ? (
               <>
                 <span className="font-medium break-all">{internal.model}</span>
-                <CheckChip status={internal.ok ? "ok" : "error"}
-                           label={t(internal.ok ? "status.routing.internal.ready" : "status.routing.internal.notReady")} />
+                <span className="text-xs text-muted-foreground">{t("status.routing.internal.configured")}</span>
               </>
             ) : <span className="text-muted-foreground">{t("status.routing.internal.none")}</span>}
           </dd>

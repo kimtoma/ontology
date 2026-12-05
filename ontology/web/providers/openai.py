@@ -53,6 +53,11 @@ class OpenAIProvider(PassthroughProvider):
 
     def payload(self, body: dict[str, Any]) -> dict[str, Any]:
         out = dict(body)
+        if self.name == "internal":
+            # the internal model's name is the endpoint's own (``openai/gpt-oss-120b`` is a
+            # real vLLM name): it is sent exactly as configured, never prefix-stripped
+            out["model"] = self._chat_model
+            return out
         model = str(out.get("model") or "")
         # Upstream always sends one router prefix; a body without a model gets the
         # configured name as-is (it was never prefixed, so nothing is stripped).
