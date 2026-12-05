@@ -186,6 +186,7 @@ ROUTES = [
         "sources.write",
     ),
     ("POST", f"{BETA}/runs", {"kind": "build"}, "runs.start"),
+    ("GET", f"{BETA}/sources/nope/profile", None, "project.read"),
     ("PUT", f"{BETA}/sources/grades", {"grades": {"nope": "S"}}, "sources.grade"),
     ("POST", f"{BETA}/agent/tokens", {"name": "t"}, "agent.tokens"),
     ("PATCH", BETA, {"name": "Beta 2"}, "project.manage"),

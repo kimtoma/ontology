@@ -630,6 +630,7 @@ def _step_ingest(ctx: _Ctx) -> dict[str, Any]:
     detail["catalog_database_id"] = _ensure_database_id(ctx)
     if ctx.settings.data_grades and ctx.source.kind == "database" and ctx.source.id:
         _grade_database(ctx)
+        _record_database_lineage(ctx)
     return detail
 
 
@@ -648,6 +649,17 @@ def _grade_database(ctx: _Ctx) -> None:
         return source_grading.grade_columns(tables)
 
     source_grading.record(ctx.store, ctx.source.id, detect, what=ctx.source.name)
+
+
+def _record_database_lineage(ctx: _Ctx) -> None:
+    """Store the lineage of a database source (catalog queries only; never a row). Best
+    effort like the grade: a failure is logged by class name and never fails the build."""
+    try:
+        lineage = pipeline.database_lineage(ctx.source)
+    except Exception as exc:  # noqa: BLE001 - never fail a build over lineage
+        logger.warning("  no lineage for %s (%s)", ctx.source.name, type(exc).__name__)
+        lineage = {"tables": {}, "unavailable": "unreachable"}
+    source_profiles.record(ctx.store, ctx.source.id, None, lineage, what=ctx.source.name)
 
 
 def _invalidate_database_source(

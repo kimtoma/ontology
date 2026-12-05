@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ontology import grades
+from ontology import formats, grades, source_lineage
 from ontology.structured.loaders import quote_ident
 
 if TYPE_CHECKING:
@@ -43,6 +43,9 @@ logger = logging.getLogger(__name__)
 #: timer thread (cancelled when the table is done), and the budget is also checked between the
 #: queries of a table
 TABLE_BUDGET_SECONDS = 10.0
+#: seconds a whole source may take; once spent, the remaining tables are recorded
+#: ``{"skipped": "timeout"}`` without running a query
+SOURCE_BUDGET_SECONDS = 60.0
 SAMPLE_ROWS = 1000
 TOP_LIMIT = 5
 TOP_MAX_DISTINCT = 20
@@ -200,23 +203,31 @@ def profile_tables(
     *,
     samples: Mapping[str, tuple[Sequence[str], Sequence[Sequence[object]]]] | None = None,
     budget: float = TABLE_BUDGET_SECONDS,
+    total_budget: float = SOURCE_BUDGET_SECONDS,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """``(profile, lineage)`` of the loaded tables. *samples* are the rows the grade step
     already took (``{table: (column names, rows)}``); a table without one is sampled here.
 
     Never raises for a table: an overrun gives ``{"skipped": "timeout"}``, any other error
-    ``{"skipped": "failed"}`` (one log line, exception class only)."""
+    ``{"skipped": "failed"}`` (one log line, exception class only). Once *total_budget* seconds
+    are spent on the source, every remaining table is ``{"skipped": "timeout"}`` unqueried."""
     tables: dict[str, Any] = {}
     lineage: dict[str, Any] = {}
+    by_name = {plan.name: plan for plan in plans}
+    stop = time.monotonic() + total_budget
     for plan in plans:
-        lineage[plan.name] = _lineage_table(plan)
+        lineage[plan.name] = _lineage_table(plan, by_name)
+        if time.monotonic() >= stop:
+            tables[plan.name] = {"skipped": "timeout"}
+            continue
         timer = None
         fired = threading.Event()
         try:
-            timer = threading.Timer(budget, lambda: (fired.set(), duck.interrupt()))
+            own = min(budget, max(stop - time.monotonic(), 0.001))
+            timer = threading.Timer(own, lambda: (fired.set(), duck.interrupt()))
             timer.daemon = True
             timer.start()
-            deadline = time.monotonic() + budget
+            deadline = time.monotonic() + own
             tables[plan.name] = _profile_table(plan, duck, (samples or {}).get(plan.name), deadline)
         except _Timeout:
             tables[plan.name] = {"skipped": "timeout"}
@@ -231,16 +242,30 @@ def profile_tables(
     return {"tables": tables}, {"tables": lineage}
 
 
-def _lineage_table(plan: TablePlan) -> dict[str, Any]:
+def _lineage_table(plan: TablePlan, by_name: Mapping[str, TablePlan]) -> dict[str, Any]:
+    path = Path(plan.source_file)
+    sqlite = path.suffix.lower() in formats.SQLITE_SUFFIXES
     origin: dict[str, Any] = {
-        "kind": "sheet" if plan.sheet else "file",
-        "file": Path(plan.source_file).name,
+        "kind": "sqlite" if sqlite else "sheet" if plan.sheet else "file",
+        "file": path.name,
     }
-    if plan.sheet:
+    if plan.sheet and not sqlite:
         origin["sheet"] = plan.sheet
+    refs = source_lineage.sqlite_table_references(path, plan.name) if sqlite else {}
     columns: dict[str, Any] = {}
     for col in plan.columns:
-        columns[col.name] = {"original": col.original} if col.original != col.name else {}
+        entry: dict[str, Any] = {"original": col.original} if col.original != col.name else {}
+        ref = refs.get(col.original) or refs.get(col.name)
+        if ref:
+            target = by_name.get(ref["table"])
+            target_col = ref["column"]
+            if target is not None:
+                target_col = next(
+                    (c.name for c in target.columns if target_col in (c.original, c.name)),
+                    target_col,
+                )
+            entry["references"] = {"table": ref["table"], "column": target_col}
+        columns[col.name] = entry
     return {"origin": origin, "columns": columns}
 
 
@@ -300,6 +325,7 @@ def visible(
 
 __all__ = [
     "SAMPLE_ROWS",
+    "SOURCE_BUDGET_SECONDS",
     "TABLE_BUDGET_SECONDS",
     "aggregate_sql",
     "orderable",

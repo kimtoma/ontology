@@ -934,6 +934,23 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         rows = view.list_source_grades()
         return {"sources": [api.source_dict(s, project=view, grade_rows=rows) for s, _ in found]}
 
+    @router.get("/sources/{name}/profile")
+    def source_profile(name: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """A source's columns with their statistics, where each table came from and the
+        concepts each column feeds (``ontology/web/source_profile_answer.py``)."""
+        ctx.require("project.read")
+        if not api.settings.data_grades:
+            raise ApiError(404, "data_grades_off", "data grades are off (ONTOLOGY_DATA_GRADES)")
+        from ontology.web.source_profile_answer import profile_answer
+
+        view = ctx.store
+        source = api.source(name, project=view)
+        row = view.get_source_grade(source.id)
+        grade = api.source_dict(source, project=view, grade_rows={source.id: row} if row else {})[
+            "grade"
+        ]
+        return profile_answer(api, view, source, grade=grade, grade_row=row)
+
     @router.delete("/sources/{name}")
     def delete_source(
         name: str, drop_db: bool = False, force: bool = False, ctx: ProjectContext = Ctx

@@ -271,6 +271,76 @@ def _postgres_schema(conn: dict[str, Any]) -> list[tuple[str, ...]]:
     return rows
 
 
+_PG_LINEAGE_COLUMNS_SQL = (
+    "SELECT table_schema, table_name, column_name, data_type "
+    "FROM information_schema.columns WHERE table_schema " + _PG_USER_SCHEMAS
+)
+_PG_VIEWS_SQL = (
+    "SELECT table_schema, table_name, view_definition FROM information_schema.views "
+    "WHERE table_schema " + _PG_USER_SCHEMAS
+)
+
+
+def _postgres_lineage(conn: dict[str, Any]) -> dict[str, Any]:
+    """Lineage of a Postgres database from catalog queries only (no row is read): every
+    table's columns and pg types, foreign keys (:func:`_pg_foreign_keys`) and views with the
+    tables their definition reads. Same connection and timeouts as :func:`_postgres_schema`."""
+    import psycopg
+
+    from ontology import source_lineage
+
+    timeout_ms = int(SCHEMA_CONNECT_TIMEOUT_S * 1000)
+    schemas = list(conn["schemas"]) if conn.get("schemas") else None
+    with psycopg.connect(
+        host=conn["host"],
+        port=int(conn.get("port") or 5432),
+        user=conn["user"],
+        password=conn.get("password") or None,
+        dbname=conn["database"],
+        connect_timeout=SCHEMA_CONNECT_TIMEOUT_S,
+        options=f"-c statement_timeout={timeout_ms}",
+    ) as pg_conn:
+
+        def fetch(sql: str, order: str) -> list[Any]:
+            args: list[Any] = []
+            if schemas:
+                sql += " AND table_schema = ANY(%s)"
+                args.append(schemas)
+            return pg_conn.execute(sql + order, args).fetchall()
+
+        columns = [
+            tuple(str(v) for v in row)
+            for row in fetch(
+                _PG_LINEAGE_COLUMNS_SQL, " ORDER BY table_schema, table_name, ordinal_position"
+            )
+        ]
+        views = [
+            (str(schema), str(name), definition)
+            for schema, name, definition in fetch(_PG_VIEWS_SQL, "")
+        ]
+        fks = _pg_foreign_keys(pg_conn, schemas)
+    return source_lineage.database_lineage(columns, fks, views)
+
+
+#: Lineage introspection per connection ``type`` (mysql and snowflake have none).
+LINEAGE_INTROSPECTORS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "postgres": _postgres_lineage,
+}
+
+
+def database_lineage(source: Source) -> dict[str, Any]:
+    """The lineage of a database source (``ontology/source_lineage.py`` shape); a type without
+    an introspector is ``unavailable: "no_introspector"``. Raises when the database cannot be
+    read: the caller records ``unavailable``."""
+    from ontology import source_lineage
+
+    conn = parse_database_url(source.locator)
+    introspect = LINEAGE_INTROSPECTORS.get(conn["type"])
+    if introspect is None:
+        return source_lineage.unavailable("no_introspector")
+    return introspect(conn)
+
+
 #: Schema introspection per connection ``type``; a type without one (mysql, snowflake: no
 #: driver is bundled) has no fingerprint, so ``build --resume`` never reuses its steps.
 SCHEMA_INTROSPECTORS: dict[str, Callable[[dict[str, Any]], list[tuple[str, ...]]]] = {

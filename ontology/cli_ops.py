@@ -875,6 +875,82 @@ def sources_grade(
         typer.echo(f"{s['name']}: {label}")
 
 
+def sources_profile(
+    name: str = typer.Argument(..., help=msg("help.sources.profile.name")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    body = _guard(
+        lambda: _local().call("GET", f"/sources/{quote(name, safe='')}/profile"), as_json=as_json
+    )
+    if as_json:
+        _json(body)
+        return
+    if body["kind"] == "documents":
+        typer.echo(msg("profile.documents", name=body["source"]))
+        return
+    if not body["tables"]:
+        reason = body.get("unavailable")
+        if reason == "not_built":
+            typer.echo(msg("profile.not_built", name=body["source"]))
+        elif reason:
+            typer.echo(msg("profile.unavailable", reason=reason))
+        return
+    masked = msg("profile.masked")
+    for n, table in enumerate(body["tables"]):
+        if n:
+            typer.echo("")
+        rows = "-" if table["rows"] is None else table["rows"]
+        typer.echo(msg("profile.rows", table=table["name"], rows=rows))
+        origin = table.get("origin") or {}
+        parts = [origin.get("kind", ""), origin.get("file", ""), origin.get("sheet", "")]
+        typer.echo(msg("profile.from", origin=" ".join(p for p in parts if p) or "-"))
+        if table.get("derived_from"):
+            typer.echo(msg("profile.derived", tables=", ".join(table["derived_from"])))
+        if table.get("skipped"):
+            typer.echo(msg("profile.skipped", reason=table["skipped"]))
+        if body["kind"] == "database":
+            header = ("COLUMN", "TYPE", "REFERENCES", "CONCEPTS")
+            cells = [
+                (c["name"], c.get("type", ""), _ref_text(c), _concepts_text(c))
+                for c in table["columns"]
+            ]
+        else:
+            header = (
+                "COLUMN", "TYPE", "NULLS", "DISTINCT", "MIN", "MAX", "TOP", "REFERENCES", "CONCEPTS"
+            )  # fmt: skip
+            cells = [_profile_row(c, masked) for c in table["columns"]]
+        typer.echo(base._table(header, cells))
+    if body["kind"] == "database":
+        typer.echo(msg("profile.db_no_values"))
+    if body.get("unavailable"):
+        typer.echo(msg("profile.unavailable", reason=body["unavailable"]))
+
+
+def _ref_text(col: dict[str, Any]) -> str:
+    ref = col.get("references")
+    return f"{ref['table']}.{ref['column']}" if ref else ""
+
+
+def _concepts_text(col: dict[str, Any]) -> str:
+    return ", ".join(c["label"] for c in col.get("concepts") or [])
+
+
+def _profile_row(col: dict[str, Any], masked: str) -> tuple[str, ...]:
+    hidden = "masked" in col
+    top = ", ".join(f"{t['value']} ({t['count']})" for t in col.get("top") or [])
+    return (
+        col["name"],
+        str(col.get("type", "")),
+        str(col.get("nulls", "")),
+        str(col.get("distinct", "")),
+        masked if hidden else str(col.get("min", "")),
+        masked if hidden else str(col.get("max", "")),
+        masked if hidden else top,
+        _ref_text(col),
+        _concepts_text(col),
+    )
+
+
 # --- samples ------------------------------------------------------------------------
 
 samples_app = typer.Typer(help=msg("help.samples"), no_args_is_help=True)
@@ -2684,5 +2760,6 @@ def register(app: typer.Typer, source_app: typer.Typer) -> None:
     app.command("audit", help=msg("help.audit"))(audit_cmd)
     source_app.command("freshness", help=msg("help.sources.freshness"))(sources_freshness)
     source_app.command("grade", help=msg("help.sources.grade"))(sources_grade)
+    source_app.command("profile", help=msg("help.sources.profile"))(sources_profile)
     # `sources freshness` (the UI's page name) is `source freshness`
     app.add_typer(source_app, name="sources", hidden=True)

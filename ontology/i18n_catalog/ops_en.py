@@ -61,6 +61,20 @@ MESSAGES: dict[str, str] = {
     "help.sources.freshness": (
         "Which sources changed since their last build: source, kind, stale, reasons, last built."
     ),
+    "help.sources.profile": (
+        "A source's columns with counts and (for a confirmed O or S source) a few values, "
+        "where each table came from, and the concepts each column feeds."
+    ),
+    "help.sources.profile.name": "The source to describe.",
+    "profile.masked": "masked",
+    "profile.not_built": "{name}: no profile yet (build the source with data grades on).",
+    "profile.documents": "{name}: a documents source has no columns.",
+    "profile.db_no_values": "A database source's values are never read: lineage and concepts only.",
+    "profile.unavailable": "lineage unavailable: {reason}",
+    "profile.skipped": "not profiled ({reason})",
+    "profile.rows": "{table} ({rows} rows)",
+    "profile.from": "from: {origin}",
+    "profile.derived": "derived from: {tables}",
     "help.sources.grade": (
         "Confirm the data grade of sources (owners): O public, S internal, C confidential, "
         "R restricted. Until confirmed a source counts as restricted."

@@ -488,6 +488,13 @@ login header).
   (`/api/ontology/concepts/{id}`) lists the current decisions about the concept: a
   document concept's alignment, fold and acknowledge decisions, a Term's alias decisions,
   each with `decided_by`, `decided_at`, `applied_revision` and its review `item_id`.
+- **Source profile** (`GET /api/sources/{name}/profile`, `onto source profile <name>`,
+  `web/source_profile_answer.py`; permission `project.read`, 404 `data_grades_off` when
+  `ONTOLOGY_DATA_GRADES` is off). Per table: rows, origin (file names only, never a path),
+  `derived_from`, and per column the stored statistics (values only when the source's grade
+  is confirmed O or S: `source_profiles.visible`), declared or inferred `references`
+  (`semantic_fk` properties of the served snapshot) and the `concepts` whose column attribute
+  is that column (Term, folded and aligned document concepts, from the served revision).
 - **Freshness** (`web/freshness.py`, `/api/sources/freshness`, 60 s cache). For each
   source, the current `input_fingerprint` is compared with the `inputs_sha` of its newest
   succeeded build step. When they differ, the reasons say what changed: files compared
@@ -613,7 +620,7 @@ the latest state.
 | `source_leases` | Leases that keep builds, exports and deletes from overlapping. |
 | `runs`, `steps` | Build, export and apply runs and their steps, with details, timings and `inputs_sha`. |
 | `file_manifests`, `semantic_baselines` | Input manifests and the catalog schema a semantic layer was compiled from. |
-| `source_profiles` | Schema v21, one row per source (cascades with it): `profile_json` (per table the row count and per column type, null and approximate distinct counts, plus `min`/`max`/`top` values only for columns that pass the storage filter in `ontology/source_profiles.py`) and `lineage_json` (file, sheet, original header), overwritten each build, only with `ONTOLOGY_DATA_GRADES=1`. |
+| `source_profiles` | Schema v21, one row per source (cascades with it): `profile_json` (per table the row count and per column type, null and approximate distinct counts, plus `min`/`max`/`top` values only for columns that pass the storage filter in `ontology/source_profiles.py`) and `lineage_json` (file, sheet, original header, SQLite `REFERENCES`; for database sources every table's columns and pg types, foreign keys and views with the tables they read: catalog queries only, no row is read; `ontology/source_lineage.py` parses with sqlglot), overwritten each build, only with `ONTOLOGY_DATA_GRADES=1`. A whole files source gets 60 s of profiling (10 s per table); the rest is recorded `skipped: timeout`. |
 | `source_grades` | Schema v19, one row per source (cascades with it): `detected_grade` and `findings_json` (column or document names and rule keys, never a value) written at build time by `ontology/source_grading.py` (rules in `ontology/grades.py`, only with `ONTOLOGY_DATA_GRADES=1`), and the owner's `confirmed_grade`, `confirmed_by`, `confirmed_at` (`PUT /sources/grades`, permission `sources.grade`). A source without a confirmed grade is treated as Restricted. |
 | publish approval | Schema v20, columns only: `projects.publish_approval` / `published_revision` (NULL while off) and, on `ontology_snapshots`, `created_by`, `created_by_user_id` (who started the run), `base_revision` (the published revision when it was made; NULL while approval was off), `published_at`, `published_by` (first time it became the published one). The rules live in `ontology/publishing.py`; publishing and restoring only move the pointer, so revisions stay `1..n`. Permission `revisions.publish` (owner). |
 | `documents`, `chunks` | Read documents (sha256, reader) and their chunks. |
