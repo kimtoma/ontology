@@ -495,6 +495,11 @@ login header).
   is confirmed O or S: `source_profiles.visible`), declared or inferred `references`
   (`semantic_fk` properties of the served snapshot) and the `concepts` whose column attribute
   is that column (Term, folded and aligned document concepts, from the served revision).
+  A foreign-key column is no attribute in the model (only its `fk-<target attribute id>-<n>`
+  property carries `source_column`), so it takes the concepts of the Term that owns the key;
+  the target of an inferred reference is the attribute named in the property id, required to
+  sit in its range Term. Stored at build time: the profile and lineage rows. Decided per
+  request: value visibility (the grade's confirmation), `inferred` references, concepts.
 - **Freshness** (`web/freshness.py`, `/api/sources/freshness`, 60 s cache). For each
   source, the current `input_fingerprint` is compared with the `inputs_sha` of its newest
   succeeded build step. When they differ, the reasons say what changed: files compared
