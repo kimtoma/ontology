@@ -346,7 +346,8 @@ stays under **Settings → Setup guide**. If the demo stops halfway (a closed la
 example Claude instead of Ollama), press **Test** to see it answer, then **Save and
 restart**. The page restarts Ontology (about 5 seconds) and reconnects by itself; the
 status badge in the header then shows the new provider. From a terminal, `uv run onto provider use
-claude` followed by `uv run onto restart` does the same.
+claude` followed by `uv run onto restart` does the same. Settings also has a **Data-grade
+routing** group (an internal model for sensitive data, see chapter 8).
 
 ## 6. Bring your own data
 
@@ -464,7 +465,7 @@ and **Audit log** here). On **All projects**, admins see a **Delete** button on 
 projects: it removes the project with its sources, revisions and files for good, after you
 type the project's name. Below it are nine pages, flat, each for
 the current project: **Overview**, **Sources**, **Ontology**, **Graph**, **Review** (with the number of
-items waiting), **Playground**, **Evaluation**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
+items waiting), **Playground**, **Evaluation**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc, plus the data-grade routing card when routing is on or an internal model is set; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
 **Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
 and Korean.
 
@@ -745,7 +746,21 @@ Resident registration numbers, card or account numbers, and passport or driving 
 
 **Why this grade.** Click a source's name. The side panel shows the confirmation (who and when) or "Not confirmed", the detected grade and the date of that build, and under **Why** a table of the columns (table, column, grade, reason) or documents that matched a rule. It never shows a value. If nothing matched it says so, and a note tells how this kind of source is checked.
 
-Every confirmation is written to the audit log (`source.grade`), and each new revision records the grade its sources had when it was built. In this version grades are shown and recorded only: they do not yet change which model is used or who can see what.
+Every confirmation is written to the audit log (`source.grade`), and each new revision records the grade its sources had when it was built.
+
+### Keeping Confidential data off the external model
+
+Once sources have confirmed grades you can decide which chat model may see which data. Without this setting every request goes to the chat model you chose in chapter 4, whatever the grade. Turn on data grades first (above): while they are off, no grade can be confirmed and every source counts as Restricted.
+
+**Set it up.** Open **Settings** and find the group **Data-grade routing**. Under **Highest grade allowed to the external model** choose a grade (for example **Internal**): data graded above it never goes to the external model. Under **Internal model** enter the name of an on-premises model, and under **Internal model address** an OpenAI-compatible address (vLLM, LM Studio or Ollama, ending in `/v1`); leave the address empty to use the Ollama address. Add **Internal model key** only if that server asks for one. Press **Save and restart**. In `.env` these are `ONTOLOGY_EXTERNAL_MAX_GRADE`, `ONTOLOGY_INTERNAL_CHAT_MODEL`, `ONTOLOGY_INTERNAL_BASE_URL` and `ONTOLOGY_INTERNAL_API_KEY`; choose **Off** (or leave the first one empty) to switch routing off again.
+
+**What it covers.** A build, a Playground chat question, a definition draft, a claim check and an evaluation run use the project's grade, which is the highest grade among its sources. A source nobody has confirmed counts as Restricted, so one unconfirmed source sends the whole project to the internal model. A Playground data (SQL) question uses the grade of the source it asks. Embeddings: Ollama counts as on-premises; an external embedding address is refused for data above the limit. Changing the embedding setting to Ollama or to the internal address fixes that.
+
+**Read the Status page.** The **Data-grade routing** card on **Status** shows the external model limit and whether the internal model is ready. Warnings tell you what to fix: *Data grades are off* (every source counts as Restricted), *No internal model is set* (requests above the limit are refused), *Embeddings go to an external address* (content above the limit cannot be embedded) and *The configured limit is not a grade*. `uv run onto status` and `uv run onto doctor` say the same.
+
+**When a request is refused.** The message reads "This project's data is graded Confidential, above the limit for the external model (Internal), and no internal model is set" (or "...and embeddings go to an external address"). Nothing was sent anywhere: the request was stopped on purpose. Ask an administrator to set an internal model or an Ollama or internal embedding address in **Settings**, or, if the data is less sensitive than its grade says, have an owner confirm a lower grade on the **Sources** page. Each refusal is written to the audit log as *Request refused by data-grade routing* (`model.refused`) with the grade, the limit, the reason and what was refused.
+
+One limit to know: while a build or a data question is running, other model calls on the same machine that carry no grade are judged by the highest grade in progress. They may go to the internal model although their own data would be allowed outside, never the other way round.
 
 ### Apply
 

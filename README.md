@@ -591,7 +591,13 @@ Resident registration numbers, card or account numbers, and passport or driving 
 
 Detection is a proposal. Until a project owner confirms a grade, the source counts as Restricted whatever was detected; the owner may confirm any grade, also one lower than detected. A confirmed grade stays through later builds and is dropped with the source (adding a removed source again starts over). The Sources page shows a grade chip per source; owners tick sources and confirm them together (**Confirm detected grades** or **Set grade to...**), and a click on a source's name opens a panel with the columns or documents that matched a rule and why. From a terminal: `onto source grade <name>... --set O|S|C|R [--json]`, and `onto source list` gains a GRADE column. Each confirmation is audited as `source.grade` (previous, new and detected grade), and each revision records the grade its sources had when it was built.
 
-In this version grades are shown and recorded only: they do not change which model is used or who can see what.
+### Model routing by data grade
+
+With `ONTOLOGY_EXTERNAL_MAX_GRADE` set to `O`, `S`, `C` or `R` (an invalid value counts as `O`), data graded above that limit never goes to the external chat model: it goes to an internal model instead (`ONTOLOGY_INTERNAL_CHAT_MODEL`, at `ONTOLOGY_INTERNAL_BASE_URL`: Ollama, or any OpenAI-compatible address such as vLLM; empty means the Ollama address). A source with no confirmed grade counts as Restricted. With no internal model, the request is refused (403 `model_not_allowed`), never sent anywhere else. Leave the limit unset and nothing changes. Also turn on `ONTOLOGY_DATA_GRADES=1`: without it no grade can be confirmed, so every source counts as Restricted.
+
+A build, a Playground chat question, a definition draft, a claim check and an evaluation run use the project's grade, the highest among its sources. A Playground SQL question uses the grade of the source it asks. Embeddings do not go through the router: Ollama counts as on-premises, and an external embedding address (`ONTOLOGY_EMBED_PROVIDER=openai` with an external base URL) is refused for data above the limit (403 `embedding_not_allowed`; a build is refused before it starts). An embedding address equal to the internal address is allowed.
+
+Known limit: while a build or a SQL question runs, other model calls on the same machine that carry no grade are judged by the highest grade in progress. They may go to the internal model although their own data would be allowed outside, never the other way round. Every refusal is written to the audit log as `model.refused` (grade, limit, reason and what was refused). Settings has a "Data-grade routing" group, and Status, `onto status` and `onto doctor` show the limit, the internal model and warnings (data grades off, no internal model, external embeddings, invalid limit).
 
 ## Reference
 
@@ -1049,6 +1055,10 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_KORDOC_TIMEOUT` | `300` | Seconds per document (kordoc always runs offline). |
 | `ONTOLOGY_DOC_TABLE_MAX_ROWS` | `200` | Rows a CSV/TSV document keeps. |
 | `ONTOLOGY_DATA_GRADES` | `0` | `1` grades every source at build time and shows the grade on the Sources page, in `onto source list` and in the API (see [Data grades](#data-grades)). Off: nothing changes anywhere. |
+| `ONTOLOGY_EXTERNAL_MAX_GRADE` | unset (off) | Highest data grade the external chat model may receive: `O`, `S`, `C` or `R`. Higher grades go to the internal model, or are refused (403 `model_not_allowed`) when none is set. An invalid value counts as `O`. See [Model routing by data grade](#model-routing-by-data-grade). |
+| `ONTOLOGY_INTERNAL_CHAT_MODEL` | empty | Name of the internal chat model for data above the limit. |
+| `ONTOLOGY_INTERNAL_BASE_URL` | empty (Ollama address + `/v1`) | OpenAI-compatible base URL of the internal model (vLLM, LM Studio, Ollama), including `/v1`. |
+| `ONTOLOGY_INTERNAL_API_KEY` | empty | Its API key, if it needs one. Type it into `.env` yourself. |
 | `ONTOLOGY_DOC_MAX_BYTES` | `52428800` (50 MB) | Largest CSV/TSV, text, Markdown, HTML or `.doc` document the native readers accept; larger files fail with `FILE_TOO_LARGE`. |
 | `ONTOLOGY_SQL_TRANSLATE` | `1` | Playground SQL: an English answer to a Korean question is translated into Korean by the chat provider (one call, 30 s limit; the original is kept; answers over 1500 characters or a translation cut at its token budget stay in English). `0` turns it off. |
 | `ONTOLOGY_SQL_MAX_TOOL_CALLS` | `12` | Tool calls the engine's ReAct SQL agent may make per question (each one a chat call that resends the whole transcript); exported as the engine's `TEXT_TO_SQL_REACT_MAX_TOOL_CALLS` (engine default 24) unless you set that yourself. |

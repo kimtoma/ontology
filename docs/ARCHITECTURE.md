@@ -738,6 +738,35 @@ large for the command line. `expand_model_profile` also raises the engine's
 Embeddings (`EMBED_*`) go directly to Ollama or to the OpenAI-compatible base URL. The
 router redacts upstream error bodies (keys, bearer tokens) and caps their size.
 
+**Routing by data grade (`ontology/model_route.py`).** With `ONTOLOGY_EXTERNAL_MAX_GRADE`
+set (`Settings.model_routing`; an invalid value is `O`) the router decides per request which
+model may see the data: `decide(grade, settings)` returns `external` when the grade ranks at
+or below the ceiling, `internal` when it ranks above and an internal model is configured
+(`ONTOLOGY_INTERNAL_CHAT_MODEL`; a second `OpenAIProvider(name="internal")` in the
+`Registry`, at `ONTOLOGY_INTERNAL_BASE_URL`, default the Ollama endpoint's `/v1`), else
+`refuse` (403 `model_not_allowed`, nothing is sent). The request's grade comes from two
+signals, in this order. (1) The `X-Ontology-Data-Grade` header, which
+Ontology's own clients set from the project's or the source's grade (`playground/llm.py`,
+`graded()`); it is believed when accounts are off, or with accounts on only for the engine's
+bearer key or the local key (a signed-in session may not lower its own grade). (2) Scope
+markers, for callers that cannot send a header (the engine's LangChain client and the
+backend's SQL agent): `grade_scope()` writes `<home>/run/grade-scope/<pid>-<uuid>` while
+`run_build`, the ingest shim or a SQL question runs, and the router reads the highest grade
+among markers of live processes (`scoped_grade()`; dead pids are removed, an unreadable
+marker counts as `R`). No header and no marker is the top grade, `R`. Markers are
+process-wide, so a call without a grade during a build is judged at the build's grade: it
+may go internal needlessly, never external wrongly. The project grade is the highest
+effective grade among its sources (`project_grade()`: unconfirmed is `R`, no sources `O`,
+data grades off means `R`), a SQL question uses `source_grade()` of its target. The cache key
+includes the provider and its base URL, so an internal and an external answer never mix.
+Embeddings bypass the router: `embedding_allowed()` allows Ollama, an endpoint on the same
+origin as the internal address, and any grade at or below the ceiling; otherwise `run_build`,
+the ingest job and the playground's index, chat and checks routes refuse with
+`embedding_not_allowed` before any run row or model call. Each refusal is audited as
+`model.refused` (`ProjectContext.audit_refusal`; a build refused inside a step is recognised
+from its error text by `build_refusal()`). With routing off none of this reads or writes
+anything. Proof: `tests/test_model_routing_proof.py`.
+
 **Response cache (`web/providers/cache.py`).** Every chat call of a build passes the
 router, so it is the one place to cache: SQLite `<home>/cache/llm.db` (WAL, 0600, LRU to
 `ONTOLOGY_LLM_CACHE_MAX_MB`), keyed by sha256 of the canonical JSON of the cache format,
