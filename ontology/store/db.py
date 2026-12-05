@@ -2490,11 +2490,13 @@ class Store:
         *,
         expected: int | None,
         by: str,
+        require_latest: bool = False,
         project_id: str | None = None,
     ) -> bool:
         """Compare-and-set the project's published revision to *revision* inside the write
-        lock: False (nothing written) when approval is off or the published revision is no
-        longer *expected* (None: nothing published). Stamps ``published_at`` /
+        lock: False (nothing written) when approval is off, the published revision is no
+        longer *expected* (None: nothing published), or (*require_latest*, a publish) the
+        project has a revision newer than *revision*. Stamps ``published_at`` /
         ``published_by`` the first time a revision is published. Raises ``ValueError`` for
         a revision the project does not have."""
         pid = self._pid(project_id)
@@ -2516,6 +2518,12 @@ class Store:
                 is None
             ):
                 raise ValueError(f"unknown revision {revision}")
+            if require_latest:
+                latest = conn.execute(
+                    "SELECT max(revision) FROM ontology_snapshots WHERE project_id = ?", (pid,)
+                ).fetchone()[0]
+                if latest != revision:
+                    return False
             conn.execute("UPDATE projects SET published_revision = ? WHERE id = ?", (revision, pid))
             conn.execute(
                 "UPDATE ontology_snapshots SET published_at = ?, published_by = ? "

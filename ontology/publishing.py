@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ontology.store.db import ProjectStore, Snapshot, Store
+from ontology.store.db import ProjectStore, Store
 
 #: ``served_revision`` while approval is on and nothing is published yet: no revision has the
 #: number 0, so a consumer that reads it finds nothing, like an empty project.
@@ -54,6 +54,16 @@ class PublishRefused(Exception):
 
 
 @dataclass(frozen=True)
+class Creator:
+    """Who started the run that made *revision* (a revision without a recorded creator has
+    no ``Creator``)."""
+
+    revision: int
+    name: str | None
+    user_id: str | None
+
+
+@dataclass(frozen=True)
 class PublishState:
     """The project's publication state (read fresh from the store)."""
 
@@ -61,9 +71,12 @@ class PublishState:
     published: int | None  # the published revision (None: off, or nothing published yet)
     latest: int | None
     candidate: int | None  # the newest revision above ``published`` (approval on only)
-    creator: str | None  # who started the candidate's run (name)
+    creator: str | None  # who started the newest candidate's run (name)
     creator_user_id: str | None
-    base: int | None  # the published revision when the candidate was made
+    base: int | None  # the published revision when the newest candidate was made
+    #: the creators of every revision in (published, candidate], oldest first: publishing
+    #: the newest candidate publishes all of them
+    creators: tuple[Creator, ...] = ()
 
 
 def state(view: ProjectStore) -> PublishState:
@@ -71,18 +84,28 @@ def state(view: ProjectStore) -> PublishState:
     latest = view.latest_revision()
     if not approval:
         return PublishState(False, None, latest, None, None, None, None)
-    candidate = latest if latest is not None and latest > (published or 0) else None
-    snap: Snapshot | None = (
-        view.get_snapshot(candidate, with_model=False) if candidate is not None else None
+    floor = published or 0
+    if latest is None or latest <= floor:
+        return PublishState(True, published, latest, None, None, None, None)
+    unpublished = sorted(
+        (s for s in view.list_snapshots(limit=latest - floor) if s.revision > floor),
+        key=lambda s: s.revision,
+    )
+    newest = unpublished[-1]
+    creators = tuple(
+        Creator(s.revision, s.created_by, s.created_by_user_id)
+        for s in unpublished
+        if s.created_by or s.created_by_user_id
     )
     return PublishState(
         True,
         published,
         latest,
-        candidate,
-        snap.created_by if snap else None,
-        snap.created_by_user_id if snap else None,
-        snap.base_revision if snap else None,
+        newest.revision,
+        newest.created_by,
+        newest.created_by_user_id,
+        newest.base_revision,
+        creators,
     )
 
 
@@ -95,15 +118,23 @@ def served_revision(view: ProjectStore) -> int | None:
     return NOTHING_SERVED if published is None else published
 
 
-def _own(snap: PublishState, actor: Actor) -> bool:
-    if snap.creator_user_id:
-        return actor.user_id is not None and actor.user_id == snap.creator_user_id
-    return bool(snap.creator) and snap.creator == actor.name
+def _made(creator: Creator, actor: Actor) -> bool:
+    if creator.user_id:
+        return actor.user_id is not None and actor.user_id == creator.user_id
+    return bool(creator.name) and creator.name == actor.name
 
 
-def check_publish(view: ProjectStore, actor: Actor) -> Refusal | None:
-    """Why *actor* may not publish the newest candidate now (None: may)."""
-    st = state(view)
+def _own(st: PublishState, actor: Actor) -> bool:
+    """*actor* started the run of any revision that publishing would publish."""
+    return any(_made(c, actor) for c in st.creators)
+
+
+def check_publish(
+    view: ProjectStore, actor: Actor, st: PublishState | None = None
+) -> Refusal | None:
+    """Why *actor* may not publish the newest candidate now (None: may). *st* is a state
+    the caller already read."""
+    st = st or state(view)
     if not st.approval:
         return Refusal("approval_off", "publish approval is off for this project")
     if st.candidate is None:
@@ -111,7 +142,8 @@ def check_publish(view: ProjectStore, actor: Actor) -> Refusal | None:
     if _own(st, actor):
         return Refusal(
             "own_candidate",
-            "you started the run that made this revision: another owner must publish it",
+            "you started the run that made a revision waiting to be published: another owner "
+            "must publish it",
         )
     if st.base is not None and st.base > (st.published or 0):
         return Refusal(
@@ -127,20 +159,30 @@ def publish(
     actor: Actor,
     *,
     expected_published: int | None,
+    expected_candidate: int,
     audit: Audit | None = None,
 ) -> int:
-    """Publish the newest candidate: *expected_published* is the published revision the
-    caller saw (None: nothing published). Returns the new published revision; raises
-    :class:`PublishRefused` (``conflict`` when the pointer moved since the caller looked)."""
-    refusal = check_publish(view, actor)
+    """Publish the newest candidate. The caller names what it reviewed: the published
+    revision it saw (*expected_published*, None: nothing published) and the candidate
+    (*expected_candidate*); one state read decides everything, and the store re-checks
+    inside its write lock that the pointer is unchanged and the candidate is still the
+    project's latest revision. Returns the new published revision; raises
+    :class:`PublishRefused` (``conflict`` when anything moved since the caller looked)."""
+    st = state(view)
+    if not st.approval:
+        raise PublishRefused(Refusal("approval_off", "publish approval is off for this project"))
+    if st.candidate is None:
+        raise PublishRefused(Refusal("no_candidate", "there is no newer revision to publish"))
+    conflict = Refusal("conflict", "the project changed meanwhile: reload and retry")
+    if st.candidate != expected_candidate or st.published != expected_published:
+        raise PublishRefused(conflict)
+    refusal = check_publish(view, actor, st)
     if refusal is not None:
         raise PublishRefused(refusal)
-    st = state(view)
-    assert st.candidate is not None
-    if not view.set_published_revision(st.candidate, expected=expected_published, by=actor.name):
-        raise PublishRefused(
-            Refusal("conflict", "the published revision changed meanwhile: reload and retry")
-        )
+    if not view.set_published_revision(
+        st.candidate, expected=expected_published, by=actor.name, require_latest=True
+    ):
+        raise PublishRefused(conflict)
     if audit is not None:
         audit(
             "revision.publish",

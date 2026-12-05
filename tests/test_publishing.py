@@ -181,7 +181,9 @@ def test_enable_on_an_empty_project_serves_nothing(store, people):
     st = pub.state(view)
     assert st.candidate == 1 and st.published is None
     assert pub.served_revision(view) == pub.NOTHING_SERVED
-    assert pub.publish(view, ACTOR(people["bob"]), expected_published=None) == 1
+    assert (
+        pub.publish(view, ACTOR(people["bob"]), expected_published=None, expected_candidate=1) == 1
+    )
     assert pub.served_revision(view) == 1
 
 
@@ -206,12 +208,12 @@ def test_disable_clears_the_pointer_and_stamps_all(project, people):
 def test_publish_refusals_and_success(project, people):
     ann, bob, root = ACTOR(people["ann"]), ACTOR(people["bob"]), ACTOR(people["root"])
     with pytest.raises(pub.PublishRefused) as exc:
-        pub.publish(project, bob, expected_published=None)
+        pub.publish(project, bob, expected_published=None, expected_candidate=1)
     assert exc.value.code == "approval_off"
     pub.enable(project, ann, ON)
     assert pub.check_publish(project, bob).code == "no_candidate"
     with pytest.raises(pub.PublishRefused) as exc:
-        pub.publish(project, bob, expected_published=1)
+        pub.publish(project, bob, expected_published=1, expected_candidate=2)
     assert exc.value.code == "no_candidate"
 
     _save(project, ann)
@@ -224,7 +226,11 @@ def test_publish_refusals_and_success(project, people):
 
     audits = []
     got = pub.publish(
-        project, bob, expected_published=1, audit=lambda *a, **k: audits.append((a, k))
+        project,
+        bob,
+        expected_published=1,
+        expected_candidate=2,
+        audit=lambda *a, **k: audits.append((a, k)),
     )
     assert got == 2 and pub.served_revision(project) == 2
     first = project.get_snapshot(2, with_model=False)
@@ -241,7 +247,7 @@ def test_own_candidate_applies_to_admins_and_falls_back_to_the_name(project, peo
     # no user id on the candidate: the names are compared
     _save(project, pub.Actor("cli"))
     assert pub.check_publish(project, pub.Actor("cli")).code == "own_candidate"
-    assert pub.check_publish(project, root) is None
+    assert pub.check_publish(project, root).code == "own_candidate"  # r2 is still unpublished
     assert pub.check_publish(project, pub.Actor("cli", "usr_x")).code == "own_candidate"
     assert pub.check_publish(project, pub.Actor("someone", "usr_x")) is None
 
@@ -250,17 +256,17 @@ def test_publish_refuses_a_candidate_made_before_a_restore(project, people):
     ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
     pub.enable(project, ann, ON)  # published r1
     _save(project, ann)  # r2 candidate (base 1)
-    pub.publish(project, bob, expected_published=1)  # published r2
+    pub.publish(project, bob, expected_published=1, expected_candidate=2)  # published r2
     _save(project, ann)  # r3 candidate on published r2 (base 2)
     pub.restore(project, 1, bob)  # back to r1
     assert pub.state(project).candidate == 3
     assert pub.check_publish(project, bob).code == "base_changed"
     with pytest.raises(pub.PublishRefused) as exc:
-        pub.publish(project, bob, expected_published=1)
+        pub.publish(project, bob, expected_published=1, expected_candidate=3)
     assert exc.value.code == "base_changed"
     # a new build makes a new candidate that can be published
     _save(project, ann)
-    assert pub.publish(project, bob, expected_published=1) == 4
+    assert pub.publish(project, bob, expected_published=1, expected_candidate=4) == 4
 
 
 def test_publish_conflict_when_the_pointer_moved(project, people):
@@ -268,7 +274,7 @@ def test_publish_conflict_when_the_pointer_moved(project, people):
     pub.enable(project, ann, ON)
     _save(project, ann)
     with pytest.raises(pub.PublishRefused) as exc:
-        pub.publish(project, bob, expected_published=None)  # the caller saw a stale pointer
+        pub.publish(project, bob, expected_published=None, expected_candidate=2)  # stale pointer
     assert exc.value.code == "conflict"
     assert project.get_publish_state() == (True, 1)
     # the store's compare-and-set itself
@@ -282,7 +288,7 @@ def test_first_publication_is_stamped_once(project, people):
     ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
     pub.enable(project, ann, ON)
     _save(project, ann)
-    pub.publish(project, bob, expected_published=1)
+    pub.publish(project, bob, expected_published=1, expected_candidate=2)
     stamped = project.get_snapshot(2, with_model=False)
     pub.restore(project, 1, ann)
     pub.restore(project, 2, ann)  # re-published by a restore: not a first publication
@@ -301,7 +307,9 @@ def test_restore_rules(project, people):
     pub.enable(project, ann, ON)
     _save(project, ann)
     _save(project, ann)
-    pub.publish(project, bob, expected_published=1)  # r3 published; r2 was never published
+    pub.publish(
+        project, bob, expected_published=1, expected_candidate=3
+    )  # r3 published; r2 was never published
     for target, code in ((3, "already_published"), (2, "not_restorable"), (9, "not_restorable")):
         with pytest.raises(pub.PublishRefused) as exc:
             pub.restore(project, target, bob)
@@ -371,3 +379,55 @@ def test_cli_creator_is_cli_or_the_as_user(store, people, monkeypatch):
     }
     monkeypatch.setattr(cli, "_as_ref", "ghost@example.com")
     assert cli._creator(view)["created_by"] == "cli"
+
+
+# --- own-candidate covers every unpublished revision; publish decides on one state ------
+
+
+def test_a_creator_of_any_unpublished_revision_may_not_publish(project, people, store):
+    ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
+    carol = people["accounts"].create_user("carol@example.com")
+    people["accounts"].add_member(project.id, carol.id, "owner")
+    pub.enable(project, ann, ON)  # published r1
+    _save(project, ann)  # r2 by ann
+    _save(project, bob)  # r3 by bob
+    st = pub.state(project)
+    assert st.candidate == 3 and st.creator == bob.name
+    assert [(c.revision, c.user_id) for c in st.creators] == [(2, ann.user_id), (3, bob.user_id)]
+    assert pub.check_publish(project, ann).code == "own_candidate"  # r2 is hers
+    assert pub.check_publish(project, bob).code == "own_candidate"
+    assert pub.check_publish(project, ACTOR(carol)) is None
+    got = pub.publish(project, ACTOR(carol), expected_published=1, expected_candidate=3)
+    assert got == 3
+
+
+def test_revisions_without_a_creator_block_nobody(project, people):
+    ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
+    pub.enable(project, ann, ON)
+    _save(project)  # r2, no creator recorded
+    _save(project, bob)  # r3
+    assert [c.revision for c in pub.state(project).creators] == [3]
+    assert pub.check_publish(project, ann) is None
+    assert pub.check_publish(project, bob).code == "own_candidate"
+
+
+def test_publish_refuses_when_a_newer_candidate_appeared(project, people):
+    ann, bob = ACTOR(people["ann"]), ACTOR(people["bob"])
+    pub.enable(project, ann, ON)
+    _save(project, ann)  # r2: what bob reviewed
+    _save(project, ann)  # r3 appeared after he looked
+    with pytest.raises(pub.PublishRefused) as exc:
+        pub.publish(project, bob, expected_published=1, expected_candidate=2)
+    assert exc.value.code == "conflict"
+    assert project.get_publish_state() == (True, 1)
+
+
+def test_the_store_publish_refuses_a_revision_that_is_no_longer_the_latest(project, people):
+    pub.enable(project, ACTOR(people["ann"]), ON)
+    _save(project)
+    _save(project)
+    assert project.set_published_revision(2, expected=1, by="x", require_latest=True) is False
+    assert project.get_publish_state() == (True, 1)
+    assert project.set_published_revision(3, expected=1, by="x", require_latest=True) is True
+    # a restore does not need the latest
+    assert project.set_published_revision(1, expected=3, by="x") is True
