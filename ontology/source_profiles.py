@@ -344,13 +344,31 @@ def record(
     lineage: dict[str, Any],
     *,
     what: str,
-) -> None:
+) -> bool:
     """Store the profile and lineage of a source; any failure is logged (class name only)
-    and ignored."""
+    and ignored. Returns whether it was stored."""
     try:
         store.set_source_profile(source_id, profile, lineage)
     except Exception as exc:  # noqa: BLE001 - never fail a build
         logger.warning("  profile of %s not recorded (%s)", what, type(exc).__name__)
+        return False
+    return True
+
+
+def stamp(store: Any, source_id: str, load_key: str | None, *, what: str) -> None:
+    """Mark the stored profile as coming from the load identified by *load_key* (the
+    manifest stamp of that load). Best effort."""
+    try:
+        store.stamp_source_profile(source_id, load_key)
+    except Exception as exc:  # noqa: BLE001 - never fail a build
+        logger.warning("  profile of %s not stamped (%s)", what, type(exc).__name__)
+
+
+def is_stale(stored: Mapping[str, Any], current_load: str | None) -> bool:
+    """True when the stored profile was taken from an earlier load than the source's latest
+    successful one (*current_load*: its manifest stamp): the files changed while data grades
+    were off, or a later load did not store a profile."""
+    return ((stored.get("lineage") or {}).get("load_key")) != current_load
 
 
 def visible(
@@ -398,8 +416,10 @@ __all__ = [
     "aggregate_sql",
     "identifier_like",
     "orderable",
+    "is_stale",
     "profile_tables",
     "scalar_type",
+    "stamp",
     "record",
     "storage_rule",
     "top_sql",

@@ -452,3 +452,30 @@ def test_v20_database_upgrades_and_keeps_data(store, tmp_path):
     assert store.get_source_profile(src.id) is None
     store.set_source_profile(src.id, {"tables": {}}, None)
     assert store.get_source_profile(src.id)["lineage"] is None
+
+
+def test_a_profile_goes_stale_when_a_build_without_grades_replaces_the_files(
+    env, monkeypatch, tmp_path
+):
+    settings, store, client, calls = env
+    _csv(tmp_path / "files")
+    _real_loader(monkeypatch)
+    src = store.get_source("demo")
+
+    def run(grades: str):
+        monkeypatch.setenv("ONTOLOGY_DATA_GRADES", grades)
+        jobs.run_structured(
+            "demo", settings=Settings.from_env(), store=store, client=client, resume=False
+        )
+        return store.get_source_profile(src.id), store.get_file_manifest_stamp(src.id)
+
+    row, stamp = run("1")
+    assert stamp and not source_profiles.is_stale(row, stamp)
+    row, stamp = run("0")  # grades off: a new load, no profile written
+    assert source_profiles.is_stale(row, stamp)
+    (tmp_path / "files" / "people.csv").write_text("id\n1\n2\n")
+    row, stamp = run("0")
+    assert source_profiles.is_stale(row, stamp)
+    row, stamp = run("1")  # grades on again: rebuilt from the new files
+    assert not source_profiles.is_stale(row, stamp)
+    assert row["profile"]["tables"]["people"]["rows"] == 2

@@ -518,15 +518,18 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
     invalidated: dict[str, Any] = {}
     sampled: dict[str, tuple[list[str], list[tuple]]] = {}
     extra: dict[str, Any] = {}
+    profiled: list[bool] = []  # whether this load stored a profile (see the stamp below)
     if ctx.settings.data_grades:  # data grades: sample rows only for the detection below
         extra["on_sample"] = lambda table, names, rows: sampled.__setitem__(table, (names, rows))
         extra["sample_rows"] = source_grading.SAMPLE_ROWS
         if ctx.source.id:
-            extra["on_profile"] = lambda plans, duck: source_profiles.record(
-                ctx.store,
-                ctx.source.id,
-                *source_profiles.profile_tables(plans, duck, samples=sampled),
-                what=ctx.source.name,
+            extra["on_profile"] = lambda plans, duck: profiled.append(
+                source_profiles.record(
+                    ctx.store,
+                    ctx.source.id,
+                    *source_profiles.profile_tables(plans, duck, samples=sampled),
+                    what=ctx.source.name,
+                )
             )
     report = load_files_to_postgres(
         files,
@@ -536,7 +539,9 @@ def _step_load(ctx: _Ctx) -> dict[str, Any]:
         on_changes=lambda changes: _invalidate_semantic(ctx, changes, invalidated),
         **extra,
     )
-    ctx.store.set_file_manifest(ctx.source.id, report.manifest)
+    stamp = ctx.store.set_file_manifest(ctx.source.id, report.manifest)
+    if profiled and profiled[-1]:  # the stored profile belongs to the load just recorded
+        source_profiles.stamp(ctx.store, ctx.source.id, stamp, what=ctx.source.name)
     if ctx.settings.data_grades and ctx.source.id:
         _grade_files(ctx, report, sampled)
     sampled.clear()

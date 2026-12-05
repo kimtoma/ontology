@@ -8,7 +8,11 @@ on): a Term whose column attribute has ``source_column == "<schema>.<table>.<col
 sources use schema ``public``; database table keys already carry their schema), plus the
 document concepts folded into that Term and those aligned with it. Foreign keys the engine
 inferred (``semantic_fk`` properties) are merged as ``references`` with ``inferred: true``
-unless a declared one exists for the column. Only file names reach the answer (never a path)."""
+unless a declared one exists for the column. Only file names reach the answer (never a path).
+
+The grade findings (``grade.findings.columns``) are merged into the column rows for every source
+kind; findings with no row come back as ``flagged_elsewhere``. A profile taken from an earlier
+load than the source's latest successful one answers ``tables: [], unavailable: "stale"``."""
 
 from __future__ import annotations
 
@@ -32,6 +36,19 @@ def _columns_of(
     return [
         {"name": name, **({"type": c["type"]} if "type" in c else {})} for name, c in stored.items()
     ]
+
+
+def _merge_finding(col: dict[str, Any], table: str, findings: list[dict[str, Any]]) -> None:
+    """Give *col* the grade and rule the source's grade findings recorded for it (a rule mask
+    the profile already carries wins) and remove the finding from *findings*. A database
+    finding may name the table with or without its schema."""
+    short = table.rsplit(".", 1)[-1]
+    for i, f in enumerate(findings):
+        if f.get("column") == col["name"] and f.get("table") in (table, short):
+            if col.get("masked") != "rule":
+                col["grade"], col["rule"] = f["grade"], f["rule"]
+            del findings[i]
+            return
 
 
 def _concept(local: str, label: str, kind: str) -> dict[str, str]:
@@ -106,6 +123,8 @@ def profile_answer(
     stored = view.get_source_profile(source.id)
     if stored is None:
         return {**head, "tables": [], "unavailable": "not_built"}
+    if source_profiles.is_stale(stored, view.get_file_manifest_stamp(source.id)):
+        return {**head, "tables": [], "unavailable": "stale"}
     lineage = (stored.get("lineage") or {}).get("tables") or {}
     visible = source_profiles.visible(stored.get("profile"), grade_row)
     names = [*visible, *(t for t in lineage if t not in visible)]
@@ -128,6 +147,7 @@ def profile_answer(
                 if p.source == kind and p.owner == source.name and p.source_column:
                     by_column[p.source_column] = _term_concepts(model, p.domain)
         inferred = _inferred(model, source.name, resolve)
+    findings = [dict(f) for f in ((grade or {}).get("findings") or {}).get("columns") or []]
     tables = []
     for table in names:
         entry = lineage.get(table) or {}
@@ -144,6 +164,7 @@ def profile_answer(
             if ref:
                 col["references"] = ref
             col["concepts"] = by_column.get(f"{prefix}{table}.{name}", [])
+            _merge_finding(col, table, findings)
             columns.append(col)
         shown = visible.get(table) or {}
         row: dict[str, Any] = {
@@ -157,6 +178,8 @@ def profile_answer(
             row["skipped"] = shown["skipped"]
         tables.append(row)
     out = {**head, "tables": tables}
+    if findings:  # flagged columns the answer has no row for keep the old flagged table
+        out["flagged_elsewhere"] = findings
     if (stored.get("lineage") or {}).get("unavailable"):
         out["unavailable"] = stored["lineage"]["unavailable"]
     return out

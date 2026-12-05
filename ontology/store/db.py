@@ -2227,13 +2227,41 @@ class Store:
             ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def set_file_manifest(self, source_id: str, manifest: dict[str, Any]) -> None:
+    def set_file_manifest(self, source_id: str, manifest: dict[str, Any]) -> str:
+        """Store the manifest of a successful load; returns its stamp (``updated_at``), which
+        identifies that load (a source profile is stamped with it, see
+        :meth:`stamp_source_profile`)."""
+        stamp = now_iso()
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO file_manifests (source_id, manifest_json, updated_at) "
                 "VALUES (?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET "
                 "manifest_json = excluded.manifest_json, updated_at = excluded.updated_at",
-                (source_id, json.dumps(manifest, ensure_ascii=False), now_iso()),
+                (source_id, json.dumps(manifest, ensure_ascii=False), stamp),
+            )
+        return stamp
+
+    def get_file_manifest_stamp(self, source_id: str) -> str | None:
+        """The stamp of the source's latest successful load, or ``None`` without one."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT updated_at FROM file_manifests WHERE source_id = ?", (source_id,)
+            ).fetchone()
+        return row["updated_at"] if row else None
+
+    def stamp_source_profile(self, source_id: str, stamp: str | None) -> None:
+        """Record in the stored lineage (``load_key``) which load the profile came from."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT lineage_json FROM source_profiles WHERE source_id = ?", (source_id,)
+            ).fetchone()
+            if row is None:
+                return
+            lineage = json.loads(row["lineage_json"]) if row["lineage_json"] else {}
+            lineage["load_key"] = stamp
+            conn.execute(
+                "UPDATE source_profiles SET lineage_json = ? WHERE source_id = ?",
+                (json.dumps(lineage, ensure_ascii=False), source_id),
             )
 
     def get_source_profile(self, source_id: str) -> dict[str, Any] | None:

@@ -424,3 +424,74 @@ def test_cli_korean_masked_word(isolated_env, monkeypatch, tmp_path):
     res = runner.invoke(cli_app, ["source", "profile", "cli"])
     assert res.exit_code == 0, res.output
     assert "가려짐" in res.output and "어디서 왔나" in res.output
+
+
+def _db_source(env):
+    src = env.beta.add_source(name="crm", kind="database", locator="postgres://u:p@h:5432/crm")
+    env.beta.set_source_profile(
+        src.id,
+        None,
+        {
+            "tables": {
+                "public.customers": {
+                    "origin": {"kind": "table"},
+                    "columns": {"id": {"type": "bigint"}, "name": {"type": "text"}},
+                }
+            }
+        },
+    )
+    return src
+
+
+def test_grade_findings_are_merged_into_database_columns(env):
+    src = _db_source(env)
+    env.beta.set_detected_grade(
+        src.id,
+        "C",
+        {
+            "columns": [
+                {"table": "customers", "column": "name", "grade": "C", "rule": "name"},
+                {"table": "gone", "column": "x", "grade": "R", "rule": "rrn"},
+            ]
+        },
+    )
+    body = _get(env.admin, "crm").json()
+    name = _col(body, "public.customers", "name")
+    assert (name["grade"], name["rule"]) == ("C", "name")
+    assert "grade" not in _col(body, "public.customers", "id")
+    # a flagged column the answer has no row for stays visible
+    assert body["flagged_elsewhere"] == [
+        {"table": "gone", "column": "x", "grade": "R", "rule": "rrn"}
+    ]
+
+
+def test_grade_findings_reach_files_columns_and_the_profile_rule_wins(env, tmp_path):
+    src, *_ = _files_source(env, tmp_path)
+    env.beta.set_detected_grade(
+        src.id,
+        "R",
+        {
+            "columns": [
+                {"table": "people", "column": "이메일", "grade": "R", "rule": "financial"},
+                {"table": "people", "column": "kind", "grade": "C", "rule": "name"},
+            ]
+        },
+    )
+    body = _get(env.admin).json()
+    mail = _col(body, "people", "이메일")
+    assert mail["masked"] == "rule" and mail["rule"] == "email" and mail["grade"] == "C"
+    kind = _col(body, "people", "kind")
+    assert (kind["grade"], kind["rule"]) == ("C", "name")
+    assert "flagged_elsewhere" not in body
+
+
+def test_a_profile_older_than_the_latest_load_is_stale(env, tmp_path):
+    src, *_ = _files_source(env, tmp_path)
+    assert "unavailable" not in _get(env.admin).json()  # no manifest yet: nothing to compare
+    stamp = env.beta.set_file_manifest(src.id, {})
+    stale = _get(env.admin).json()
+    assert stale["tables"] == [] and stale["unavailable"] == "stale"
+    env.beta.stamp_source_profile(src.id, stamp)
+    assert _get(env.admin).json()["tables"]
+    env.beta.set_file_manifest(src.id, {})  # a later load that stored no profile
+    assert _get(env.admin).json()["unavailable"] == "stale"

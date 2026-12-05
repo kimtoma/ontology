@@ -348,3 +348,17 @@ def test_cli_export_audits_run_start(isolated_env, monkeypatch):
     assert [(r["detail"], r["project_id"]) for r in rows] == [
         ({"kind": "export", "revision": 2, "format": "rdf", "actor": "cli", "via": "cli"}, pid)
     ]
+
+
+def test_source_profile_says_when_the_profile_is_stale(isolated_env, monkeypatch):
+    from ontology import cli
+
+    monkeypatch.setenv("ONTOLOGY_DATA_GRADES", "1")
+    _demo_source(isolated_env)
+    store = cli._store(cli._settings())
+    src = store.get_source("demo")
+    store.set_source_profile(src.id, {"tables": {}}, {"tables": {}})
+    store.set_file_manifest(src.id, {})  # a load newer than the profile
+    res = runner.invoke(app, ["source", "profile", "demo"])
+    assert res.exit_code == 0, res.output
+    assert "changed since this profile" in res.output

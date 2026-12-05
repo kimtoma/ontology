@@ -892,6 +892,8 @@ def sources_profile(
         reason = body.get("unavailable")
         if reason == "not_built":
             typer.echo(msg("profile.not_built", name=body["source"]))
+        elif reason == "stale":
+            typer.echo(msg("profile.stale", name=body["source"]))
         elif reason:
             typer.echo(msg("profile.unavailable", reason=reason))
         return

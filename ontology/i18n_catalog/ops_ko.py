@@ -52,13 +52,14 @@ MESSAGES: dict[str, str] = {
     "help.runs.cancel": "서비스가 실행 중인 실행을 취소합니다.",
     "help.sources.freshness": "마지막 빌드 뒤 바뀐 소스와 그 이유.",
     "help.sources.profile": (
-        "소스의 칼럼별 개수와 (확정된 공개·내부 소스는) 대표 값, 각 테이블이 어디서 왔는지, "
-        "칼럼이 쓰이는 개념을 보여 줍니다."
+        "소스의 컬럼별 개수와 (확정된 공개·내부 소스는) 대표 값, 각 테이블이 어디서 왔는지, "
+        "컬럼이 쓰이는 개념을 보여 줍니다."
     ),
     "help.sources.profile.name": "살펴볼 소스.",
     "profile.masked": "가려짐",
     "profile.not_built": "{name}: 아직 정보가 없습니다 (데이터 등급을 켠 채 소스를 빌드하세요).",
-    "profile.documents": "{name}: 문서 소스에는 칼럼이 없습니다.",
+    "profile.stale": "{name}: 소스가 바뀐 뒤 아직 다시 빌드하지 않았습니다.",
+    "profile.documents": "{name}: 문서 소스에는 컬럼이 없습니다.",
     "profile.db_no_values": "DB 소스는 값을 읽지 않습니다: 어디서 왔나와 쓰는 개념만 보입니다.",
     "profile.unavailable": "어디서 왔나를 알 수 없음: {reason}",
     "profile.skipped": "건너뜀 ({reason})",

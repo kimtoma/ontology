@@ -68,6 +68,7 @@ MESSAGES: dict[str, str] = {
     "help.sources.profile.name": "The source to describe.",
     "profile.masked": "masked",
     "profile.not_built": "{name}: no profile yet (build the source with data grades on).",
+    "profile.stale": "{name}: the source changed since this profile was taken; build it again.",
     "profile.documents": "{name}: a documents source has no columns.",
     "profile.db_no_values": "A database source's values are never read: lineage and concepts only.",
     "profile.unavailable": "lineage unavailable: {reason}",
