@@ -131,7 +131,9 @@ class Harness:
         self.app = web.create_app(
             settings,
             llm_transport=up.transport,
-            runs=RunManager(settings, jobs=lambda: {"build": self.build_job}),
+            runs=RunManager(
+                settings, jobs=lambda: {"build": self.build_job, "apply": self.apply_job}
+            ),
         )
         self.api = self.app.state.api
         self.api.settings = settings
@@ -190,15 +192,11 @@ class Harness:
 
         class Routed(BuildLLM):
             def structured(self, system, human, schema):
-                res = h.headerless(human[:40])
-                if res.status_code >= 400:  # what the engine reports for a refused call
-                    raise RuntimeError(res.json()["error"]["message"])
+                h.headerless(human[:40])  # a refused call is swallowed, as the real engine does
                 return super().structured(system, human, schema)
 
         def compile_(db, settings):
-            res = h.headerless("compile")
-            if res.status_code >= 400:
-                raise RuntimeError(res.json()["error"]["message"])
+            h.headerless("compile")  # a refused call is swallowed, as the real engine does
             return {"tables_compiled": 1}
 
         self.mp.setattr(jobs, "upstream_compile", compile_)
@@ -224,6 +222,21 @@ class Harness:
             ),
             writer=ClientWriter(fx["client"]),
             **kw,
+        )
+
+    def apply_job(self, store, settings, **kw):
+        from ontology.engine.apply import run_apply
+
+        self.writes = getattr(self, "writes", [])
+        harness = self
+
+        class Counting(ClientWriter):  # every patch_term makes the backend re-embed the Term
+            def patch_term(self, *a, **k):
+                harness.writes.append(a)
+                return super().patch_term(*a, **k)
+
+        return run_apply(
+            store, settings, client=self.fx["client"], writer=Counting(self.fx["client"]), **kw
         )
 
     def build(self):
@@ -414,8 +427,9 @@ def test_without_an_internal_model_every_request_is_refused_and_audited(make, wh
         assert "model_not_allowed" in res.text or "may not go to the external model" in res.text
     elif what == "eval":
         assert res["results"] and {r["reason"] for r in res["results"]} == {"model_not_allowed"}
-    else:  # build
-        assert res["status"] == "failed", res
+    else:  # build: refused up front, before any run row or step
+        assert res.status_code == 403 and res.json()["error"] == "model_not_allowed", res
+        assert not [s for s in h.api.store.project().list_runs(None) if s.status == "running"]
 
 
 # --- 5. external embeddings above the limit ---------------------------------------------------
@@ -566,3 +580,70 @@ def test_data_grade_without_snapshot_and_sources_is_public(make):
     with h.api.store._conn() as conn:
         conn.execute("DELETE FROM ontology_snapshots")
     assert model_route.data_grade(h.api.store, h.settings) == "O"
+
+
+# --- 10. apply and SQL embed through the backend: same guard as a build ----------------------
+
+
+def test_apply_with_external_embeddings_is_refused_before_anything_runs(make):
+    h, up = make(embed_provider="openai")
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    runs_before = len(h.api.store.project().list_runs(None))
+    res = h.c.post(f"{API}/runs", json={"kind": "apply", "force": True})
+    assert res.status_code == 403 and res.json()["error"] == "embedding_not_allowed", res.text
+    assert getattr(h, "writes", []) == [] and up.calls == [] and h.embed.calls == []
+    assert len(h.api.store.project().list_runs(None)) == runs_before  # no run row, no step
+    rows = h.refused_rows()
+    assert [r["detail"]["what"] for r in rows] == ["apply"], rows
+    assert rows[0]["detail"]["reason"] == "external_embeddings"
+
+
+def test_apply_below_the_limit_or_with_local_embeddings_still_runs(make):
+    h, _ = make(embed_provider="openai")
+    h.grade(**{"hanbit": "S", "hanbit-docs": "S"})
+    res = h.c.post(f"{API}/runs", json={"kind": "apply", "force": True})
+    assert res.status_code == 202, res.text
+
+
+def test_apply_after_a_removed_source_uses_the_snapshot_grade(make):
+    h, _ = make(embed_provider="openai")
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    view = h.api.store.project()
+    view.delete_source(view.get_source("hanbit").id)
+    res = h.c.post(f"{API}/runs", json={"kind": "apply", "force": True})
+    assert res.status_code == 403 and res.json()["error"] == "embedding_not_allowed", res.text
+
+
+def test_sql_with_external_embeddings_is_refused_and_audited(make):
+    h, up = make(embed_provider="openai")
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    res = h.sql()
+    assert res.status_code == 403 and res.json()["error"] == "embedding_not_allowed", res.text
+    assert up.calls == [] and h.embed.calls == []
+    rows = h.refused_rows()
+    assert [r["detail"]["what"] for r in rows] == ["sql"], rows
+    assert rows[0]["detail"]["reason"] == "external_embeddings"
+
+
+def test_sql_of_a_public_source_with_external_embeddings_is_allowed(make):
+    h, _ = make(embed_provider="openai")
+    h.grade(**{"hanbit": "S", "hanbit-docs": "S"})
+    assert h.sql().status_code == 200
+
+
+def test_build_refusal_up_front_uses_the_routers_sentence_and_makes_no_call(make):
+    from ontology import model_route
+
+    h, up = make(internal_chat_model="", internal_base_url="", internal_api_key="")
+    h.grade(**{"hanbit": "C", "hanbit-docs": "S"})
+    runs_before = len(h.api.store.project().list_runs(None))
+    with pytest.raises(jobs.JobError) as err:
+        h.build_job(h.api.store.project(), h.settings)
+    route = model_route.decide("C", h.settings)
+    assert str(err.value).startswith("model_not_allowed: ")
+    assert model_route.model_refusal(route, h.settings) in str(err.value)
+    assert up.calls == [] and len(h.api.store.project().list_runs(None)) == runs_before
+    router_says = h.headerless().json()["error"]["message"]
+    assert router_says == model_route.model_refusal(  # header-less, no scope: Restricted
+        model_route.decide("R", h.settings), h.settings
+    )

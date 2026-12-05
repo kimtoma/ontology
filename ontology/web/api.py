@@ -979,12 +979,18 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 after=after_run if api.settings.model_routing else None,
             )
         except RunStartError as exc:
-            if str(exc).startswith("embedding_not_allowed:"):  # refused before any run row
-                grade = model_route.project_grade(ctx.store, api.settings)
-                ctx.audit_refusal(api.settings, grade, "embedding_not_allowed", "build")
+            refused = str(exc).split(":", 1)[0]
+            if refused in model_route.REFUSAL_TYPES and req.kind in ("build", "apply"):
+                # refused before any run row (the engine's preflight)
+                grade = (
+                    model_route.data_grade(ctx.store, api.settings)
+                    if req.kind == "apply"
+                    else model_route.project_grade(ctx.store, api.settings)
+                )
+                ctx.audit_refusal(api.settings, grade, refused, req.kind)
                 raise ApiError(
                     403,
-                    "embedding_not_allowed",
+                    refused,
                     mask(str(exc).split(":", 1)[1].strip()),
                     **model_route.refusal_error_fields(api.settings, grade),
                 ) from exc

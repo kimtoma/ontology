@@ -380,12 +380,16 @@ def _routes(
         sources registered now plus those only the latest snapshot still holds."""
         return model_route.data_grade(view, api.settings)
 
-    def require_embeddable(ctx: ProjectContext) -> str:
-        """The project's data grade; 403 ``embedding_not_allowed`` (audited as
-        ``model.refused``) when its content may not go to the configured embedding endpoint."""
-        grade = data_grade(ctx.store)
+    def require_embeddable(
+        ctx: ProjectContext, grade: str | None = None, what: str = "chat"
+    ) -> str:
+        """The data grade (the project's unless *grade* is given); 403
+        ``embedding_not_allowed`` (audited as ``model.refused``) when its content may not go
+        to the configured embedding endpoint."""
+        if grade is None:
+            grade = data_grade(ctx.store)
         if not model_route.embedding_allowed(grade, api.settings):
-            ctx.audit_refusal(api.settings, grade, "embedding_not_allowed", "chat")
+            ctx.audit_refusal(api.settings, grade, "embedding_not_allowed", what)
             raise ApiError(
                 403,
                 "embedding_not_allowed",
@@ -685,11 +689,13 @@ def _routes(
         ctx.require("playground.ask")
         target_db = sql_target(ctx.store, body.source)
         payload: dict[str, Any] = {"question": body.question, "target_db": target_db}
+        grade = sql_grade(ctx.store, target_db)
+        # the backend's retriever embeds the question at its own embedding endpoint
+        require_embeddable(ctx, grade, "sql")
         # held until the stream ends or the client leaves (cleanup), or released below
         release = sql_slots.take(api.settings.sql_concurrency)
         # the backend's own model calls come back to /v1 without a header: they count as
         # the grade of the target source for as long as the stream (or its cleanup) lives
-        grade = sql_grade(ctx.store, target_db)
         held = ExitStack()
         held.enter_context(model_route.grade_scope(api.settings, grade))
 

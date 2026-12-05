@@ -457,12 +457,8 @@ def build_router(
         return _cli_answer(chat, resp, name, cached=False)
 
     def _refuse(route: model_route.Route) -> Response:
-        names = {"O": "Public", "S": "Internal", "C": "Confidential", "R": "Restricted"}
         ceiling = settings.external_ceiling
-        message = (
-            f"data graded {names[route.grade]} may not go to the external model "
-            f"(limit: {names[ceiling]}) and no internal model is configured"
-        )
+        message = model_route.model_refusal(route, settings)
         logger.warning(
             "model routing refused a call: grade=%s limit=%s reason=%s",
             route.grade,
@@ -474,8 +470,7 @@ def build_router(
                 403,
                 "model_not_allowed",
                 message,
-                "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise "
-                "ONTOLOGY_EXTERNAL_MAX_GRADE",
+                model_route.MODEL_REFUSAL_HINT,
             )
         )
 

@@ -185,6 +185,23 @@ def _origin(url: str) -> tuple[str, str, int | None] | None:
     return parts.scheme.lower(), host, port
 
 
+def model_refusal(route: Route, settings: Settings) -> str:
+    """The sentence for a refused chat call (the router's error message and a build's
+    ``model_not_allowed:`` error)."""
+    label = GRADE_LABELS.get(route.grade, route.grade)
+    limit = GRADE_LABELS.get(settings.external_ceiling, settings.external_ceiling)
+    return (
+        f"data graded {label} may not go to the external model (limit: {limit}) "
+        "and no internal model is configured"
+    )
+
+
+#: The remedy that goes with :func:`model_refusal`.
+MODEL_REFUSAL_HINT = (
+    "set ONTOLOGY_INTERNAL_CHAT_MODEL (an on-prem model) or raise ONTOLOGY_EXTERNAL_MAX_GRADE"
+)
+
+
 def embedding_allowed(grade: str, settings: Settings) -> bool:
     """May project content of *grade* be embedded? Embeddings bypass the router: Ollama counts
     as on-premises, the openai endpoint is external unless it is the internal address."""
@@ -294,7 +311,7 @@ def routing_facts(settings: Settings, registry: Any = None) -> dict[str, Any] | 
 
 
 def refusal_detail(settings: Settings, grade: str, code: str, what: str) -> dict[str, str]:
-    """The ``model.refused`` audit detail: ``what`` is build, chat, sql, draft, verify or eval."""
+    """The ``model.refused`` audit detail: ``what`` is build, apply, chat, sql, draft, verify or eval."""
     return {
         "grade": normalize(grade),
         "limit": settings.external_ceiling,

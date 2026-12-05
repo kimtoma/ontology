@@ -29,6 +29,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from ontology import model_route
 from ontology.config import Settings
 from ontology.engine import align as align_job
 from ontology.engine import jobs, overlay
@@ -123,9 +124,18 @@ def run_apply(
     if store.latest_revision() is None:
         raise JobError("no ontology snapshot yet: run `uv run onto build` first", log_path=log_path)
     names = [WORKSPACE_LEASE, *(s.name for s in registered)]
+    # patching a Term makes the backend re-embed it: same guard as a build, on the grade of
+    # the latest snapshot's data (apply works on it)
+    grade = model_route.data_grade(store, settings)  # "" when routing is off
+    if not model_route.embedding_allowed(grade, settings):
+        raise JobError(
+            f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}",
+            log_path=log_path,
+        )
     with (
         jobs.hold_engine(store, APPLY_KIND, log_path=log_path),
         hold_sources(store, names, APPLY_KIND, log_path=log_path),
+        model_route.grade_scope(settings, grade),
     ):
         registered = jobs.verify_sources(store, registered, log_path=log_path)
         refuse_if_active(store, log_path=log_path)

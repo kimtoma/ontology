@@ -708,6 +708,13 @@ def run_build(
                 f"embedding_not_allowed: {model_route.embedding_refusal(grade, settings)}",
                 log_path=log_path,
             )
+        route = model_route.decide(grade, settings)
+        if route.target == "refuse":
+            # the engine swallows refused model calls and falls back: refuse up front instead
+            raise JobError(
+                f"model_not_allowed: {model_route.model_refusal(route, settings)}",
+                log_path=log_path,
+            )
     with (
         jobs.hold_engine(store, BUILD_KIND, log_path=log_path),
         hold_sources(store, names, BUILD_KIND, log_path=log_path),

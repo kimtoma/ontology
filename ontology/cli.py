@@ -814,6 +814,7 @@ def apply_decisions(
             project=store.id,
         )
     except (jobs.JobError, BackendError) as exc:
+        _audit_apply_refusal(settings, store, str(exc))
         hint = f"\nlog: {exc.log_path}" if getattr(exc, "log_path", None) else ""
         _fail(f"apply failed: {exc}{hint}")
     except Exception as exc:  # noqa: BLE001 - one clean line; ONTOLOGY_DEBUG=1 re-raises
@@ -955,6 +956,23 @@ def _audit_build_refusal(settings, view, run_id, message: str = "") -> None:
                 detail=model_route.refusal_detail(settings, found[1], found[0], "build"),
             )
     except Exception:  # noqa: BLE001 - the build failure itself is what the user sees
+        pass
+
+
+def _audit_apply_refusal(settings, view, message: str) -> None:
+    """Audit ``model.refused`` (what: apply) when the embedding guard refused this apply."""
+    from ontology import model_route
+
+    if not message.startswith("embedding_not_allowed:"):
+        return
+    try:
+        grade = model_route.data_grade(view, settings)
+        _audit_to(view)(
+            "model.refused",
+            target="apply",
+            detail=model_route.refusal_detail(settings, grade, "embedding_not_allowed", "apply"),
+        )
+    except Exception:  # noqa: BLE001 - the apply failure itself is what the user sees
         pass
 
 
