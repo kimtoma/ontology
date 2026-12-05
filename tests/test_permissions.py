@@ -162,6 +162,14 @@ ROUTES = [
     # samples/try also needs runs.start and playground.manage: the same role (editor), pinned
     # by test_samples_try_permissions_share_one_role
     ("POST", f"{BETA}/eval/runs", None, "playground.manage"),
+    ("GET", f"{BETA}/ontology/publish", None, "project.read"),
+    (
+        "POST",
+        f"{BETA}/ontology/publish",
+        {"expected_published": None, "expected_candidate": 1},
+        "revisions.publish",
+    ),
+    ("POST", f"{BETA}/ontology/restore", {"revision": 1}, "revisions.publish"),
     ("GET", f"{BETA}/eval/runs", None, "playground.ask"),
     ("GET", f"{BETA}/eval/runs/evr_x", None, "playground.ask"),
     ("POST", f"{BETA}/eval/runs/evr_x/cancel", None, "playground.manage"),

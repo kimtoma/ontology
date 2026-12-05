@@ -970,9 +970,15 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
         def after_run(run_id: str) -> None:
             # grade routing refused a model call of the build: one audit row per run
-            found = model_route.build_refusal(ctx.store, api.settings, run_id)
-            if found is not None and req.kind == "build":
-                ctx.audit_refusal(api.settings, found[1], found[0], "build")
+            if api.settings.model_routing:
+                found = model_route.build_refusal(ctx.store, api.settings, run_id)
+                if found is not None and req.kind == "build":
+                    ctx.audit_refusal(api.settings, found[1], found[0], "build")
+            if req.kind in ("build", "apply"):
+                # a candidate made under publish approval: score it (and the published one)
+                from ontology.web.eval_api import auto_evaluate
+
+                auto_evaluate(api, ctx, run_id)
 
         try:
             run_id = api.runs.start(
@@ -980,7 +986,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 WORKSPACE,
                 call,
                 project=ctx.id,
-                after=after_run if api.settings.model_routing else None,
+                after=after_run,
             )
         except RunStartError as exc:
             refused = str(exc).split(":", 1)[0]
@@ -1434,6 +1440,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     from ontology.web.verify_api import add_verify_routes
 
     add_verify_routes(router, api, ctx_dep)
+
+    # publish approval: state, publish, restore (ontology/web/publish_api.py) ------------
+    from ontology.web.publish_api import add_publish_routes
+
+    add_publish_routes(router, api, ctx_dep)
 
     # batch evaluation of the claim check (ontology/web/eval_api.py) --------------------
     from ontology.web.eval_api import add_eval_routes

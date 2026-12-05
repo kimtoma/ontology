@@ -382,9 +382,24 @@ def ontology_revisions(
     if as_json:
         _json(body)
         return
+    approval = any("published" in r for r in body["revisions"])  # keys exist only while on
+
+    def mark(r: dict[str, Any]) -> str:
+        key = (
+            "published"
+            if r.get("published")
+            else "candidate"
+            if r.get("candidate")
+            else "was_published"
+            if r.get("was_published")
+            else ""
+        )
+        return msg(f"ops.revision_mark.{key}") if key else "-"
+
     rows = [
         (
             f"r{r['revision']}",
+            *((mark(r),) if approval else ()),
             (r["created_at"] or "-")[:19],
             r["run_id"],
             r.get("run_kind") or "-",
@@ -399,7 +414,46 @@ def ontology_revisions(
         typer.echo(msg("ops.no_snapshot"))
         return
     header = ("REVISION", "CREATED", "RUN", "KIND", "CLASSES", "INDIVIDUALS", "MERGED", "SOURCES")
+    if approval:
+        header = (header[0], "STATE", *header[1:])
     typer.echo(base._table(header, rows))
+
+
+@ontology_app.command("publish", help=msg("help.ontology.publish"))
+def ontology_publish(
+    expected: int = typer.Option(
+        None, "--expected", min=1, help=msg("help.ontology.publish.expected")
+    ),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    state = _guard(lambda: _local().call("GET", "/ontology/publish"), as_json=as_json)
+    candidate = (state.get("candidate") or {}).get("revision")
+    if state["approval"] and candidate is None and expected is None:
+        _error("no_candidate", msg("ops.no_candidate_to_publish"), 1)
+    payload = {
+        "expected_published": state["published_revision"],
+        "expected_candidate": expected if expected is not None else candidate,
+    }
+    body = _guard(lambda: _local().call("POST", "/ontology/publish", json=payload), as_json=as_json)
+    if as_json:
+        _json(body)
+        return
+    typer.echo(msg("ops.published", revision=body["published_revision"]))
+
+
+@ontology_app.command("restore", help=msg("help.ontology.restore"))
+def ontology_restore(
+    revision: int = typer.Argument(..., min=1, help=msg("help.ontology.restore.revision")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    body = _guard(
+        lambda: _local().call("POST", "/ontology/restore", json={"revision": revision}),
+        as_json=as_json,
+    )
+    if as_json:
+        _json(body)
+        return
+    typer.echo(msg("ops.restored", revision=body["published_revision"]))
 
 
 def _diff_section(title: str, part: dict[str, Any], label: Callable[[dict[str, Any]], str]) -> None:
@@ -1800,7 +1854,12 @@ def _project_rows(projects: list[dict[str, Any]], default: str | None = None) ->
         (
             ("* " if p["slug"] == default or p.get("default") else "  ") + p["slug"],
             p["name"],
-            f"r{p['latest_revision']}" if p["latest_revision"] else "-",
+            (f"r{p['latest_revision']}" if p["latest_revision"] else "-")
+            + (  # the keys exist only while publish approval is on
+                f" (published {'r' + str(p['published_revision']) if p['published_revision'] else '-'})"
+                if p.get("publish_approval")
+                else ""
+            ),
             str(p["sources"]),
             (
                 f"{p['last_build']['status']} {(p['last_build']['finished_at'] or '')[:19]}"
@@ -1848,6 +1907,14 @@ def project_show(
     if p["description"]:
         typer.echo(f"  {p['description']}")
     typer.echo(msg("ops.project_revision", revision=p["latest_revision"] or "-"))
+    if p.get("publish_approval"):  # the keys exist only while publish approval is on
+        typer.echo(
+            msg(
+                "ops.project_published",
+                published=f"r{p['published_revision']}" if p["published_revision"] else "-",
+                candidate=f"r{p['candidate_revision']}" if p["candidate_revision"] else "-",
+            )
+        )
     typer.echo(msg("ops.project_sources", sources=p["sources"]))
     build = p.get("last_build")
     typer.echo(
@@ -1896,6 +1963,33 @@ def project_rename(
         _json(body)
         return
     typer.echo(msg("ops.project_renamed", slug=body["slug"], name=body["name"]))
+
+
+@project_app.command("approval", help=msg("help.project.approval"))
+def project_approval(
+    ref: str = typer.Argument(..., metavar="PROJECT", help=msg("help.project.ref")),
+    state: str = typer.Argument(..., metavar="on|off", help=msg("help.project.approval.state")),
+    as_json: bool = _JSON,
+) -> None:
+    if state not in ("on", "off"):
+        _error("invalid_request", msg("ops.project_approval_bad_state"), 2)
+    body = _project_write(
+        "PATCH", f"/projects/{_project_seg(ref)}", {"publish_approval": state == "on"}
+    )
+    if as_json:
+        _json(body)
+        return
+    if state == "on":
+        published = body.get("published_revision")
+        typer.echo(
+            msg(
+                "ops.project_approval_on",
+                slug=body["slug"],
+                published=f"r{published}" if published else "-",
+            )
+        )
+    else:
+        typer.echo(msg("ops.project_approval_off", slug=body["slug"]))
 
 
 @project_app.command("archive", help=msg("help.project.archive"))

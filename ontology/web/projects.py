@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from ontology.store.db import (
     Project,
@@ -388,6 +388,7 @@ class ProjectPatch(BaseModel):
     slug: str | None = Field(None, min_length=1, max_length=40)
     name: str | None = Field(None, max_length=200)
     description: str | None = Field(None, max_length=2000)
+    publish_approval: StrictBool | None = None
 
 
 def _run_brief(run: Any) -> dict[str, Any] | None:
@@ -437,6 +438,22 @@ def project_dict(api: Api, project: Project) -> dict[str, Any]:
         "active": active,
         "api_base": f"/api/projects/{project.slug}",
     }
+
+
+def _switch_approval(api: Api, ctx: ProjectContext, enabled: bool) -> None:
+    """Switch publish approval on or off (a no-op when it already is so): 409 with the
+    refusal code when it cannot be switched on."""
+    from ontology import publishing
+    from ontology.web.publish_api import refusal_error
+
+    actor = publishing.Actor(ctx.actor, ctx.user_id)
+    try:
+        if enabled and not ctx.store.get_publish_state()[0]:
+            publishing.enable(ctx.store, actor, api.settings, audit=ctx.audit)
+        elif not enabled and ctx.store.get_publish_state()[0]:
+            publishing.disable(ctx.store, actor, audit=ctx.audit)
+    except publishing.PublishRefused as exc:
+        raise refusal_error(exc) from exc
 
 
 def _validation(exc: Exception) -> Any:
@@ -867,12 +884,17 @@ def build_router(api: Api, prefix: str) -> APIRouter:
             patch = ProjectPatch.model_validate(body)
         except ValidationError as exc:
             raise _validation(exc) from exc
+        if patch.publish_approval is not None:
+            _switch_approval(api, ctx, patch.publish_approval)
+        fields = patch.model_dump(exclude={"publish_approval"})
+        if all(v is None for v in fields.values()):
+            return project_dict(api, api.store.get_project(ctx.id) or ctx.project)
         before = ctx.slug
         project = rename_project(api, ctx, patch)
         ctx.audit(
             "project.rename",
             target=project.slug,
-            detail={k: v for k, v in patch.model_dump().items() if v is not None}
+            detail={k: v for k, v in fields.items() if v is not None}
             | ({"old_slug": before} if before != project.slug else {}),
         )
         return project_dict(api, project)

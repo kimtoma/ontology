@@ -81,6 +81,99 @@ def _row(item: dict[str, Any], found: dict[str, Any] | None, model: Any, ms: int
     }
 
 
+def refused_audit(api: Any, ctx: Any, revision: int) -> Callable[[], None]:
+    """What a run calls once when grade routing refuses its model (one audit row)."""
+
+    def record() -> None:
+        from ontology import model_route
+
+        # the grade of the revision the run scored (the published one with approval on)
+        grade = model_route.data_grade(ctx.store, api.settings, revision=revision)
+        ctx.audit_refusal(api.settings, grade, "model_not_allowed", "eval")
+
+    return record
+
+
+def begin(api: Any, ctx: Any, revision: int, *, follow: tuple[int, ...] = ()) -> dict[str, Any]:
+    """Register and start an evaluation run of *revision* for the project of *ctx*: 400
+    ``no_items``, 409 ``run_in_progress`` (ApiError). When it ends without being cancelled
+    the runs of *follow* (revisions) are started one after the other. Returns the run row."""
+    from ontology.web.api import ApiError
+
+    jobs = jobs_of(api)
+    store = ctx.store.evaluation()
+    with jobs.lock:  # a run being started registers under this lock before it commits
+        store.sweep(set(jobs.live))
+    total = len(store.list_items())
+    if total == 0:
+        raise ApiError(400, "no_items", "the evaluation set is empty")
+    run_id = new_run_id()
+    cancel = threading.Event()
+    # Register before the row is committed: a concurrent sweep must see the run as live.
+    with jobs.lock:
+        jobs.live[run_id] = (cancel, None)
+        try:
+            run = store.start_run(revision, total, ctx.actor, run_id=run_id)
+        except RunInProgress as exc:
+            jobs.live.pop(run_id, None)
+            raise ApiError(
+                409,
+                "run_in_progress",
+                "an evaluation run is already running",
+                run_id=exc.run_id,
+            ) from exc
+        except BaseException:
+            jobs.live.pop(run_id, None)
+            raise
+
+        def chain() -> None:
+            if not follow or cancel.is_set():
+                return
+            try:
+                begin(api, ctx, follow[0], follow=follow[1:])
+            except Exception as exc:  # noqa: BLE001 - a follow-up never fails the finished run
+                logger.info("follow-up evaluation of r%s not started (%s)", follow[0], exc)
+
+        thread = threading.Thread(
+            target=execute,
+            args=(api, ctx.store, run_id, revision, cancel, refused_audit(api, ctx, revision)),
+            kwargs={"then": chain},
+            name=f"eval-{run_id}",
+            daemon=True,
+        )
+        jobs.live[run_id] = (cancel, thread)
+    thread.start()
+    ctx.audit("eval.run.start", target=run["id"], detail={"revision": revision, "total": total})
+    return run
+
+
+def auto_evaluate(api: Any, ctx: Any, run_id: str) -> None:
+    """After a build or apply run of a project with publish approval on: when it made a
+    candidate and the project has evaluation items, evaluate the candidate (then the
+    published revision when it has no succeeded run yet). Never raises, never waits."""
+    from ontology.web.api import ApiError
+
+    try:
+        st = publishing.state(ctx.store)
+        if not st.approval or st.candidate is None:
+            return
+        snap = ctx.store.get_snapshot(st.candidate, with_model=False)
+        if snap is None or snap.run_id != run_id:
+            return
+        store = ctx.store.evaluation()
+        if not store.list_items():
+            return
+        follow: tuple[int, ...] = ()
+        if st.published is not None and store.latest_run(st.published, "succeeded") is None:
+            follow = (st.published,)
+        try:
+            begin(api, ctx, st.candidate, follow=follow)
+        except ApiError as exc:
+            logger.info("automatic evaluation of r%s skipped (%s)", st.candidate, exc.error)
+    except Exception:  # noqa: BLE001 - a follow-up must never fail the build or apply
+        logger.warning("automatic evaluation failed to start", exc_info=True)
+
+
 def execute(
     api: Any,
     view: Any,
@@ -88,6 +181,7 @@ def execute(
     revision: int,
     cancel: threading.Event,
     on_refused: Callable[[], None] | None = None,
+    then: Callable[[], None] | None = None,
 ) -> None:
     """The body of a run (blocking). Never raises: the run ends succeeded, failed or
     cancelled. *on_refused* is called once, when grade routing refuses the model."""
@@ -146,6 +240,8 @@ def execute(
         jobs = jobs_of(api)
         with jobs.lock:
             jobs.live.pop(run_id, None)
+        if then is not None:
+            then()
 
 
 def sample_eval_sets(api: Any, ctx: Any, requested: Any = None) -> list[str]:
@@ -182,18 +278,6 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
 
     def store_of(ctx: ProjectContext) -> Any:
         return ctx.store.evaluation()
-
-    def refused_audit(ctx: ProjectContext, revision: int) -> Callable[[], None]:
-        """What the run calls once when grade routing refuses its model (one audit row)."""
-
-        def record() -> None:
-            from ontology import model_route
-
-            # the grade of the revision the run scored (the published one with approval on)
-            grade = model_route.data_grade(ctx.store, api.settings, revision=revision)
-            ctx.audit_refusal(api.settings, grade, "model_not_allowed", "eval")
-
-        return record
 
     def swept(ctx: ProjectContext) -> Any:
         """The project's eval store after closing runs no job of this process works on."""
@@ -299,45 +383,32 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
         return out
 
     @router.post("/eval/runs", status_code=202)
-    def start_run(ctx: ProjectContext = Ctx) -> dict[str, Any]:
+    def start_run(
+        body: dict[str, Any] | None = Body(default=None), ctx: ProjectContext = Ctx
+    ) -> dict[str, Any]:
+        """Score a revision: the one consumers read (the latest, or the published one with
+        approval on). With approval on the body's ``revision`` may also name the newest
+        candidate (to compare it with the published one by hand)."""
         ctx.require("playground.manage")
-        store = swept(ctx)
+        swept(ctx)
         # the revision consumers read: the latest, or the published one with approval on
         head = publishing.served_head(ctx.store)
         revision = head.revision if head is not None else None
+        asked = (body or {}).get("revision")
+        if asked is not None:
+            st = publishing.state(ctx.store)
+            allowed = {st.published, st.candidate} - {None} if st.approval else set()
+            if isinstance(asked, bool) or asked not in allowed:
+                raise ApiError(
+                    400,
+                    "invalid_revision",
+                    "revision must be the published revision or the newest candidate "
+                    "(publish approval on)",
+                )
+            revision = asked
         if revision is None:
             raise ApiError(400, "not_built", "build the project first: there is no revision")
-        total = len(store.list_items())
-        if total == 0:
-            raise ApiError(400, "no_items", "the evaluation set is empty")
-        run_id = new_run_id()
-        cancel = threading.Event()
-        # Register before the row is committed: a concurrent sweep must see the run as live.
-        with jobs.lock:
-            jobs.live[run_id] = (cancel, None)
-            try:
-                run = store.start_run(revision, total, ctx.actor, run_id=run_id)
-            except RunInProgress as exc:
-                jobs.live.pop(run_id, None)
-                raise ApiError(
-                    409,
-                    "run_in_progress",
-                    "an evaluation run is already running",
-                    run_id=exc.run_id,
-                ) from exc
-            except BaseException:
-                jobs.live.pop(run_id, None)
-                raise
-            thread = threading.Thread(
-                target=execute,
-                args=(api, ctx.store, run_id, revision, cancel, refused_audit(ctx, revision)),
-                name=f"eval-{run_id}",
-                daemon=True,
-            )
-            jobs.live[run_id] = (cancel, thread)
-        thread.start()
-        ctx.audit("eval.run.start", target=run["id"], detail={"revision": revision, "total": total})
-        return {"run": run}
+        return {"run": begin(api, ctx, revision)}
 
     @router.get("/eval/runs")
     def list_runs(ctx: ProjectContext = Ctx) -> dict[str, Any]:

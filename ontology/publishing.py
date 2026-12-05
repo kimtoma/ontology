@@ -254,22 +254,28 @@ def can_enable(store: Store, project: Any, settings: Any) -> Refusal | None:
     """Why publish approval cannot be switched on (None: it can): accounts must be on and
     at least two distinct active people must own the project (members with the role owner,
     plus administrators, who are owners of every project). *project* has an ``id``."""
-    from ontology.store.accounts import Accounts
-
     if not settings.accounts_enabled:
         return Refusal("accounts_off", "publish approval needs accounts (ONTOLOGY_AUTH=accounts)")
-    accounts = Accounts(store)
-    owners = {u.id for u in accounts.list_users() if u.is_admin and u.active}
-    for member in accounts.list_members(project.id):
-        user = accounts.get(member["id"])
-        if member["role"] == "owner" and user is not None and user.active:
-            owners.add(user.id)
-    if len(owners) < 2:
+    if len(owners(store, project)) < 2:
         return Refusal(
             "needs_two_owners",
             "publish approval needs at least two people who own the project",
         )
     return None
+
+
+def owners(store: Store, project: Any) -> set[str]:
+    """The ids of the active people who own *project*: members with the role owner, plus
+    administrators (owners of every project)."""
+    from ontology.store.accounts import Accounts
+
+    accounts = Accounts(store)
+    found = {u.id for u in accounts.list_users() if u.is_admin and u.active}
+    for member in accounts.list_members(project.id):
+        user = accounts.get(member["id"])
+        if member["role"] == "owner" and user is not None and user.active:
+            found.add(user.id)
+    return found
 
 
 def enable(

@@ -296,6 +296,16 @@ class EvalStore:
             ).fetchone()
         return _run(row) if row else None
 
+    def latest_run(self, revision: int, status: str) -> dict[str, Any] | None:
+        """The project's newest run of *revision* with *status* (``succeeded``/``running``)."""
+        with self.store._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM eval_runs WHERE project_id = ? AND revision = ? AND status = ? "
+                "ORDER BY started_at DESC, id DESC LIMIT 1",
+                (self.project_id, revision, status),
+            ).fetchone()
+        return _run(row) if row else None
+
     def previous_succeeded(self, run: dict[str, Any]) -> dict[str, Any] | None:
         """The project's latest succeeded run that started before *run*."""
         with self.store._conn() as conn:

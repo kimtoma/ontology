@@ -40,11 +40,11 @@ uv run ontology doctor                               # `onto` is a short alias o
 uv run onto down                                     # stop the services (--containers: also Docker;
 #   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
-#   ontology revisions|diff|quality|concept|graph, runs show|logs|cancel, source freshness|grade,
+#   ontology revisions|diff|quality|concept|graph|publish|restore, runs show|logs|cancel, source freshness|grade,
 #   samples list|load|try, eval items|add|import|remove|sample|run|runs|show,
 #   exports list|show|get|zip, playground chat|sql|sparql|index,
 #   settings show|test|set|restart, agent tokens list|create|rotate|revoke, agent usage,
-#   project list|show|create|rename|archive|unarchive|delete,
+#   project list|show|create|rename|approval|archive|unarchive|delete,
 #   user create|list|disable|enable|link, member list|add|role|remove, audit
 #   (playground sql|sparql|index are CLI/API only, the web Playground is chat)
 #   (docs/GUIDE.md "The same from a terminal"; outside agents: POST /mcp, /agent/v1)
