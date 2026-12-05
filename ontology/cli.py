@@ -755,6 +755,7 @@ def build(
                 sources=source or None,
                 resume=resume,
                 project=store.id,
+                **_creator(store),
             )
     except (jobs.JobError, BackendError) as exc:
         _audit_build_refusal(settings, store, getattr(exc, "run_id", None), str(exc))
@@ -812,6 +813,7 @@ def apply_decisions(
             settings,
             force=force,
             project=store.id,
+            **_creator(store),
         )
     except (jobs.JobError, BackendError) as exc:
         _audit_apply_refusal(settings, store, str(exc))
@@ -924,6 +926,19 @@ def _run_detail(kind: str, **fields) -> dict:
     sources = fields.pop("sources", None)
     detail = {k: v for k, v in {"kind": kind, **fields}.items() if v not in (None, False)}
     return detail | ({"sources": list(sources)} if sources else {})
+
+
+def _creator(view) -> dict:
+    """``created_by`` / ``created_by_user_id`` for a job run by the CLI: ``cli``, or the
+    ``--as`` user (email and id), recorded on the snapshot the job makes."""
+    from ontology.store.accounts import Accounts
+    from ontology.store.db import root_store
+
+    email = _as_user()
+    user = Accounts(root_store(view)).by_email(email) if email else None
+    if user is None:
+        return {"created_by": "cli", "created_by_user_id": None}
+    return {"created_by": user.email, "created_by_user_id": user.id}
 
 
 def _tracked(view, detail: dict):

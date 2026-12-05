@@ -54,6 +54,7 @@ from ontology.engine import jobs
 from ontology.engine.client import BackendClient
 from ontology.engine.jobs import JobError, check_leases, hold_sources, short_error
 from ontology.store.db import (
+    BASE_FROM_PROJECT,
     LeaseLost,
     ProjectStore,
     Run,
@@ -262,8 +263,13 @@ class _Build:
         align_backends: align_job.AlignBackends | None,
         writer: Any,
         grade: str = "",
+        created_by: str | None = None,
+        created_by_user_id: str | None = None,
     ) -> None:
         self.settings = settings
+        #: who started the run (recorded on the snapshot it makes; publish approval)
+        self.created_by = created_by
+        self.created_by_user_id = created_by_user_id
         self.store = store
         self.run = run
         self.sources = sources
@@ -473,7 +479,14 @@ class _Build:
             self.model,
             with_grades=self.settings.data_grades,
         )
-        revision = self.store.save_snapshot(self.run.id, self.model, sources=sources)
+        revision = self.store.save_snapshot(
+            self.run.id,
+            self.model,
+            sources=sources,
+            created_by=self.created_by,
+            created_by_user_id=self.created_by_user_id,
+            base_revision=BASE_FROM_PROJECT,
+        )
         applied = self.mark_decisions(revision)
         counts = self.model.counts()
         logger.info(
@@ -686,6 +699,8 @@ def run_build(
     writer: Any = None,
     check_service: bool = True,
     project: str | None = None,
+    created_by: str | None = None,
+    created_by_user_id: str | None = None,
 ) -> BuildResult:
     """Build every source of the project into one snapshot (module docstring). *store* is
     the project's :class:`ProjectStore`, or a plain store with *project* (an id or slug;
@@ -743,6 +758,8 @@ def run_build(
             check_service=check_service,
             log_path=log_path,
             grade=grade,
+            created_by=created_by,
+            created_by_user_id=created_by_user_id,
         )
 
 
@@ -761,6 +778,8 @@ def _run_held(
     check_service: bool,
     log_path: Path,
     grade: str = "",
+    created_by: str | None = None,
+    created_by_user_id: str | None = None,
 ) -> BuildResult:
     client = client or BackendClient(settings.backend_url)
     if any(s.kind in STRUCTURED_KINDS for s in registered):
@@ -833,6 +852,8 @@ def _run_held(
         align_backends=align_backends,
         writer=writer,
         grade=grade,
+        created_by=created_by,
+        created_by_user_id=created_by_user_id,
     )
     build.reuse_concepts = reuse_concepts
     build.changed = changed

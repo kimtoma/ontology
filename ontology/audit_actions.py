@@ -49,6 +49,10 @@ AUDIT_ACTIONS: dict[str, str] = {
     "review.decide": "review",
     "review.undo": "review",
     "claim.verify": "verify",
+    # publish approval (ontology/publishing.py)
+    "revision.publish": "publishing",
+    "revision.restore": "publishing",
+    "project.publish_approval": "publishing",
     # evaluation
     "eval.item.add": "eval",
     "eval.item.import": "eval",

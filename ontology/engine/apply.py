@@ -111,6 +111,8 @@ def run_apply(
     writer: Any = None,
     force: bool = False,
     project: str | None = None,
+    created_by: str | None = None,
+    created_by_user_id: str | None = None,
 ) -> BuildResult:
     """Apply the review decisions of the project (*store* a project view, or a plain store
     with *project*; None = the default project) and save its next snapshot (module
@@ -172,6 +174,8 @@ def run_apply(
             align_backends=None,
             writer=writer
             or align_job.UpstreamTermWriter(settings, client, databases=_databases(registered)),
+            created_by=created_by,
+            created_by_user_id=created_by_user_id,
         )
         plan = [
             _Step("decisions", GLOBAL, lambda: _step_decisions(build)),

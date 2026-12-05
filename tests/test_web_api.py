@@ -252,7 +252,10 @@ def test_run_lifecycle_lock_and_sse(env, isolated_env):
     resp = c.post(f"{API}/runs", json={"kind": "build"})
     assert resp.status_code == 202, resp.text
     run_id = resp.json()["run_id"]
-    assert fake.calls[0] == ("build", {"sources": None, "resume": False})
+    assert fake.calls[0] == (
+        "build",
+        {"sources": None, "resume": False, "created_by": "local", "created_by_user_id": None},
+    )
     busy = c.post(f"{API}/runs", json={"kind": "build"})
     assert busy.status_code == 409 and busy.json()["error"] == "run_active"
     busy = c.post(f"{API}/runs", json={"kind": "export"})
@@ -300,7 +303,10 @@ def test_run_precheck_failure_is_returned(env, isolated_env):
     resp = c.post(f"{API}/runs", json={"kind": "build", "sources": ["shop"]})
     assert resp.status_code == 202, resp.text
     manager.join(resp.json()["run_id"], 5)
-    assert fake.calls[-1] == ("build", {"sources": ["shop"], "resume": False})
+    assert fake.calls[-1] == (
+        "build",
+        {"sources": ["shop"], "resume": False, "created_by": "local", "created_by_user_id": None},
+    )
 
 
 def test_run_kind_and_options_validated(env, isolated_env):

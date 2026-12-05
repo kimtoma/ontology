@@ -31,8 +31,8 @@ def test_setting_defaults_off_and_reads_env(monkeypatch, tmp_path):
     assert Settings.from_env().data_grades is False
 
 
-def test_fresh_store_is_v19_with_the_table(store, tmp_path):
-    assert MIGRATIONS[-1][0] == 19 and store.schema_version() == 19
+def test_fresh_store_has_the_grades_table(store, tmp_path):
+    assert MIGRATIONS[-1][0] >= 19 and store.schema_version() == MIGRATIONS[-1][0]
     with sqlite3.connect(tmp_path / "ontology.db") as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(source_grades)")}
     assert cols == {
@@ -51,8 +51,8 @@ def test_v18_database_upgrades_and_keeps_data(store, tmp_path):
     with sqlite3.connect(tmp_path / "ontology.db") as conn:
         conn.execute("DROP TABLE source_grades")
         conn.execute("DELETE FROM schema_version WHERE version >= 19")
-    assert store.migrate() == 19
-    assert store.migrate() == 19  # idempotent
+    assert store.migrate() == MIGRATIONS[-1][0]
+    assert store.migrate() == MIGRATIONS[-1][0]  # idempotent
     assert store.get_source("a").id == src.id
     assert store.get_source_grade(src.id) is None
 

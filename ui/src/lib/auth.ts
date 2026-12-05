@@ -19,7 +19,7 @@ export type InstallationPermission = (typeof INSTALLATION_PERMISSIONS)[number]
 
 export type ProjectPermission =
   | "project.read" | "exports.read" | "playground.ask" | "playground.manage" | "review.decide" | "review.apply"
-  | "sources.write" | "runs.start" | "agent.tokens" | "project.manage" | "members.manage" | "sources.grade" | "audit.read"
+  | "sources.write" | "runs.start" | "agent.tokens" | "project.manage" | "members.manage" | "sources.grade" | "revisions.publish" | "audit.read"
 
 export interface User {
   id: string

@@ -601,6 +601,11 @@ MIGRATIONS: list[tuple[int, Migration]] = [
         )
         """,
     ),
+    # Schema v20: publish approval (``ontology/publishing.py``): a project's switch and its
+    # published revision, and who made each revision, which revision was published when it
+    # was made, and when/by whom it first became the published one
+    # (:func:`_migrate_v20`).
+    (20, lambda conn: _migrate_v20(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -622,6 +627,9 @@ SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
 #: revision folder in the exports root (``export_job.LEGACY_ENTRY``).
 RESERVED_SLUG_RE = re.compile(r"r\d{4,}")
 SLUG_MAX = 24
+#: ``save_snapshot(base_revision=...)``: record the project's published revision while publish
+#: approval is on (read under the write lock), None while it is off.
+BASE_FROM_PROJECT = -1
 #: store_meta keys: the default project's id; set while the default project still waits for
 #: its workspace slug (removed once it got one).
 META_DEFAULT_PROJECT = "default_project_id"
@@ -1296,6 +1304,26 @@ def _migrate_v13(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_v20(conn: sqlite3.Connection) -> None:
+    """Schema v20: ``projects.publish_approval`` / ``published_revision`` and the creator,
+    base revision and first-publication columns of ``ontology_snapshots``. Safe to re-run."""
+    have = set(_columns(conn, "projects"))
+    if "publish_approval" not in have:
+        conn.execute("ALTER TABLE projects ADD COLUMN publish_approval INTEGER NOT NULL DEFAULT 0")
+    if "published_revision" not in have:
+        conn.execute("ALTER TABLE projects ADD COLUMN published_revision INTEGER")
+    have = set(_columns(conn, "ontology_snapshots"))
+    for column, ddl in (
+        ("created_by", "TEXT"),
+        ("created_by_user_id", "TEXT"),
+        ("base_revision", "INTEGER"),
+        ("published_at", "TEXT"),
+        ("published_by", "TEXT"),
+    ):
+        if column not in have:
+            conn.execute(f"ALTER TABLE ontology_snapshots ADD COLUMN {column} {ddl}")
+
+
 def _migrate_v15(conn: sqlite3.Connection) -> None:
     """Schema v15: ``review_decisions`` rebuilt with the kind ``definition`` (rows kept).
     Safe to re-run."""
@@ -1481,6 +1509,13 @@ class Snapshot:
     counts: dict[str, Any]
     model: dict[str, Any] | None = None
     project_id: str = DEFAULT_PROJECT_ID
+    #: who started the run that made it (name, user id), the published revision at the time
+    #: (None: approval was off) and when/by whom it first became the published one
+    created_by: str | None = None
+    created_by_user_id: str | None = None
+    base_revision: int | None = None
+    published_at: str | None = None
+    published_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1494,6 +1529,9 @@ class Project:
     description: str
     created_at: str
     archived_at: str | None
+    #: publish approval (schema v20): 1 = consumers read ``published_revision``
+    publish_approval: int = 0
+    published_revision: int | None = None
 
     @property
     def archived(self) -> bool:
@@ -1550,6 +1588,11 @@ def _snapshot(row: sqlite3.Row, model: dict[str, Any] | None) -> Snapshot:
         counts=json.loads(row["counts_json"] or "{}"),
         model=model,
         project_id=row["project_id"],
+        created_by=row["created_by"],
+        created_by_user_id=row["created_by_user_id"],
+        base_revision=row["base_revision"],
+        published_at=row["published_at"],
+        published_by=row["published_by"],
     )
 
 
@@ -2348,10 +2391,16 @@ class Store:
         *,
         sources: list[dict[str, Any]] | None = None,
         project_id: str | None = None,
+        created_by: str | None = None,
+        created_by_user_id: str | None = None,
+        base_revision: int | None = None,
     ) -> int:
         """Persist *model* (a :class:`~ontology.ontology.model.MergedOntology`) as the
         project's next revision (``max + 1`` within the project, under the write lock) and
-        return it. *sources* defaults to the model's source names."""
+        return it. *sources* defaults to the model's source names. *created_by* /
+        *created_by_user_id* name who started the run; *base_revision* is None, or (when the
+        caller passes ``BASE_FROM_PROJECT``) the project's published revision while publish
+        approval is on, read under the same lock."""
         data = model.to_dict()
         counts = model.counts()
         if sources is None:
@@ -2368,9 +2417,18 @@ class Store:
                     (pid,),
                 ).fetchone()[0]
             )
+            if base_revision == BASE_FROM_PROJECT:
+                row = conn.execute(
+                    "SELECT publish_approval, published_revision FROM projects WHERE id = ?",
+                    (pid,),
+                ).fetchone()
+                base_revision = (
+                    row["published_revision"] if row and row["publish_approval"] else None
+                )
             conn.execute(
                 "INSERT INTO ontology_snapshots (project_id, revision, created_at, run_id, "
-                "sources_json, counts_json, model_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "sources_json, counts_json, model_json, created_by, created_by_user_id, "
+                "base_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     pid,
                     revision,
@@ -2379,9 +2437,92 @@ class Store:
                     json.dumps(sources, ensure_ascii=False, default=str),
                     json.dumps(counts, ensure_ascii=False, default=str),
                     json.dumps(data, ensure_ascii=False, default=str),
+                    created_by,
+                    created_by_user_id,
+                    base_revision,
                 ),
             )
         return revision
+
+    # --- publish approval (ontology/publishing.py holds the rules) -----------------------
+
+    def get_publish_state(self, *, project_id: str | None = None) -> tuple[bool, int | None]:
+        """``(publish_approval, published_revision)`` of the project, read fresh."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT publish_approval, published_revision FROM projects WHERE id = ?",
+                (self._pid(project_id),),
+            ).fetchone()
+        if row is None:
+            raise ProjectNotFound(f"unknown project {str(project_id)[:80]!r}")
+        published = row["published_revision"]
+        return bool(row["publish_approval"]), None if published is None else int(published)
+
+    def set_publish_approval(
+        self, enabled: bool, *, by: str, project_id: str | None = None
+    ) -> int | None:
+        """Switch publish approval on or off in one transaction. On: the published revision
+        becomes the latest (None: no revision yet). Off: the pointer is cleared. Either way
+        every revision without ``published_at`` is stamped (it was served while approval was
+        off, or is served history now). Returns the published revision after the switch."""
+        pid = self._pid(project_id)
+        with self._immediate() as conn:
+            if conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone() is None:
+                raise ProjectNotFound(f"unknown project {str(project_id)[:80]!r}")
+            latest = conn.execute(
+                "SELECT max(revision) FROM ontology_snapshots WHERE project_id = ?", (pid,)
+            ).fetchone()[0]
+            published = int(latest) if enabled and latest is not None else None
+            conn.execute(
+                "UPDATE projects SET publish_approval = ?, published_revision = ? WHERE id = ?",
+                (1 if enabled else 0, published, pid),
+            )
+            conn.execute(
+                "UPDATE ontology_snapshots SET published_at = ?, published_by = ? "
+                "WHERE project_id = ? AND published_at IS NULL",
+                (now_iso(), by, pid),
+            )
+        return published
+
+    def set_published_revision(
+        self,
+        revision: int,
+        *,
+        expected: int | None,
+        by: str,
+        project_id: str | None = None,
+    ) -> bool:
+        """Compare-and-set the project's published revision to *revision* inside the write
+        lock: False (nothing written) when approval is off or the published revision is no
+        longer *expected* (None: nothing published). Stamps ``published_at`` /
+        ``published_by`` the first time a revision is published. Raises ``ValueError`` for
+        a revision the project does not have."""
+        pid = self._pid(project_id)
+        with self._immediate() as conn:
+            row = conn.execute(
+                "SELECT publish_approval, published_revision FROM projects WHERE id = ?",
+                (pid,),
+            ).fetchone()
+            if row is None:
+                raise ProjectNotFound(f"unknown project {str(project_id)[:80]!r}")
+            current = row["published_revision"]
+            if not row["publish_approval"] or current != expected:
+                return False
+            if (
+                conn.execute(
+                    "SELECT 1 FROM ontology_snapshots WHERE project_id = ? AND revision = ?",
+                    (pid, revision),
+                ).fetchone()
+                is None
+            ):
+                raise ValueError(f"unknown revision {revision}")
+            conn.execute("UPDATE projects SET published_revision = ? WHERE id = ?", (revision, pid))
+            conn.execute(
+                "UPDATE ontology_snapshots SET published_at = ?, published_by = ? "
+                "WHERE project_id = ? AND revision = ? AND published_at IS NULL",
+                (now_iso(), by, pid, revision),
+            )
+        return True
 
     def latest_snapshot(
         self, *, with_model: bool = True, project_id: str | None = None
@@ -2416,16 +2557,18 @@ class Store:
     def list_snapshots(self, limit: int = 50, *, project_id: str | None = None) -> list[Snapshot]:
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT project_id, revision, created_at, run_id, sources_json, counts_json "
+                "SELECT project_id, revision, created_at, run_id, sources_json, counts_json, "
+                "created_by, created_by_user_id, base_revision, published_at, published_by "
                 "FROM ontology_snapshots WHERE project_id = ? ORDER BY revision DESC LIMIT ?",
                 (self._pid(project_id), limit),
             ).fetchall()
         return [_snapshot(r, None) for r in rows]
 
     def _snapshot(self, revision: int | None, with_model: bool, pid: str) -> Snapshot | None:
-        cols = "project_id, revision, created_at, run_id, sources_json, counts_json" + (
-            ", model_json" if with_model else ""
-        )
+        cols = (
+            "project_id, revision, created_at, run_id, sources_json, counts_json, "
+            "created_by, created_by_user_id, base_revision, published_at, published_by"
+        ) + (", model_json" if with_model else "")
         sql = f"SELECT {cols} FROM ontology_snapshots WHERE project_id = ? "
         sql += "AND revision = ?" if revision is not None else "ORDER BY revision DESC LIMIT 1"
         args: tuple[Any, ...] = (pid, revision) if revision is not None else (pid,)
@@ -2789,9 +2932,24 @@ class ProjectStore:
     # --- snapshots --------------------------------------------------------------------
 
     def save_snapshot(
-        self, run_id: str, model: Any, *, sources: list[dict[str, Any]] | None = None
+        self,
+        run_id: str,
+        model: Any,
+        *,
+        sources: list[dict[str, Any]] | None = None,
+        created_by: str | None = None,
+        created_by_user_id: str | None = None,
+        base_revision: int | None = None,
     ) -> int:
-        return self.store.save_snapshot(run_id, model, sources=sources, project_id=self.id)
+        return self.store.save_snapshot(
+            run_id,
+            model,
+            sources=sources,
+            project_id=self.id,
+            created_by=created_by,
+            created_by_user_id=created_by_user_id,
+            base_revision=base_revision,
+        )
 
     def latest_snapshot(self, *, with_model: bool = True) -> Snapshot | None:
         return self.store.latest_snapshot(with_model=with_model, project_id=self.id)

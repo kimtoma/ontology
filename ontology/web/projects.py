@@ -98,6 +98,7 @@ PROJECT_PERMISSIONS: dict[str, str] = {
     "project.manage": "owner",  # rename, archive, unarchive
     "members.manage": "owner",  # add / change / remove members
     "sources.grade": "owner",  # confirm the data grade of sources
+    "revisions.publish": "owner",  # publish the newest candidate revision, restore a published one
     "audit.read": "owner",  # the project's audit log
 }
 

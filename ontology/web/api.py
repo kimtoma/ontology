@@ -961,7 +961,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             req = RunIn.model_validate(body)
         except ValidationError as exc:
             raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
-        call = _job_call(api, req, ctx.store)
+        call = _job_call(api, req, ctx.store, ctx)
         from ontology import model_route
 
         def after_run(run_id: str) -> None:
@@ -1771,7 +1771,7 @@ def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[st
     claims = core.load_claims(core.sample_path(name))
     made = view.evaluation().import_items(claims, ctx.actor)
     added = {"added": made["added"], "skipped": made["skipped"]}
-    inner = _job_call(api, RunIn(kind="build"), view)
+    inner = _job_call(api, RunIn(kind="build"), view, ctx)
     home = api.settings.home
 
     def call(fn: Any, store: Any) -> Any:
@@ -1965,9 +1965,15 @@ def run_permission(kind: Any) -> str:
     return {"apply": "review.apply"}.get(kind, "runs.start")
 
 
-def _job_call(api: Api, req: RunIn, view: ProjectStore):
+def _job_call(api: Api, req: RunIn, view: ProjectStore, creator: ProjectContext | None = None):
     """``call(job_fn, store)`` for the run manager, after validating the request: the job
-    gets project *view* over the manager's (tracking) store."""
+    gets project *view* over the manager's (tracking) store. *creator* (the request's
+    context) is recorded on the snapshot a build or apply makes."""
+    who = (
+        {"created_by": creator.actor, "created_by_user_id": creator.user_id}
+        if creator is not None
+        else {}
+    )
     settings = api.settings
     pid = view.id
     if req.force and req.kind != "apply":
@@ -1977,13 +1983,13 @@ def _job_call(api: Api, req: RunIn, view: ProjectStore):
         if not view.list_sources():
             raise ApiError(400, "no_sources", "no sources: add one first")
         return lambda fn, store: fn(
-            store.project(pid), settings, sources=sources, resume=req.resume
+            store.project(pid), settings, sources=sources, resume=req.resume, **who
         )
     if req.kind == "apply":
         if req.sources or req.resume or req.revision or req.format:
             raise ApiError(400, "invalid_request", "apply takes only `force`")
         api.snapshot(project=view)  # 404 no_snapshot before a thread starts
-        return lambda fn, store: fn(store.project(pid), settings, force=req.force)
+        return lambda fn, store: fn(store.project(pid), settings, force=req.force, **who)
     if req.sources or req.resume:
         raise ApiError(400, "invalid_request", "export takes only `revision` and `format`")
     api.snapshot(req.revision, project=view)  # 404 before a thread starts

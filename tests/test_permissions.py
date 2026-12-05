@@ -110,6 +110,7 @@ def test_role_table_is_cumulative():
         "project.manage",
         "members.manage",
         "sources.grade",
+        "revisions.publish",
         "audit.read",
     }
     assert set(role_permissions("owner")) == set(PROJECT_PERMISSIONS)

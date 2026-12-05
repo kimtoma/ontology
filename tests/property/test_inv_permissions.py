@@ -64,7 +64,7 @@ WEAKEST = {
         "editor",
     ),
     **dict.fromkeys(
-        ("project.manage", "members.manage", "sources.grade", "audit.read"),
+        ("project.manage", "members.manage", "sources.grade", "revisions.publish", "audit.read"),
         "owner",
     ),
 }

@@ -558,6 +558,7 @@ item changes; a run needs the service.
 | `runs`, `steps` | Build, export and apply runs and their steps, with details, timings and `inputs_sha`. |
 | `file_manifests`, `semantic_baselines` | Input manifests and the catalog schema a semantic layer was compiled from. |
 | `source_grades` | Schema v19, one row per source (cascades with it): `detected_grade` and `findings_json` (column or document names and rule keys, never a value) written at build time by `ontology/source_grading.py` (rules in `ontology/grades.py`, only with `ONTOLOGY_DATA_GRADES=1`), and the owner's `confirmed_grade`, `confirmed_by`, `confirmed_at` (`PUT /sources/grades`, permission `sources.grade`). A source without a confirmed grade is treated as Restricted. |
+| publish approval | Schema v20, columns only: `projects.publish_approval` / `published_revision` (NULL while off) and, on `ontology_snapshots`, `created_by`, `created_by_user_id` (who started the run), `base_revision` (the published revision when it was made; NULL while approval was off), `published_at`, `published_by` (first time it became the published one). The rules live in `ontology/publishing.py`; publishing and restoring only move the pointer, so revisions stay `1..n`. Permission `revisions.publish` (owner). |
 | `documents`, `chunks` | Read documents (sha256, reader) and their chunks. |
 | `concepts`, `relations`, `evidence` | Extracted and consolidated document knowledge. |
 | `term_embeddings` | Cached Term passage embeddings, by text hash and model. |

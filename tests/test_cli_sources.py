@@ -84,7 +84,13 @@ def test_build_passes_sources_and_resume(isolated_env, monkeypatch):
     calls = []
 
     def fake(store, settings, **kw):
-        calls.append({k: v for k, v in kw.items() if k != "project"})
+        calls.append(
+            {
+                k: v
+                for k, v in kw.items()
+                if k not in ("project", "created_by", "created_by_user_id")
+            }
+        )
         return build_job.BuildResult(run_id="b1", status="succeeded", revision=3, counts={})
 
     monkeypatch.setattr(build_job, "run_build", fake)
