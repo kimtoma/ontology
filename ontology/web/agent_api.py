@@ -700,7 +700,7 @@ class AgentService:
 
         view = self.project(token)
         try:
-            return verify_claim(
+            found = verify_claim(
                 self.api,
                 view,
                 args.statement,
@@ -710,6 +710,33 @@ class AgentService:
             )
         except VerifyError as exc:
             raise ToolError(exc.status, exc.code, exc.message) from exc
+        if found.get("reason") == "model_not_allowed":  # grade routing refused the model call
+            self._audit_refusal(token, view)
+        return found
+
+    def _audit_refusal(self, token: AgentToken, view: Any) -> None:
+        """One ``model.refused`` row for a claim check the router refused (best effort: the
+        verdict is already computed)."""
+        from ontology import model_route
+        from ontology.web.projects import audit
+
+        try:
+            grade = model_route.project_grade(view, self.api.settings)
+            audit(
+                view.store,
+                "model.refused",
+                f"agent:{token.id}",
+                None,
+                "agent",
+                "",
+                project_id=view.id,
+                target="verify",
+                detail=model_route.refusal_detail(
+                    self.api.settings, grade, "model_not_allowed", "verify"
+                ),
+            )
+        except Exception:  # noqa: BLE001 - the verdict stands
+            logger.exception("audit of the model refusal failed")
 
     def _tool_sparql_query(self, token: AgentToken, args: SparqlArgs) -> dict[str, Any]:
         from ontology.web.playground_api import sparql_answer
