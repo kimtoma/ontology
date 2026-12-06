@@ -913,3 +913,37 @@ def test_clearance_fields_are_refused_while_grades_are_off(isolated_env, monkeyp
         f"{API}/users", json={"email": "m@example.com", "clearance": "X", "send": False}
     )
     assert bad.status_code == 201
+
+
+# --- M3: a token without a creator counts as clearance O ----------------------------------------
+
+
+def _cli_token(env) -> str:
+    made = env.client(None).post(
+        f"{BETA}/agent/tokens", json={"name": "cli"}, headers=internal_headers(env.settings)
+    )
+    assert made.status_code in (200, 201), made.text
+    return made.json()["token"]
+
+
+def test_a_token_without_a_creator_is_refused_above_o(env):
+    token = _cli_token(env)
+    c = env.client(None)
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+    call["params"] = {"name": "get_ontology_summary", "arguments": {}}
+    for resp in (
+        c.post("/mcp", json=call, headers=_bearer(token)),
+        c.get("/agent/v1/ontology", headers=_bearer(token)),
+    ):
+        assert resp.status_code == 403, resp.text
+        body = resp.json()
+        assert body["error"] == "clearance" and body["required"] == "S"
+        assert body["clearance"] == "O"
+    rows = env.accounts.list_audit(action="clearance.refused")
+    assert len(rows) == 2
+    assert {k: rows[0]["detail"][k] for k in ("required", "clearance")} == {
+        "required": "S",
+        "clearance": "O",
+    }
+    _grade_beta(env, "O")  # a project graded O stays readable
+    assert c.get("/agent/v1/ontology", headers=_bearer(token)).status_code != 403

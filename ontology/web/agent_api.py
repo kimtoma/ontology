@@ -511,9 +511,9 @@ class AgentService:
         """``(required grade, the creator's clearance)`` when the token's creator may not
         read its project's content, else None -- the same rule as a signed-in user's
         (:func:`~ontology.web.projects.project_clearance_refusal`), decided now. Only with
-        accounts and data grades on; a token without a creator (the CLI's) is not subject.
-        A refusal is audited."""
-        if not self.api.settings.clearance_enabled or not token.created_by:
+        accounts and data grades on; a token without a creator (the CLI's) counts as clearance
+        ``O`` (fail closed). A refusal is audited."""
+        if not self.api.settings.clearance_enabled:
             return None
         from ontology.store.accounts import Accounts
         from ontology.web.projects import audit, project_clearance_refusal
@@ -522,9 +522,8 @@ class AgentService:
             view = self.project(token)
         except ToolError:
             return None  # the project is gone: the tool says so
-        refused = project_clearance_refusal(
-            self.api, view.id, Accounts(self.api.store).get(token.created_by)
-        )
+        creator = Accounts(self.api.store).get(token.created_by) if token.created_by else None
+        refused = project_clearance_refusal(self.api, view.id, creator)  # None: clearance O
         if refused is not None:
             try:
                 audit(
