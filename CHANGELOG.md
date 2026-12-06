@@ -9,6 +9,84 @@ behaviour).
 
 ### Added
 
+- **Data grades** (schema v19): `ONTOLOGY_DATA_GRADES=1` labels every source Public, Internal,
+  Confidential or Restricted (`O`, `S`, `C`, `R`; 공개, 내부, 대외비, 극비). Each build checks
+  files (column names and a sample of values), databases (column names only, no rows) and
+  documents (their text) against the rules in `ontology/grades.py` and records a *detected*
+  grade (names, grades and rule keys only, never a cell value or document text); a source
+  that could not be checked stays Restricted. Detection is a proposal: until a project owner
+  confirms a grade the source counts as Restricted. The Sources page shows a grade chip per
+  source, bulk **Confirm detected grades** / **Set grade to...** and a details panel;
+  `onto source grade <name>... --set O|S|C|R`, a GRADE column in `onto source list`, and the
+  audit action `source.grade`. Each revision records the grades its sources had. A later
+  build that detects a higher grade than the confirmed one warns. Off by default; with the
+  setting off nothing changes.
+- **Model routing by data grade**: `ONTOLOGY_EXTERNAL_MAX_GRADE` (`O`, `S`, `C` or `R`)
+  keeps data graded above it away from the external chat model and sends it to an in-house
+  model (`ONTOLOGY_INTERNAL_CHAT_MODEL` at `ONTOLOGY_INTERNAL_BASE_URL`: Ollama or any
+  OpenAI-compatible address such as vLLM). With no in-house model the request is refused
+  (403 `model_not_allowed`), never sent elsewhere; an external embedding address is refused
+  for data above the limit (403 `embedding_not_allowed`). Builds, Playground questions,
+  definition drafts, claim checks and evaluation runs are covered, and a build whose model
+  calls would all be refused is refused before it starts. Every refusal is audited as
+  `model.refused`. Settings has a "Data-grade routing" group; Status, `onto status` and
+  `onto doctor` show the limit and warnings. Needs `ONTOLOGY_DATA_GRADES=1` to be useful
+  (without it every source counts as Restricted); leave the limit unset and nothing changes.
+- **Publish approval and restore** (schema v20): a project can keep a new revision as a
+  *candidate* until an owner publishes it, while agent tokens, the Playground, exports and
+  the default Ontology page read the *published* revision. `onto project approval <slug>
+  on|off`, `onto ontology publish`, `onto ontology restore <rev>`,
+  `POST /api/ontology/publish`, `POST /api/ontology/restore`, `GET /api/ontology/publish`.
+  Turning it on needs accounts and two owners; an owner cannot publish a revision they
+  started (403 `own_candidate`); publishing names what was reviewed (`expected_published`,
+  `expected_candidate`); restore moves the pointer to a revision that was published before.
+  The Ontology page shows the evaluation scores of the candidate and the published revision
+  next to **Publish**. Audited as `project.publish_approval`, `revision.publish` and
+  `revision.restore`. Off by default per project; off means the latest revision is live
+  as before.
+- **Column summaries and lineage** (schema v21): with `ONTOLOGY_DATA_GRADES=1` the side panel
+  of a structured source lists every column with type, share of empty values, distinct
+  count, a value summary and its grade, where each table came from and which concepts use
+  each column. `GET /api/projects/<slug>/sources/<name>/profile` and
+  `onto source profile <name> [--json]`. Files sources are profiled once per build (at most
+  60 s, 10 s per table); database sources show lineage only (Postgres, views included; no
+  row is read; MySQL and Snowflake have none yet). Values are masked for personal-data
+  columns, identifier-like integers and nested columns, and shown only while the source's
+  grade is confirmed Public or Internal. With the setting off the route answers 404
+  `data_grades_off`.
+- **Clearance per user**, enforced per project (schema v22): with `ONTOLOGY_AUTH=accounts`
+  and `ONTOLOGY_DATA_GRADES=1` every user has a clearance (`O`, `S`, `C`, `R`), the highest
+  grade they may read. A project's grade is the highest grade of its sources and of any
+  deleted source still held by a retained revision; a user below it is refused the project's
+  content (403 `clearance`, admins too) while management (sources, runs, members, project
+  settings) stays open. Confirming a grade needs clearance for both the current and the new
+  grade; run logs and project audit rows are redacted for an under-cleared caller. Agent and
+  MCP tokens follow their creator's clearance (a token without a creator counts as Public).
+  New users start at Public; existing users become Restricted on upgrade.
+  `onto user clearance <email> --set O|S|C|R`, `onto user create --clearance`, `clearance` in
+  `PATCH /api/users/<id>`; audited as `user.clearance` and `clearance.refused`. Off means
+  nothing changes.
+- **Single sign-on** (schema v23 and v24): sign in through the organization's identity
+  provider with OpenID Connect or SAML 2.0, `ONTOLOGY_SSO=off|oidc|saml` (one IdP at a
+  time; needs `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_PUBLIC_URL`), with
+  `ONTOLOGY_OIDC_*`, `ONTOLOGY_SAML_*`, `ONTOLOGY_SSO_DOMAINS` and `ONTOLOGY_SSO_LABEL`.
+  Routes under `/api/auth/sso/` (`start`, `callback`, `acs`, `metadata`), a login-page
+  button, a doctor `sso` check. A first sign-in links an existing account by e-mail, or
+  creates one (no project, clearance Public, no password), only for domains listed in
+  `ONTOLOGY_SSO_DOMAINS`; an administrator is never linked automatically (`onto user sso
+  <email> --allow-link` permits one link, `--unlink` clears it). `ONTOLOGY_PASSWORD_LOGIN=off`
+  (only with SSO on) leaves the SSO button as the only sign-in; the CLI keeps working as
+  break-glass. Not supported: IdP-initiated sign-in, single logout, mapping IdP groups to
+  projects or clearance, several IdPs, encrypted SAML assertions, signed AuthnRequests, and
+  OIDC tokens without `email_verified: true`. Off by default; with it off nothing changes.
+- **Offline install bundle** for Linux x86_64 (glibc 2.28 or newer): `scripts/build-offline-bundle.sh`
+  builds `ontology-<version>-linux-x86_64.tar.gz` (the application, Python wheels, Python
+  3.12, uv, Node.js 22, kordoc with its OCR models and the tokenizer table), `install.sh`
+  installs it with no network and `scripts/verify-offline-bundle.sh` checks that. The bundle
+  holds the application only: PostgreSQL 17 with pgvector and the model server stay yours.
+  The tokenizer table is read from `<home>/tiktoken` and `onto doctor` has a `tokenizer`
+  check. An upgrade is another `install.sh` run with the same prefix and home.
+
 - **Delete a project**: admins can delete an archived project for good,
   `DELETE /api/projects/{project}[?force=true]` and `onto project delete <slug> [--yes]
   [--force]` (asks you to type the slug), with the new installation permission
@@ -48,6 +126,8 @@ behaviour).
   claims to `ontology/samples_data/verify_eval_hanbit.json`.
 
 ### Changed
+
+The store schema goes from v17 (v0.5.0) to v24 (v18 evaluation, v19 data grades, v20 publish approval, v21 source profiles, v22 clearance, v23 and v24 single sign-on); it is migrated automatically when the service starts.
 
 The web UI is down to nine pages in a flat sidebar: Overview, Sources, Ontology, Graph,
 Review, Playground, Evaluation, Connect and Settings (Settings only for admins with accounts

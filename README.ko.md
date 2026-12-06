@@ -17,6 +17,8 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 **처음이라면 [단계별 가이드](docs/GUIDE.ko.md)를 읽으세요** ([English](docs/GUIDE.md)). 데이터
 엔지니어링 배경이 없는 현업 전문가를 위해 썼습니다. 용어 설명, 점검 목록, 10분 코스, 내 파일을
 준비하는 방법, 문제 해결 표가 들어 있습니다.
+조직에서 운영하기 위해 출시된 기능과 앞으로의 후보는 [로드맵](docs/ROADMAP.ko.md)에 있습니다
+([English](docs/ROADMAP.md)).
 
 ![개요 페이지](docs/screenshots/overview.ko.png)
 

@@ -17,6 +17,8 @@ OpenAI-compatible API.
 **New here? Read the [step-by-step guide](docs/GUIDE.md)** ([한국어](docs/GUIDE.ko.md)). It is
 written for domain experts with no data-engineering background: words explained, a
 checklist, the 10-minute path, how to prepare your own files, and a troubleshooting table.
+What shipped for running Ontology in an organization, and what may come next, is in the
+[roadmap](docs/ROADMAP.md) ([한국어](docs/ROADMAP.ko.md)).
 
 ![Overview page](docs/screenshots/overview.png)
 
