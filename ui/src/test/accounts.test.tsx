@@ -864,3 +864,97 @@ describe("clearance (feature on)", () => {
     expect(retryUnlessCleared(1, new ApiError("boom", 500, "x"))).toBe(false)
   })
 })
+
+describe("single sign-on", () => {
+  const sso = (label = "") => ({ enabled: true, label })
+
+  it("is the login page of today while the service sends no sso keys", async () => {
+    mockFetch(routes(null))
+    renderApp("/login")
+    await screen.findByLabelText("Email")
+    expect(document.querySelector("#btn-sso")).toBeNull()
+    expect(document.querySelector("#login-sso-error")).toBeNull()
+    expect(screen.getByLabelText("Password")).toBeInTheDocument()
+    expect(screen.getByText("No account yet? Ask an administrator for an invitation.")).toBeInTheDocument()
+  })
+
+  it("adds a button that navigates to the start route, with the return path under /ui/", async () => {
+    mockFetch(routes(null, { "GET /auth/me": me(null, { sso: sso(), password_login: true, magic_link_enabled: true }) }))
+    renderApp("/login?next=%2Fp%2Fmain%2Fsources%3Fx%3D1")
+    const button = await screen.findByRole("link", { name: "Sign in with SSO" })
+    expect(button).toHaveAttribute("href", "/api/auth/sso/start?next=%2Fui%2Fp%2Fmain%2Fsources%3Fx%3D1")
+    expect(screen.getByLabelText("Password")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Email me a sign-in link" })).toBeInTheDocument()
+  })
+
+  it("uses the configured label, and Korean text", async () => {
+    mockFetch(routes(null, { "GET /auth/me": me(null, { sso: sso("Acme Okta"), password_login: true }) }))
+    const first = renderApp("/login")
+    expect(await screen.findByRole("link", { name: "Acme Okta" })).toHaveAttribute("href", "/api/auth/sso/start?next=%2Fui%2F")
+    first.unmount()
+    mockFetch(routes(null, { "GET /auth/me": me(null, { sso: sso(), password_login: true }) }))
+    setLang("ko")
+    try {
+      renderApp("/login")
+      expect(await screen.findByRole("link", { name: "SSO로 로그인" })).toBeInTheDocument()
+    } finally { setLang("en") }
+  })
+
+  it("shows only the SSO button when password sign-in is off", async () => {
+    mockFetch(routes(null, { "GET /auth/me": me(null, { sso: sso(), password_login: false, magic_link_enabled: true }) }))
+    renderApp("/login")
+    expect(await screen.findByRole("link", { name: "Sign in with SSO" })).toBeInTheDocument()
+    expect(screen.queryByLabelText("Email")).toBeNull()
+    expect(screen.queryByLabelText("Password")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Email me a sign-in link" })).toBeNull()
+    expect(screen.queryByText(/Ask an administrator for an invitation/)).toBeNull()
+  })
+
+  it("says one plain sentence for ?error=sso, in both languages", async () => {
+    mockFetch(routes(null, { "GET /auth/me": me(null, { sso: sso(), password_login: true }) }))
+    const first = renderApp("/login?error=sso")
+    expect(await screen.findByRole("alert")).toHaveTextContent("SSO sign-in failed. Try again or contact your administrator.")
+    first.unmount()
+    setLang("ko")
+    try {
+      renderApp("/login?error=sso")
+      expect(await screen.findByRole("alert")).toHaveTextContent("SSO 로그인에 실패했습니다. 다시 시도하거나 관리자에게 문의하세요.")
+    } finally { setLang("en") }
+  })
+
+  it("marks SSO-linked users and keeps the badge off without the key", async () => {
+    mockFetch(routes("admin", {
+      "GET /auth/me": me("admin", { sso: sso(), password_login: true }),
+      "GET /users": { users: [userRow("kim@example.com", { sso: true }), userRow("lee@example.com", { sso: false })] },
+    }))
+    renderApp("/users")
+    await screen.findByRole("list", { name: "Users" })
+    expect(document.querySelector("[data-user='kim@example.com'] [data-badge=sso]")).toHaveTextContent("SSO")
+    expect(document.querySelector("[data-user='lee@example.com'] [data-badge=sso]")).toBeNull()
+  })
+
+  it("has no SSO badge when the API sends no sso key", async () => {
+    mockFetch(routes("admin", { "GET /users": { users: [userRow("kim@example.com")] } }))
+    renderApp("/users")
+    await screen.findByRole("list", { name: "Users" })
+    expect(document.querySelector("[data-badge=sso]")).toBeNull()
+  })
+
+  it("hides the link action while password sign-in is off, and shows it otherwise", async () => {
+    const users = { users: [userRow("lee@example.com")] }
+    mockFetch(routes("admin", { "GET /auth/me": me("admin", { sso: sso(), password_login: false }), "GET /users": users }))
+    const first = renderApp("/users")
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: /Actions for lee@example.com/ }))
+    expect(await screen.findByRole("menuitem", { name: /Disable/ })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /Create sign-in link/ })).toBeNull()
+    first.unmount()
+    cleanup()
+
+    mockFetch(routes("admin", { "GET /auth/me": me("admin", { sso: sso(), password_login: true }), "GET /users": users }))
+    renderApp("/users")
+    await user.click(await screen.findByRole("button", { name: /Actions for lee@example.com/ }))
+    expect(await screen.findByRole("menuitem", { name: /Create sign-in link/ })).toBeInTheDocument()
+  })
+})

@@ -33,6 +33,11 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "auth.login.magic.again": "로그인으로 돌아가기",
   "auth.login.linkError": "로그인 링크가 잘못되었거나 이미 사용되었거나 만료되었습니다. 다시 로그인하거나 새 링크를 요청하세요.",
   "auth.login.noAccount": "계정이 없나요? 관리자에게 초대를 요청하세요.",
+  "auth.login.sso": "SSO로 로그인",
+  "auth.login.description.sso": "조직 계정으로 로그인하세요.",
+  "auth.login.ssoError": "SSO 로그인에 실패했습니다. 다시 시도하거나 관리자에게 문의하세요.",
+  "users.sso.badge": "SSO",
+  "users.invite.ssoNote": "이 서비스는 SSO로 로그인합니다. 초대 링크는 필요하지 않습니다. 사용자가 SSO로 처음 로그인하면 계정이 연결됩니다.",
   "auth.login.required": "이메일과 비밀번호를 입력하세요.",
 
   "auth.invite.title": "비밀번호 정하기",

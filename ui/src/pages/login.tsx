@@ -3,7 +3,7 @@
    off, or already signed in, it goes on to the app. */
 
 import { useMutation } from "@tanstack/react-query"
-import { Loader2, Mail, MailCheck } from "lucide-react"
+import { KeyRound, Loader2, Mail, MailCheck } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Navigate, useNavigate, useSearchParams } from "react-router"
 
@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useT } from "@/i18n"
-import { authApi, authErrorMessage, safeNext, useMe } from "@/lib/auth"
+import { authApi, authErrorMessage, safeNext, ssoStartHref, useMe } from "@/lib/auth"
 
 /** The frame of the sign-in pages: no sidebar, the language and theme switches. */
 export function AuthLayout({ children, id }: { children: ReactNode; id: string }) {
@@ -54,6 +54,7 @@ export default function LoginPage() {
   const [params] = useSearchParams()
   const next = safeNext(params.get("next"))
   const linkError = params.get("error") === "link"
+  const ssoError = params.get("error") === "sso"
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
@@ -121,11 +122,22 @@ export default function LoginPage() {
   }
 
   const busy = login.isPending || magic.isPending
+  // single sign-on (the service sends `sso` only while it is on) and the password switch
+  const sso = me.sso?.enabled ? me.sso : null
+  const passwordOn = me.password_login !== false
+  const ssoButton = sso && (
+    <Button asChild variant={passwordOn ? "outline" : "default"} id="btn-sso">
+      <a href={ssoStartHref(next)}>
+        <KeyRound aria-hidden />
+        {sso.label.trim() || t("auth.login.sso")}
+      </a>
+    </Button>
+  )
   return (
     <AuthLayout id="login-page">
       <CardHeader className="px-6">
         <CardTitle className="text-xl"><h1>{t("auth.login.title")}</h1></CardTitle>
-        <CardDescription>{t("auth.login.description")}</CardDescription>
+        <CardDescription>{t(passwordOn ? "auth.login.description" : "auth.login.description.sso")}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 px-6">
         {linkError && (
@@ -133,7 +145,13 @@ export default function LoginPage() {
             {t("auth.login.linkError")}
           </p>
         )}
-        <form onSubmit={submit} className="grid gap-4" noValidate aria-describedby={problem ? "login-error" : undefined}
+        {ssoError && (
+          <p role="alert" id="login-sso-error" className="rounded-md border border-red-400 bg-red-100 px-3 py-2 text-sm text-destructive">
+            {t("auth.login.ssoError")}
+          </p>
+        )}
+        {!passwordOn && ssoButton}
+        {passwordOn && <form onSubmit={submit} className="grid gap-4" noValidate aria-describedby={problem ? "login-error" : undefined}
               id="login-form" method="post">
           <div className="grid gap-2">
             <Label htmlFor="login-email">{t("auth.login.email")}</Label>
@@ -149,8 +167,8 @@ export default function LoginPage() {
             {login.isPending && <Loader2 className="animate-spin" aria-hidden />}
             {login.isPending ? t("auth.login.submitting") : t("auth.login.submit")}
           </Button>
-        </form>
-        {me.magic_link_enabled && (
+        </form>}
+        {passwordOn && me.magic_link_enabled && (
           <>
             <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden>
               <span className="h-px flex-1 bg-border" />{t("auth.login.or")}<span className="h-px flex-1 bg-border" />
@@ -161,7 +179,15 @@ export default function LoginPage() {
             </Button>
           </>
         )}
-        <p className="text-center text-xs text-muted-foreground">{t("auth.login.noAccount")}</p>
+        {passwordOn && ssoButton && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden>
+              <span className="h-px flex-1 bg-border" />{t("auth.login.or")}<span className="h-px flex-1 bg-border" />
+            </div>
+            {ssoButton}
+          </>
+        )}
+        {passwordOn && <p className="text-center text-xs text-muted-foreground">{t("auth.login.noAccount")}</p>}
       </CardContent>
     </AuthLayout>
   )

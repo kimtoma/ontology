@@ -32,6 +32,11 @@ export const enAccounts = {
   "auth.login.magic.again": "Back to sign in",
   "auth.login.linkError": "That sign-in link is invalid, used or expired. Sign in again or ask for a new link.",
   "auth.login.noAccount": "No account yet? Ask an administrator for an invitation.",
+  "auth.login.sso": "Sign in with SSO",
+  "auth.login.description.sso": "Sign in with your organization account.",
+  "auth.login.ssoError": "SSO sign-in failed. Try again or contact your administrator.",
+  "users.sso.badge": "SSO",
+  "users.invite.ssoNote": "The service signs users in with SSO: no invitation link is needed. They get access the first time they sign in with SSO.",
   "auth.login.required": "Enter your email and password.",
 
   "auth.invite.title": "Choose your password",

@@ -115,10 +115,13 @@ def _opt_clearance(body: dict[str, Any]) -> str | None:
 
 def _user_body(api: Api, user: User) -> dict[str, Any]:
     """*user*'s public record; ``clearance`` only while clearance is in force (accounts and
-    data grades on): off, the answers carry no new key."""
+    data grades on) and ``sso`` (linked to a sign-on identity, never the identity itself) only
+    while SSO is on: off, the answers carry no new key."""
     body = user.to_dict()
     if api.settings.clearance_enabled:
         body["clearance"] = user.clearance
+    if api.settings.sso_enabled:
+        body["sso"] = bool(user.sso_issuer and user.sso_subject)
     return body
 
 

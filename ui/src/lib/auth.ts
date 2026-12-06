@@ -33,6 +33,8 @@ export interface User {
   active: boolean
   /** the user's clearance (only while accounts and data grades are both on) */
   clearance?: GradeCode
+  /** linked to a single sign-on identity (only while SSO is on) */
+  sso?: boolean
 }
 
 export interface Membership {
@@ -57,6 +59,10 @@ export interface Me {
   installation_permissions: string[]
   magic_link_enabled: boolean
   session_expires_at: string | null
+  /** single sign-on (only while `ONTOLOGY_SSO` is on; absent otherwise): the label may be empty */
+  sso?: { enabled: boolean; label: string }
+  /** false when `ONTOLOGY_PASSWORD_LOGIN=off` (only sent while SSO is on) */
+  password_login?: boolean
 }
 
 /** The answer when accounts are off, or when the service has no `/api/auth/me` (older
@@ -243,6 +249,11 @@ export function safeNext(next: string | null | undefined): string {
   if (/^\/(login|invite)(\/|\?|#|$)/.test(next)) return "/"
   return next
 }
+
+/** The browser address that starts the single sign-on flow and returns to *next* (an app path:
+    the service only accepts a return path under `/ui/`). A full navigation, never a fetch. */
+export const ssoStartHref = (next: string): string =>
+  `/api/auth/sso/start?next=${encodeURIComponent(`/ui${next.startsWith("/") ? next : `/${next}`}`)}`
 
 /** Whether a new password pair can be sent. */
 export const newPasswordOk = (value: string, confirm: string) => value.length >= PASSWORD_MIN && value === confirm

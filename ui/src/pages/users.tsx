@@ -59,6 +59,8 @@ function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
   const [clearance, setClearance] = useState<GradeCode>("O")
   // the clearance select exists only while the service sends clearances (accounts + data grades)
   const clearanceOn = useMe().user?.clearance !== undefined
+  // with password sign-in off the invitation link cannot be used: the account waits for the SSO sign-in
+  const passwordOn = useMe().password_login !== false
   const [problem, setProblem] = useState<string | null>(null)
   const invite = useMutation({
     mutationFn: () => authApi.users.invite({ email: email.trim(), name: name.trim() || undefined, is_admin: admin,
@@ -90,7 +92,9 @@ function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
             {done.mail_sent
               ? <p className="text-sm">{t("users.invite.mailed", { email: done.user.email })}</p>
               : <p className="text-sm text-muted-foreground">{t("users.invite.notMailed", { email: done.user.email, expires: fmtDate(done.expires_at) })}</p>}
-            <CopyField label={t("users.invite.label")} value={done.invite_link} id="invite-link" />
+            {passwordOn
+              ? <CopyField label={t("users.invite.label")} value={done.invite_link} id="invite-link" />
+              : <p className="text-sm text-muted-foreground" id="invite-sso-note">{t("users.invite.ssoNote")}</p>}
             <DialogFooter><Button onClick={close} id="btn-invite-done">{t("common.done")}</Button></DialogFooter>
           </div>
         ) : (
@@ -193,8 +197,8 @@ const COLS = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_9.5rem_minmax(0,1
 // with the clearance column (only while the service sends clearances)
 const COLS_CLEARANCE = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_9.5rem_9rem_minmax(0,1.4fr)_3rem]"
 
-function UserRowItem({ u, self, withClearance, onLink }: {
-  u: UserRow; self: boolean; withClearance: boolean; onLink: (u: UserRow) => void
+function UserRowItem({ u, self, withClearance, passwordOn, onLink }: {
+  u: UserRow; self: boolean; withClearance: boolean; passwordOn: boolean; onLink: (u: UserRow) => void
 }) {
   const t = useT()
   const qc = useQueryClient()
@@ -213,6 +217,7 @@ function UserRowItem({ u, self, withClearance, onLink }: {
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="truncate font-medium" title={u.email}>{u.email}</span>
         {self && <Badge variant="secondary">{t("users.you")}</Badge>}
+        {u.sso && <Badge variant="outline" data-badge="sso">{t("users.sso.badge")}</Badge>}
         {u.is_admin && <Badge variant="outline" className="border-primary/30 text-primary" data-badge="admin"><ShieldCheck aria-hidden /> {t("auth.role.admin")}</Badge>}
       </div>
       <span className="truncate text-sm">{u.name || "—"}</span>
@@ -248,10 +253,14 @@ function UserRowItem({ u, self, withClearance, onLink }: {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onLink(u)} disabled={!u.active} data-action="link">
-              <Link2 aria-hidden /> {t("users.link")}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {passwordOn && (
+              <>
+                <DropdownMenuItem onSelect={() => onLink(u)} disabled={!u.active} data-action="link">
+                  <Link2 aria-hidden /> {t("users.link")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem onSelect={() => update.mutate({ is_admin: !u.is_admin })} data-action={u.is_admin ? "remove-admin" : "make-admin"}>
               {u.is_admin ? <ShieldOff aria-hidden /> : <ShieldCheck aria-hidden />}
               {u.is_admin ? t("users.removeAdmin") : t("users.makeAdmin")}
@@ -302,7 +311,8 @@ export default function UsersPage() {
                   <span className="text-right"><span className="sr-only">{t("users.col.actions")}</span></span>
                 </div>
                 <ul className="grid gap-2 md:gap-0" aria-label={t("users.title")}>
-                  {users.data.map((u) => <UserRowItem key={u.id} u={u} self={u.id === me.user?.id} withClearance={withClearance} onLink={setLinkFor} />)}
+                  {users.data.map((u) => <UserRowItem key={u.id} u={u} self={u.id === me.user?.id} withClearance={withClearance}
+                                                   passwordOn={me.password_login !== false} onLink={setLinkFor} />)}
                 </ul>
               </>
             )}

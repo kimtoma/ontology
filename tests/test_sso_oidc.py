@@ -719,6 +719,17 @@ def test_password_login_on_is_unchanged(env):
     assert resp.status_code == 200
 
 
+def test_users_list_marks_sso_linked_users_without_the_identity(env):
+    env.accounts.create_user("kim@example.com", name="Kim", is_admin=True)
+    env.accounts.create_user("lee@example.com", name="Lee")
+    assert env.login().status_code == 200
+    resp = env.client.get("/api/users")
+    rows = {u["email"]: u for u in resp.json()["users"]}
+    assert rows["kim@example.com"]["sso"] is True
+    assert rows["lee@example.com"]["sso"] is False
+    assert "sub-1" not in resp.text and ISSUER not in resp.text and "sso_subject" not in resp.text
+
+
 # --- off modes --------------------------------------------------------------------------
 
 
@@ -731,6 +742,21 @@ def test_sso_off_routes_are_unknown_and_me_has_no_sso_key(isolated_env, monkeypa
         assert resp.status_code == 404 and resp.json()["error"] == "sso_off"
     me = client.get("/api/auth/me").json()
     assert "sso" not in me and "password_login" not in me
+
+
+def test_users_json_has_no_sso_key_when_sso_is_off(isolated_env, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_AUTH", "accounts")
+    settings = Settings.from_env()
+    Accounts(Store.for_home(settings.home)).create_user(
+        "a@example.com", password="correct horse battery", is_admin=True
+    )
+    client = TestClient(web.create_app(settings, runs=RunManager(settings, jobs=dict)))
+    resp = client.post(
+        "/api/auth/login", json={"email": "a@example.com", "password": "correct horse battery"}
+    )
+    assert resp.status_code == 200, resp.text
+    users = client.get("/api/users").json()["users"]
+    assert users and all("sso" not in u for u in users)
 
 
 def test_accounts_off_is_unchanged(isolated_env, monkeypatch):
