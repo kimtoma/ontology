@@ -947,3 +947,111 @@ def test_a_token_without_a_creator_is_refused_above_o(env):
     }
     _grade_beta(env, "O")  # a project graded O stays readable
     assert c.get("/agent/v1/ontology", headers=_bearer(token)).status_code != 403
+
+
+# --- no open (management) route carries project content -------------------------------------------
+
+LEAK = "ZZLEAK-Secret-Merger-Target"
+
+
+def _plant_leak(env):
+    """The sentinel in concept labels and comments, an evaluation claim, a run log and a step
+    detail, an error text, and an audit row's target and detail."""
+    from ontology.ontology import model as merged
+    from ontology.structured.semantic import StructuredSnapshot
+    from ontology.unstructured.align import TermInfo
+    from ontology.web.projects import audit
+    from ontology.web.runs import run_log_path
+
+    term = TermInfo(
+        "t-leak",
+        LEAK,
+        f"comment {LEAK}",
+        [f"alias {LEAK}"],
+        attributes=[
+            {
+                "id": "a1",
+                "name": f"col {LEAK}",
+                "datatype": "text",
+                "column": f"col_{LEAK}",
+                "schema": "public",
+                "table": "t",
+            }
+        ],
+        tables=[{"id": "tb", "name": "t", "schema": "public"}],
+    )
+    snap = StructuredSnapshot("src", "db1", "ontology_src_src", [term], [])
+    model = merged.build(env.settings.workspace, structured=[snap], base=env.settings.base_iri)
+    run = env.beta.create_run(kind="build", source_id=None)
+    env.beta.start_step(run.id, "snapshot")
+    env.beta.finish_step(run.id, "snapshot", status="succeeded", detail={"term": LEAK})
+    env.beta.update_run(run.id, status="failed", error=f"boom {LEAK}")
+    env.beta.save_snapshot(
+        run.id, model, sources=[{"name": "docs", "kind": "documents", "grade": "S"}]
+    )
+    log = run_log_path(env.settings, run.id)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(f"INFO Term {LEAK}: 1 synonym(s)\n")
+    env.store.project(env.beta.id).evaluation().add_item(f"claim about {LEAK}", "supported")
+    audit(
+        env.store,
+        "review.decide",
+        "x@x",
+        None,
+        "session",
+        "",
+        project_id=env.beta.id,
+        target=f"df:http://example.org/onto#{LEAK}",
+        detail={"decision": "accept", "note": LEAK},
+    )
+    audit(
+        env.store,
+        "eval.item.add",
+        "x@x",
+        None,
+        "session",
+        "",
+        project_id=env.beta.id,
+        target="ev1",
+        detail={"claim": LEAK},
+    )
+
+
+def test_no_open_route_carries_project_content_for_an_under_cleared_member(env):
+    _plant_leak(env)
+    # the control: the content is really there for a cleared member, behind the gated routes
+    cleared = env.client("cleared@example.com", role="owner")
+    _clear(env, "cleared@example.com", "S")
+    assert LEAK in cleared.get(f"{BETA}/ontology/concepts").text
+    assert LEAK in cleared.get(f"{BETA}/eval/items").text
+    owner = env.client("owner@example.com", role="owner")  # clearance O, project graded S
+    last = [
+        ("POST", "/archive"),
+        ("POST", "/unarchive"),
+        ("DELETE", ""),
+        ("DELETE", "/sources/{name}"),
+    ]
+    probed = 0
+    for method, rest in [k for k in sorted(DECISIONS) if k not in last] + last:
+        if DECISIONS[(method, rest)] != "open":
+            continue
+        resp = owner.request(method, _fill(PREFIX + rest), json={})
+        where = (method, rest, resp.status_code)
+        assert LEAK not in resp.text and LEAK not in json.dumps(dict(resp.headers)), where
+        probed += 1
+    assert probed >= 10
+    # the run routes and the audit routes by name, with real ids
+    run = env.beta.latest_project_run("build")
+    for url in (
+        f"{BETA}/runs/{run.id}",
+        f"{BETA}/runs/{run.id}/events",
+        f"{BETA}/runs",
+        f"{BETA}/members",
+        f"{BETA}/sources",
+        f"{API}/projects",
+        f"{API}/audit?project=beta",
+        f"{API}/audit/actions?project=beta",
+    ):
+        resp = owner.get(url)
+        assert resp.status_code == 200, (url, resp.status_code)
+        assert LEAK not in resp.text, url
