@@ -241,10 +241,11 @@ function Crumbs() {
 }
 
 export function AppShell() {
-  const pathname = pagePathname(useLocation().pathname)
+  const routerPath = useLocation().pathname
+  const pathname = pagePathname(routerPath)
   const slug = useProject()?.slug
   // below the project's grade: content pages show one blocked state, management pages work
-  const blocked = useLocked() && isBlockedPage(pathname)
+  const blocked = useLocked() && isBlockedPage(routerPath)
   // the graph canvas and the playground's panes fill the area under the header
   const fullBleed = !blocked && (pathname.startsWith("/graph") || pathname.startsWith("/playground"))
   const wide = typeof window === "undefined" || window.innerWidth >= 1024

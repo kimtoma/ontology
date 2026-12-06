@@ -813,6 +813,26 @@ describe("clearance (feature on)", () => {
     expect(document.querySelector("[data-nav=review] .sr-only")).toBeNull()
   })
 
+  it("keeps the installation pages (projects, users) open while the current project is locked", async () => {
+    localStorage.setItem("ontology.project", "secret")
+    try {
+      mockFetch(routes("admin", {
+        "GET /auth/me": cleared("admin", "O"),
+        "GET /users": { users: [userRow("lee@example.com")] },
+      }, lockedProjects()))
+      renderApp("/projects")
+      await waitFor(() => expect(document.querySelector("[data-project-row=secret]")).not.toBeNull())
+      expect(screen.queryByText("Your clearance is too low")).toBeNull()
+      cleanup()
+      renderApp("/users")
+      expect(await screen.findByText("lee@example.com")).toBeInTheDocument()
+      expect(screen.queryByText("Your clearance is too low")).toBeNull()
+      cleanup()
+      renderApp("/p/secret/exports")  // a legacy path of a project: the redirect decides
+      expect(await screen.findByText("Your clearance is too low")).toBeInTheDocument()
+    } finally { localStorage.removeItem("ontology.project") }
+  })
+
   it("says it in Korean with the exact wording", async () => {
     setLang("ko")
     try {
