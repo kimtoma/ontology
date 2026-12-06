@@ -134,6 +134,8 @@ def _get(client, name="hanbit"):
 def _owner(env):
     if not hasattr(env, "_owner"):
         env._owner = env.client("owner@example.com", role="owner")
+        # classifying a source needs clearance for its current grade (unconfirmed = R)
+        env.accounts.set_clearance(env.users["owner@example.com"].id, "R")
     return env._owner
 
 
