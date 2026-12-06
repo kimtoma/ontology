@@ -769,7 +769,7 @@ One limit to know: A model call that carries no grade is judged by the highest g
 With accounts and data grades both on, every user also has a **clearance**: the highest data
 grade they may read (Public, Internal, Confidential or Restricted). A project is as sensitive
 as its most sensitive source: its grade is the highest grade among its sources, and an
-unconfirmed source counts as Restricted (a project without sources is Public).
+unconfirmed source counts as Restricted (a project without sources is Public). Deleting a graded source does not open the data already built from it: the project stays locked while any kept revision was built from that source.
 
 **A locked project.** If your clearance is below the project's grade, the project is *locked*
 for you. It still appears in the project list and the switcher, marked *Clearance required:
@@ -789,7 +789,12 @@ the project's grade.
 person and the invitation has one too (new users start at Public; people who had an account
 before clearance existed became Restricted once, so nobody lost access). Project owners cannot
 change it. It takes effect on the next request, and so does a source's new grade: confirming a
-lower grade opens the project at once. Changes and refusals are in the audit log.
+lower grade opens the project at once. Changing a source's grade needs a clearance that reaches
+both its current grade and the new one (an unconfirmed or new source counts as Restricted), so only
+someone cleared for Restricted can classify it, or an administrator from the server's terminal; an
+owner whose clearance is lower sees "Changing this grade needs clearance ...". On a locked project
+the run progress stays visible but not log lines, step details or error texts, and its audit rows
+show who did what but no names. Changes and refusals are in the audit log.
 
 ### Apply
 
@@ -979,7 +984,10 @@ tokens they created. The installation always keeps one active admin.
 
 People who sign in with SSO carry an **SSO** badge. When password sign-in is off, there are
 no sign-in or reset links to create (the menu does not offer them), and an invitation only
-creates the account: the person signs in with SSO and is matched by e-mail.
+creates the account: the person signs in with SSO and is matched by e-mail, if their domain is allowed
+and they are not an administrator. An administrator account is linked only after you run
+`onto user sso <email> --allow-link` on the server (it works for one sign-in; `--unlink` clears a
+link), so that someone who can edit their e-mail at the identity provider cannot take it over.
 
 Treat these links like passwords: whoever has one can enter that account. Send them to the
 person only, never to a shared channel or document.
@@ -994,6 +1002,8 @@ uv run onto user link colleague@example.com --purpose reset         # or magic, 
 uv run onto user disable colleague@example.com                      # enable undoes it
 uv run onto user clearance colleague@example.com --set S            # O, S, C or R (data grades on)
 uv run onto user create new@example.com --clearance S               # the first clearance
+uv run onto user sso admin@example.com --allow-link                 # let the next SSO sign-in link it (once)
+uv run onto user sso colleague@example.com --unlink                 # clear the linked SSO identity
 uv run onto -p contracts member add colleague@example.com --role reviewer
 uv run onto -p contracts member list                                # role <email> R, remove <email>
 ```

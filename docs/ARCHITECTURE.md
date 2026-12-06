@@ -147,8 +147,12 @@ exactly the configured issuer (discovery must name it too), `aud` = client id (`
 the client id when present or when there are several audiences), `exp`, `iat` with 60 s
 leeway, `nonce`, `sub`, an `email` and `email_verified` the boolean `true`. `finish` maps the
 identity to a user: by (issuer, subject); else the account with that e-mail (case-insensitive)
-gets the identity linked (an account already linked to another subject is refused, never
-relinked); else an account is created when the part after the last `@` equals a domain in
+gets the identity linked when its domain is in `ONTOLOGY_SSO_DOMAINS` and it is not an
+administrator, unless `onto user sso <email> --allow-link` set the one-time
+`users.sso_link_allowed` (schema v24, consumed by the link; `--unlink` clears identity and flag;
+an IdP where people edit their own e-mail could otherwise claim an admin; refusal reasons
+`domain_not_allowed`, `admin_link_not_allowed`) (an account already linked to another subject is
+refused, never relinked); else an account is created when the part after the last `@` equals a domain in
 `ONTOLOGY_SSO_DOMAINS` (exact, no suffix match; no membership, clearance `O`, not admin, no
 password; audit `user.create`, `via: sso`); else refused; disabled users are refused. Success
 answers 200 with a tiny no-store page (strict CSP, no script) that navigates to `next` by a
@@ -218,7 +222,10 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   `model_route.sources_grade`; only with `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_DATA_GRADES=1`
   (`Settings.clearance_enabled`)): `resolve()` refuses a user whose `users.clearance` is below
   the project's grade (highest effective grade of its sources from `source_grades`, unconfirmed
-  = `R`, no sources = `O`, computed per request, independent of routing) with 403 `clearance`
+  = `R`, no sources = `O`, computed per request, independent of routing; plus, via
+  `model_route.clearance_grade`, every source entry of EVERY retained snapshot that is no longer
+  registered, at its recorded grade or `R` -- deleting a graded source never opens its snapshots)
+  with 403 `clearance`
   (`required`, `clearance`), admins included; the local CLI (internal key) is exempt; a missing
   or unknown clearance counts as `O`, an unknown grade as `R`. **Default deny**: every project
   route is gated unless its handler is marked `@management_route` (or its dependency made with
@@ -230,7 +237,11 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   playground) is gated; `tests/test_clearance.py::DECISIONS` pins one decision per route and
   fails for a route without one. Agent/MCP tokens (`AgentService.clearance_refusal`, in `gate()`) follow their
   creator's current clearance: 403 `clearance` on `/mcp` and `/agent/v1`; tokens without a
-  creator (the CLI's) are exempt. A refusal is audited as `clearance.refused`, a change as
+  creator (the CLI's) count as clearance `O`. Confirming source grades (`PUT sources/grades`)
+  needs clearance >= max(current grade, new grade) for every source of the request, all or
+  none; run events/logs, step details and run errors are withheld from callers below the grade
+  (`content_redacted`); audit rows of such projects are returned with `target`/`detail` blank
+  and `redacted: true`. A refusal is audited as `clearance.refused`, a change as
   `user.clearance`. `GET /api/projects` rows carry `grade` and `locked`, `/api/auth/me`'s user,
   `/api/users` and the members rows carry `clearance` only while the feature is active.
 - Archived projects refuse writes (409 `project_archived`) except archive/unarchive, delete,
@@ -722,6 +733,7 @@ the latest state.
 | `sessions` | Sign-in sessions: the SHA-256 of the cookie id, user, created/expires/last-seen times (last seen written at most once a minute), IP and user agent. |
 | `login_tokens` | Single-use links (`magic`, `invite`, `reset`): SHA-256 only, expiry and `used_at`. |
 | `sso_states` | Schema v23: one row per started single sign-on (`id_hash` = SHA-256 of the state, `kind` `oidc`/`saml`, `data_json`, `created_at`, `expires_at`, `used_at`); single use, 10 minutes, pruned on use. |
+| `users.sso_link_allowed` | Schema v24: 0/1, the one-time permission (`onto user sso <email> --allow-link`) for the next sign-in to link an identity to that account; cleared by the link or `--unlink`. |
 | `memberships` | A user's role in a project (`owner`, `editor`, `reviewer`, `viewer`); a project keeps at least one owner. |
 | `audit_log` | Who did what: time, user (NULL for the CLI), project, action, target, JSON detail and client IP. No foreign keys. |
 

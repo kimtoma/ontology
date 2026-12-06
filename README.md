@@ -593,7 +593,7 @@ Detection is a proposal. Until a project owner confirms a grade, the source coun
 
 ### Clearance
 
-With `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_DATA_GRADES=1`, every user has a **clearance** (Public, Internal, Confidential or Restricted; `O`, `S`, `C`, `R`): the highest data grade they may read. A project's grade is the highest effective grade of its sources (an unconfirmed source counts as Restricted, a project without sources is Public), read live. A user whose clearance is below the project's grade is refused the project's **content** (ontology, graph, concepts, trust, review, playground, verify, evaluation, exports, publishing, agent tokens, source profiles): HTTP 403 `clearance` with `required` and `clearance`, for admins too. **Management** stays open so the project can be fixed: the project list and details, rename, archive and delete, sources (list, add, delete, confirm grades, freshness), runs, members, the project's audit log. Agent and MCP tokens follow their creator's clearance. Defaults: a new user starts at Public; **existing users become Restricted on upgrade**, so nobody loses access until an admin lowers it. Raising a clearance or lowering a source grade opens the project on the next request. An admin changes it with `PATCH /api/users/<id>` (`{"clearance": "S"}`, permission `users.manage`) or `onto user clearance <email> --set O|S|C|R`; `onto user create --clearance` sets the first one, `onto user list` shows the column. Changes are audited as `user.clearance`, refusals as `clearance.refused`. The local CLI (the machine administrator) is not subject to it. With accounts or data grades off nothing changes.
+With `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_DATA_GRADES=1`, every user has a **clearance** (Public, Internal, Confidential or Restricted; `O`, `S`, `C`, `R`): the highest data grade they may read. A project's grade is the highest of (a) the effective grade of its sources (an unconfirmed source counts as Restricted, a project without sources is Public), read live, and (b) for every revision the store still holds (latest, published, any `?revision=`), each source that revision was built from and that is no longer registered, with the grade recorded in that revision (Restricted when none was recorded). **Deleting a graded source therefore does not open the data already built from it**: the project stays locked for as long as any retained revision holds that source, and opens only after the revisions that hold it are gone. A new source added under the name of a deleted one does not hide the old data. A user whose clearance is below the project's grade is refused the project's **content** (ontology, graph, concepts, trust, review, playground, verify, evaluation, exports, publishing, agent tokens, source profiles): HTTP 403 `clearance` with `required` and `clearance`, for admins too. **Management** stays open so the project can be fixed: the project list and details, rename, archive and delete, sources (list, add, delete, confirm grades, freshness), runs, members, the project's audit log. Agent and MCP tokens follow their creator's clearance. Defaults: a new user starts at Public; **existing users become Restricted on upgrade**, so nobody loses access until an admin lowers it. Raising a clearance or lowering a source grade opens the project on the next request. **Changing a source's grade needs clearance for it**: confirming grade G on a source whose current grade is E (unconfirmed counts as Restricted) needs a clearance of at least the higher of E and G, otherwise 403 `clearance` (all or nothing for a bulk request, audited). So an unconfirmed or new source can only be classified by someone cleared for Restricted, or from the server's CLI; a user cannot lower a grade they may not read. **Run logs and errors** (`/runs/<id>/events`, `/runs`, `/runs/<id>`) stay open for progress, but a caller below the project's grade gets steps and statuses only: no log lines, no step details, and run errors replaced by the code `run_failed`. **Audit rows** of a project the caller is not cleared for come back with `target` and `detail` blanked and `"redacted": true` (the trail stays visible; login and user rows are untouched), and evaluation items are audited by id and length only. `clearance` in `PATCH /api/users/<id>` and in the invitation is accepted only while clearance is in force (accounts and data grades on); otherwise it is an unknown field as before. **An agent or MCP token without a creator** (one issued from the server's CLI) counts as clearance Public: it is refused on any project graded above Public, so re-issue such tokens from the web UI as a cleared user. An admin changes it with `PATCH /api/users/<id>` (`{"clearance": "S"}`, permission `users.manage`) or `onto user clearance <email> --set O|S|C|R`; `onto user create --clearance` sets the first one, `onto user list` shows the column. Changes are audited as `user.clearance`, refusals as `clearance.refused`. The local CLI (the machine administrator) is not subject to it. With accounts or data grades off nothing changes.
 
 ### Column summaries and lineage
 
@@ -1383,12 +1383,22 @@ request headers. With `ONTOLOGY_SSO=off` (the default) nothing changes.
 **What it does.** The IdP proves who the person is; accounts, roles and clearance stay in
 Ontology. A sign-in finds the user linked to the IdP's (issuer, subject). If there is none,
 the account with the same e-mail address gets that identity linked (OIDC only with a verified
-e-mail); otherwise, when the address's domain is listed in `ONTOLOGY_SSO_DOMAINS`, a new
+e-mail) **if the address's domain is listed in `ONTOLOGY_SSO_DOMAINS` (an empty list links nobody)
+and the account is not an administrator**; otherwise, when the address's domain is listed in `ONTOLOGY_SSO_DOMAINS`, a new
 account is created: **no project membership, the lowest clearance (Public, `O`), not an
 admin, no password**. Anyone else is refused, and so is a disabled user. An admin gives the
 new account its projects, role and clearance afterwards (or creates the account first with
 `onto user create`, and the first SSO sign-in links it by e-mail). An account already linked
 to another subject is refused, never relinked.
+
+**Why linking is restricted.** Linking trusts the e-mail the IdP releases. At an IdP where people
+can edit their own e-mail address, someone could set an administrator's address and take that
+account over, so an administrator account is never linked automatically, and no account is
+linked outside the allowed domains. Run `onto user sso <admin email> --allow-link` on the server
+to permit the next successful SSO sign-in with that e-mail to link once (the permission is
+consumed by it; the domain must still be allowed); `onto user sso <email> --unlink` clears a
+linked identity (audited as `user.sso_unlink`); `onto user list` shows `sso: linked|pending|-`
+while SSO is on. The IdP must release a verified e-mail that its users cannot change themselves.
 
 | Variable | Meaning |
 | --- | --- |
@@ -1487,11 +1497,11 @@ With `ONTOLOGY_PASSWORD_LOGIN=off` (only accepted while SSO is on) the login pag
 only the SSO button, and password login, emailed sign-in links, invitation acceptance and
 password change answer 409 `password_login_off`. The web UI also hides the actions that can no
 longer work: no sign-in or reset links on the Users page, and an invitation creates the account
-without a link to pass on (the person signs in with SSO and is linked by e-mail). Do this only
-after an admin has signed in with SSO.
+without a link to pass on (the person signs in with SSO and is linked by e-mail; an administrator account first needs
+`onto user sso <email> --allow-link`). Do this only after an admin has signed in with SSO.
 
 **Break-glass.** The CLI on the server does not go through the sign-in routes, so it works
-whatever the IdP is doing: `onto user list`, `disable`, `enable`, `clearance` and
+whatever the IdP is doing: `onto user list`, `disable`, `enable`, `clearance`, `sso` and
 `create --admin` keep working. If the IdP is down or misconfigured, set
 `ONTOLOGY_PASSWORD_LOGIN=on` (or `ONTOLOGY_SSO=off`) in `.env`, restart with
 `uv run onto down && uv run onto up`, and issue a link with
@@ -1503,8 +1513,8 @@ Change the setting back when the IdP works.
 IdP-initiated sign-in (start from the Ontology login page), single logout (signing out of
 Ontology does not sign out of the IdP), mapping IdP groups or claims to projects or clearance
 (admins set them), several IdPs at once, encrypted SAML assertions, signed AuthnRequests, and
-OIDC tokens without `email_verified: true` in the ID token. There is no command to clear an
-account's linked identity yet.
+OIDC tokens without `email_verified: true` in the ID token. Clear an account's linked identity
+with `onto user sso <email> --unlink`.
 
 #### Behind a gateway
 
