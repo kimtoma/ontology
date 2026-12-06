@@ -57,6 +57,8 @@ from ontology.web.runs import (
 )
 
 PREFIX = "/api"
+#: the run-start error text for a caller whose clearance is below the project's grade
+RUN_NOT_STARTED_TEXT = "the run could not be started"
 #: Host header names the API answers to (DNS-rebinding guard); "testserver" = TestClient.
 STRUCTURED_KINDS = ("files", "database")
 #: Upload cap per request (all files together), ``ONTOLOGY_UPLOAD_MAX_MB``.
@@ -1046,6 +1048,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             )
         except RunStartError as exc:
             refused = str(exc).split(":", 1)[0]
+            # an under-cleared caller gets a fixed text: the error may name project content
+            redact = content_redacted(api, ctx)
             if refused in model_route.REFUSAL_TYPES and req.kind in ("build", "apply"):
                 # refused before any run row (the engine's preflight)
                 grade = (
@@ -1057,13 +1061,15 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 raise ApiError(
                     403,
                     refused,
-                    mask(str(exc).split(":", 1)[1].strip()),
+                    RUN_NOT_STARTED_TEXT if redact else mask(str(exc).split(":", 1)[1].strip()),
                     **model_route.refusal_error_fields(api.settings, grade),
                 ) from exc
             code = {409: "run_active", 503: "backend_unavailable"}.get(
                 exc.status, "run_not_started"
             )
-            raise ApiError(exc.status, code, mask(str(exc))) from exc
+            raise ApiError(
+                exc.status, code, RUN_NOT_STARTED_TEXT if redact else mask(str(exc))
+            ) from exc
         ctx.audit(
             "run.start",
             target=run_id,

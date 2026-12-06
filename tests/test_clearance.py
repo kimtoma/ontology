@@ -1097,3 +1097,23 @@ def test_clearance_cache_follows_delete_add_and_new_snapshot(env):
     assert _grade(env) == "C"
     _seed_snapshot(env, sources=[{"name": "nograde", "kind": "documents"}])
     assert _grade(env) == "R"  # a new snapshot invalidates; no recorded grade counts R
+
+
+# --- run start errors carry no text for an under-cleared caller ----------------------------------
+
+
+def test_run_start_error_text_is_fixed_for_an_under_cleared_editor(env, monkeypatch):
+    from ontology.web.runs import RunManager, RunStartError
+
+    def refuse(self, *a, **k):
+        raise RunStartError(f"workspace busy {SENTINEL}", status=409)
+
+    monkeypatch.setattr(RunManager, "start", refuse)
+    under = env.client("under@example.com", role="editor")  # clearance O, project graded R
+    resp = under.post(f"{BETA}/runs", json={"kind": "build"})
+    assert resp.status_code == 409 and resp.json()["error"] == "run_active"
+    assert SENTINEL not in resp.text
+    cleared = env.client("cl@example.com", role="editor")
+    _clear(env, "cl@example.com", "R")
+    again = cleared.post(f"{BETA}/runs", json={"kind": "build"})
+    assert again.status_code == 409 and SENTINEL in again.text
