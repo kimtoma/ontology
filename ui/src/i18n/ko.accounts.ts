@@ -204,6 +204,8 @@ export const koAccounts: Record<keyof typeof enAccounts, string> = {
   "audit.action.user.disable": "사용자 비활성화",
   "audit.action.user.link": "로그인 링크 발급",
   "audit.action.user.clearance": "열람 등급 변경",
+  "audit.action.user.sso_unlink": "SSO 연동 해제",
+  "audit.action.user.sso_allow_link": "SSO 연동 1회 허용",
   "audit.action.member.add": "멤버 추가",
   "audit.action.member.role": "멤버 역할 변경",
   "audit.action.member.remove": "멤버 제거",

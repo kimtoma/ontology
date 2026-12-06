@@ -381,8 +381,9 @@ def finish(
     accounts: Accounts, settings: Settings, identity: Identity, *, ip: str = ""
 ) -> tuple[User, str]:
     """``(user, how)`` -- how is ``found``, ``linked`` or ``created`` -- the user *identity* signs in as: found by (issuer, subject); else the account with
-    that e-mail gets the identity linked (an account already linked to another subject is
-    refused: no silent relink); else created when the e-mail's domain is in
+    that e-mail gets the identity linked when its domain is in ``ONTOLOGY_SSO_DOMAINS`` and it
+    is no administrator (unless ``onto user sso --allow-link`` permitted it once; an account
+    already linked to another subject is refused: no silent relink); else created when the e-mail's domain is in
     ``ONTOLOGY_SSO_DOMAINS`` (no membership, clearance ``O``, not admin, no password); else
     refused. Disabled users are refused. Raises :class:`SSOError`."""
     try:
@@ -407,6 +408,14 @@ def finish(
             raise SSOError("disabled", user_id=user.id, email=user.email)
         if user.sso_issuer is not None or user.sso_subject is not None:
             raise SSOError("identity_conflict", user_id=user.id, email=email)
+        # linking by e-mail trusts the IdP's e-mail claim, so it is as restricted as creation:
+        # only the allowed domains, and an administrator only with the operator's one-time
+        # permission (`onto user sso <email> --allow-link`) -- an IdP where people edit their
+        # own e-mail could otherwise claim an admin account
+        if not domain_allowed(email, settings.sso_domains):
+            raise SSOError("domain_not_allowed", user_id=user.id, email=email)
+        if user.is_admin and not user.sso_link_allowed:
+            raise SSOError("admin_link_not_allowed", user_id=user.id, email=email)
         try:
             linked = accounts.link_sso(user.id, issuer, subject)
         except AccountError as exc:

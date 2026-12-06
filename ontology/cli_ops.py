@@ -2208,14 +2208,23 @@ def _clearance_on(settings: Any) -> bool:
     return bool(settings.clearance_enabled)
 
 
+def _sso_state(user: Any) -> str:
+    """``linked`` (an identity is linked), ``pending`` (``--allow-link`` set, unused) or ``-``."""
+    if user.sso_issuer is not None and user.sso_subject is not None:
+        return "linked"
+    return "pending" if user.sso_link_allowed else "-"
+
+
 def _user_json(user: Any, settings: Any) -> dict[str, Any]:
     body = user.to_dict()
     if _clearance_on(settings):
         body["clearance"] = user.clearance
+    if settings.sso_enabled:
+        body["sso"] = _sso_state(user)
     return body
 
 
-def _user_rows(users: list[Any], *, clearance: bool = False) -> str:
+def _user_rows(users: list[Any], *, clearance: bool = False, sso: bool = False) -> str:
     rows = [
         (
             u.email,
@@ -2225,11 +2234,13 @@ def _user_rows(users: list[Any], *, clearance: bool = False) -> str:
             "yes" if u.has_password else "no",
             (u.last_login_at or "-")[:19],
             *((u.clearance,) if clearance else ()),
+            *((_sso_state(u),) if sso else ()),
         )
         for u in users
     ]
     head = ("EMAIL", "NAME", "ADMIN", "STATE", "PASSWORD", "LAST LOGIN")
-    return base._table((*head, *(("CLEARANCE",) if clearance else ())), rows)
+    extra = (*(("CLEARANCE",) if clearance else ()), *(("SSO",) if sso else ()))
+    return base._table((*head, *extra), rows)
 
 
 @user_app.command("create", help=msg("help.user.create"))
@@ -2275,7 +2286,7 @@ def user_list(as_json: bool = _JSON) -> None:
     if not users:
         typer.echo(msg("ops.user_none"))
         return
-    typer.echo(_user_rows(users, clearance=_clearance_on(settings)))
+    typer.echo(_user_rows(users, clearance=_clearance_on(settings), sso=settings.sso_enabled))
 
 
 @user_app.command("clearance", help=msg("help.user.clearance"))
@@ -2310,6 +2321,37 @@ def user_clearance(
     typer.echo(msg("ops.user_clearance_set", email=user.email, clearance=user.clearance))
     if not _clearance_on(settings):
         typer.echo(msg("ops.user_clearance_off"), err=True)
+
+
+@user_app.command("sso", help=msg("help.user.sso"))
+def user_sso(
+    email: str = typer.Argument(..., help=msg("help.user.email")),
+    allow_link: bool = typer.Option(False, "--allow-link", help=msg("help.user.sso_allow_link")),
+    unlink: bool = typer.Option(False, "--unlink", help=msg("help.user.sso_unlink")),
+    as_json: bool = _JSON,
+) -> None:
+    from ontology.store.accounts import AccountError
+
+    if allow_link == unlink:
+        _error("invalid_request", msg("ops.user_sso_choose"), 2)
+    settings = base._settings()
+    accounts = _accounts(settings)
+    user = _user_by_email(accounts, email)
+    try:
+        if unlink:
+            user = accounts.unlink_sso(user.id)
+            _cli_record(accounts, "user.sso_unlink", target=user.email)
+        else:
+            user = accounts.allow_sso_link(user.id)
+            _cli_record(accounts, "user.sso_allow_link", target=user.email)
+    except AccountError as exc:
+        _account_error(exc)
+    if as_json:
+        _json({**user.to_dict(), "sso": _sso_state(user)})
+        return
+    typer.echo(msg("ops.user_sso_unlinked" if unlink else "ops.user_sso_allowed", email=user.email))
+    if not settings.sso_enabled:
+        typer.echo(msg("ops.user_sso_off"), err=True)
 
 
 def _set_active(email: str, active: bool, as_json: bool) -> None:

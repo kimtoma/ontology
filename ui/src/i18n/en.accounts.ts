@@ -203,6 +203,8 @@ export const enAccounts = {
   "audit.action.user.disable": "User disabled",
   "audit.action.user.link": "Sign-in link issued",
   "audit.action.user.clearance": "Clearance changed",
+  "audit.action.user.sso_unlink": "SSO sign-in unlinked",
+  "audit.action.user.sso_allow_link": "SSO sign-in link allowed once",
   "audit.action.member.add": "Member added",
   "audit.action.member.role": "Member role changed",
   "audit.action.member.remove": "Member removed",

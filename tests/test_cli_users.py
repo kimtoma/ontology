@@ -166,3 +166,68 @@ def test_service_client_sends_the_local_key_with_accounts_on(isolated_env, monke
     on = cli_ops.ServiceClient(Settings.from_env())
     assert len(on.client.headers[INTERNAL_HEADER]) == 48
     assert on.client.headers[INTERNAL_AS_HEADER] == "a@example.com"
+
+
+# --- onto user sso: --allow-link / --unlink -----------------------------------------------------
+
+
+def test_sso_allow_link_and_unlink_are_audited(accounts):
+    accounts().create_user("a@example.com", is_admin=True)
+    res = runner.invoke(app, ["user", "sso", "a@example.com", "--allow-link"])
+    assert res.exit_code == 0, res.output
+    assert accounts().by_email("a@example.com").sso_link_allowed is True
+    allowed = accounts().list_audit(action="user.sso_allow_link")
+    assert allowed[0]["actor"] == "cli" and allowed[0]["target"] == "a@example.com"
+    user = accounts().by_email("a@example.com")
+    accounts().link_sso(user.id, "https://idp", "sub-a")  # consumes the permission
+    assert accounts().by_email("a@example.com").sso_link_allowed is False
+    res = runner.invoke(app, ["user", "sso", "a@example.com", "--unlink", "--json"])
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.stdout)["sso"] == "-"
+    cleared = accounts().by_email("a@example.com")
+    assert cleared.sso_issuer is None and cleared.sso_subject is None
+    assert accounts().list_audit(action="user.sso_unlink")[0]["target"] == "a@example.com"
+
+
+def test_sso_command_refusals(accounts):
+    accounts().create_user("a@example.com")
+    for args in ([], ["--allow-link", "--unlink"]):
+        res = runner.invoke(app, ["user", "sso", "a@example.com", *args])
+        assert res.exit_code == 2, res.output
+    assert runner.invoke(app, ["user", "sso", "nobody@example.com", "--unlink"]).exit_code == 1
+    user = accounts().by_email("a@example.com")
+    accounts().link_sso(user.id, "https://idp", "sub-a")
+    res = runner.invoke(app, ["user", "sso", "a@example.com", "--allow-link"])
+    assert res.exit_code == 1  # already linked: --unlink first
+    assert accounts().by_email("a@example.com").sso_link_allowed is False
+
+
+def test_user_list_shows_sso_state_only_when_sso_is_on(accounts, monkeypatch):
+    accounts().create_user("linked@example.com")
+    accounts().create_user("pending@example.com")
+    accounts().create_user("plain@example.com")
+    accounts().link_sso(accounts().by_email("linked@example.com").id, "https://idp", "s")
+    accounts().allow_sso_link(accounts().by_email("pending@example.com").id)
+    assert "SSO" not in runner.invoke(app, ["user", "list"]).output
+    assert (
+        "sso" not in json.loads(runner.invoke(app, ["user", "list", "--json"]).stdout)["users"][0]
+    )
+    monkeypatch.setenv("ONTOLOGY_AUTH", "accounts")
+    monkeypatch.setenv("ONTOLOGY_SSO", "oidc")
+    monkeypatch.setenv("ONTOLOGY_PUBLIC_URL", "https://onto.example.com")
+    monkeypatch.setenv("ONTOLOGY_OIDC_ISSUER", "https://idp.example.com")
+    monkeypatch.setenv("ONTOLOGY_OIDC_CLIENT_ID", "c")
+    monkeypatch.setenv("ONTOLOGY_OIDC_CLIENT_SECRET", "s")
+    out = runner.invoke(app, ["user", "list"]).output
+    assert "SSO" in out
+    assert re.search(r"linked@example\.com.*\blinked\b", out)
+    assert re.search(r"pending@example\.com.*\bpending\b", out)
+    users = {
+        u["email"]: u["sso"]
+        for u in json.loads(runner.invoke(app, ["user", "list", "--json"]).stdout)["users"]
+    }
+    assert users == {
+        "linked@example.com": "linked",
+        "pending@example.com": "pending",
+        "plain@example.com": "-",
+    }

@@ -29,6 +29,8 @@ AUDIT_ACTIONS: dict[str, str] = {
     "user.disable": "cli",
     "user.link": "accounts",
     "user.clearance": "accounts",
+    "user.sso_unlink": "cli",
+    "user.sso_allow_link": "cli",
     "member.add": "accounts",
     "member.role": "accounts",
     "member.remove": "accounts",

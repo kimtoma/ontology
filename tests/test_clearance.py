@@ -672,7 +672,9 @@ def _seed_snapshot(env, sources=None):
     from ontology.ontology import model as merged
     from tests.test_web_api import _snapshot
 
-    model = merged.build(env.settings.workspace, structured=[_snapshot()], base=env.settings.base_iri)
+    model = merged.build(
+        env.settings.workspace, structured=[_snapshot()], base=env.settings.base_iri
+    )
     run = env.beta.create_run(kind="build", source_id=None)
     env.beta.update_run(run.id, status="succeeded")
     return env.beta.save_snapshot(run.id, model, sources=sources)
@@ -805,7 +807,9 @@ def test_cleared_caller_and_cli_still_see_the_log(env):
     _clear(env, "c@example.com", "S")
     for resp in (
         cleared.get(f"{BETA}/runs/{run.id}/events"),
-        env.client(None).get(f"{BETA}/runs/{run.id}/events", headers=internal_headers(env.settings)),
+        env.client(None).get(
+            f"{BETA}/runs/{run.id}/events", headers=internal_headers(env.settings)
+        ),
     ):
         assert SENTINEL in resp.text and "event: log" in resp.text
     assert SENTINEL in cleared.get(f"{BETA}/runs/{run.id}").text
@@ -817,8 +821,17 @@ def test_cleared_caller_and_cli_still_see_the_log(env):
 def _plant_content_audit(env):
     from ontology.web.projects import audit
 
-    audit(env.store, "review.decide", "cleared@x", None, "session", "", project_id=env.beta.id,
-          target="df:http://example.org/onto#SecretMergerTarget", detail={"decision": "accept"})
+    audit(
+        env.store,
+        "review.decide",
+        "cleared@x",
+        None,
+        "session",
+        "",
+        project_id=env.beta.id,
+        target="df:http://example.org/onto#SecretMergerTarget",
+        detail={"decision": "accept"},
+    )
     audit(env.store, "login_ok", "cleared@x", None, "session", "", detail={"method": "password"})
 
 
@@ -840,8 +853,17 @@ def test_eval_item_add_never_audits_the_expected_answer(env):
 def test_owner_reads_eval_expected_in_audit(env):
     from ontology.web.projects import audit
 
-    audit(env.store, "eval.item.add", "cleared@x", None, "session", "", project_id=env.beta.id,
-          target="ev1", detail={"expected": "Q3 revenue of client ACME was 4.2bn"})
+    audit(
+        env.store,
+        "eval.item.add",
+        "cleared@x",
+        None,
+        "session",
+        "",
+        project_id=env.beta.id,
+        target="ev1",
+        detail={"expected": "Q3 revenue of client ACME was 4.2bn"},
+    )
     _plant_content_audit(env)
     ow = env.client("ow@example.com", role="owner")
     for params in ({"project": "beta"},):
@@ -881,9 +903,13 @@ def test_clearance_fields_are_refused_while_grades_are_off(isolated_env, monkeyp
     assert e.accounts.list_audit(action="user.clearance") == []
     assert len(e.admin.get(f"{API}/audit").json()["entries"]) == before
     # the invite ignores the field as it did before (nothing stored for a later switch-on)
-    made = e.admin.post(f"{API}/users", json={"email": "n@example.com", "clearance": "R", "send": False})
+    made = e.admin.post(
+        f"{API}/users", json={"email": "n@example.com", "clearance": "R", "send": False}
+    )
     assert made.status_code == 201 and "clearance" not in made.json()["user"]
     assert e.accounts.by_email("n@example.com").clearance == "O"
     # an invalid value is not validated either: it is not a known field
-    bad = e.admin.post(f"{API}/users", json={"email": "m@example.com", "clearance": "X", "send": False})
+    bad = e.admin.post(
+        f"{API}/users", json={"email": "m@example.com", "clearance": "X", "send": False}
+    )
     assert bad.status_code == 201

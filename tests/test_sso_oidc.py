@@ -720,7 +720,8 @@ def test_password_login_on_is_unchanged(env):
 
 
 def test_users_list_marks_sso_linked_users_without_the_identity(env):
-    env.accounts.create_user("kim@example.com", name="Kim", is_admin=True)
+    kim = env.accounts.create_user("kim@example.com", name="Kim", is_admin=True)
+    env.accounts.allow_sso_link(kim.id)  # an administrator links only with the permission
     env.accounts.create_user("lee@example.com", name="Lee")
     assert env.login().status_code == 200
     resp = env.client.get("/api/users")
@@ -832,3 +833,52 @@ def test_an_issuer_with_a_trailing_slash_is_matched_exactly(isolated_env, monkey
     discovery = next(r for r in e.idp.requests if "openid-configuration" in r.url.path)
     assert discovery.url.path == "/.well-known/openid-configuration"
     assert e.accounts.by_email("kim@example.com").sso_issuer == ISSUER + "/"
+
+
+# --- M2: linking an identity to an existing account ----------------------------------------
+
+
+def test_admin_accounts_are_never_linked_automatically(env):
+    admin = env.accounts.create_user("kim@example.com", is_admin=True)
+    env.refused(env.login(), "admin_link_not_allowed")
+    after = env.accounts.get(admin.id)
+    assert after.sso_subject is None and after.is_admin
+
+
+def test_allow_link_lets_an_admin_link_once_then_is_consumed(env):
+    admin = env.accounts.create_user("kim@example.com", is_admin=True)
+    assert env.accounts.allow_sso_link(admin.id).sso_link_allowed is True
+    assert env.login().status_code == 200
+    linked = env.accounts.get(admin.id)
+    assert (linked.sso_issuer, linked.sso_subject) == (ISSUER, "sub-1")
+    assert linked.sso_link_allowed is False  # consumed by the sign-in that used it
+    env.client.cookies.clear()
+    assert env.accounts.unlink_sso(admin.id).sso_subject is None
+    env.refused(env.login(), "admin_link_not_allowed")  # the permission does not come back
+
+
+def test_a_domain_that_is_not_allowed_never_links(env):
+    user = env.accounts.create_user("kim@other.org")
+    env.refused(env.login(claims={"email": "kim@other.org"}), "domain_not_allowed")
+    assert env.accounts.get(user.id).sso_subject is None
+    # not even with the one-time permission
+    env.accounts.allow_sso_link(user.id)
+    env.refused(env.login(claims={"email": "kim@other.org"}), "domain_not_allowed")
+    assert env.accounts.get(user.id).sso_subject is None
+
+
+def test_no_domains_means_no_linking_either(isolated_env, monkeypatch, caplog):
+    e = _make(isolated_env, monkeypatch, caplog, ONTOLOGY_SSO_DOMAINS="")
+    user = e.accounts.create_user("kim@example.com")
+    e.refused(e.login(), "domain_not_allowed")
+    assert e.accounts.get(user.id).sso_subject is None
+
+
+def test_unlink_clears_the_identity_and_the_next_sign_in_relinks_a_member(env):
+    user = env.accounts.create_user("kim@example.com")
+    assert env.login().status_code == 200
+    unlinked = env.accounts.unlink_sso(user.id)
+    assert unlinked.sso_issuer is None and unlinked.sso_subject is None
+    env.client.cookies.clear()
+    assert env.login(claims={"sub": "sub-2"}).status_code == 200  # non-admin: automatic
+    assert env.accounts.get(user.id).sso_subject == "sub-2"

@@ -639,6 +639,9 @@ MIGRATIONS: list[tuple[int, Migration]] = [
         )
         """,
     ),
+    # Schema v24: ``users.sso_link_allowed``, the one-time permission (``onto user sso
+    # <email> --allow-link``) for the next sign-in to link an identity to that account.
+    (24, lambda conn: _migrate_v24(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1352,6 +1355,12 @@ def _migrate_v22(conn: sqlite3.Connection) -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS users_sso_idx ON users (sso_issuer, sso_subject) "
         "WHERE sso_issuer IS NOT NULL AND sso_subject IS NOT NULL"
     )
+
+
+def _migrate_v24(conn: sqlite3.Connection) -> None:
+    """Schema v24: ``users.sso_link_allowed`` (0/1, default 0). Safe to re-run."""
+    if "sso_link_allowed" not in set(_columns(conn, "users")):
+        conn.execute("ALTER TABLE users ADD COLUMN sso_link_allowed INTEGER NOT NULL DEFAULT 0")
 
 
 def _migrate_v20(conn: sqlite3.Connection) -> None:

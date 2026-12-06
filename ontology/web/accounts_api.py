@@ -440,9 +440,7 @@ def _audit_redactor(api: Api, request: Request) -> Any:
         if not project_id or internal or not api.settings.clearance_enabled:
             return False
         if project_id not in decided:
-            decided[project_id] = (
-                project_clearance_refusal(api, project_id, actor.user) is not None
-            )
+            decided[project_id] = project_clearance_refusal(api, project_id, actor.user) is not None
         return decided[project_id]
 
     return redact

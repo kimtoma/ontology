@@ -1024,3 +1024,38 @@ def test_digest_helper_is_used_for_binding_only(env):
         rows = conn.execute("SELECT data_json FROM sso_states").fetchall()
     assert raw and raw not in rows[0]["data_json"]
     assert hashlib.sha256(raw.encode()).hexdigest() in rows[0]["data_json"]
+
+
+# --- M2: linking an identity to an existing account ----------------------------------------
+
+
+def test_admin_accounts_are_never_linked_automatically(env):
+    admin = env.accounts.create_user("kim@example.com", is_admin=True)
+    env.refused(env.login(), "admin_link_not_allowed")
+    assert env.accounts.get(admin.id).sso_subject is None
+
+
+def test_allow_link_lets_an_admin_link_once_then_is_consumed(env):
+    admin = env.accounts.create_user("kim@example.com", is_admin=True)
+    env.accounts.allow_sso_link(admin.id)
+    assert env.login().status_code == 200
+    linked = env.accounts.get(admin.id)
+    assert linked.sso_subject == "kim@example.com" and linked.sso_link_allowed is False
+    env.client.cookies.clear()
+    env.accounts.unlink_sso(admin.id)
+    env.refused(env.login(), "admin_link_not_allowed")
+
+
+def test_a_domain_that_is_not_allowed_never_links(env):
+    user = env.accounts.create_user("kim@other.org")
+    env.refused(env.login(name_id="kim@other.org"), "domain_not_allowed")
+    env.accounts.allow_sso_link(user.id)
+    env.refused(env.login(name_id="kim@other.org"), "domain_not_allowed")
+    assert env.accounts.get(user.id).sso_subject is None
+
+
+def test_no_domains_means_no_linking_either(isolated_env, monkeypatch, caplog, tmp_path):
+    e = _build_env(monkeypatch, caplog, tmp_path, ONTOLOGY_SSO_DOMAINS="")
+    user = e.accounts.create_user("kim@example.com")
+    e.refused(e.login(), "domain_not_allowed")
+    assert e.accounts.get(user.id).sso_subject is None

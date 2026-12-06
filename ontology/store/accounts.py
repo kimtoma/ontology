@@ -143,6 +143,8 @@ class User:
     #: the linked single sign-on identity (issuer, subject), both None when not linked
     sso_issuer: str | None = None
     sso_subject: str | None = None
+    #: a one-time permission (``onto user sso --allow-link``) for the next sign-in to link
+    sso_link_allowed: bool = False
 
     @property
     def active(self) -> bool:
@@ -176,7 +178,7 @@ class Session:
 _USER_COLUMNS = (
     "id, email, name, is_admin, created_at, disabled_at, last_login_at, "
     "pw_hash IS NOT NULL AS has_password, clearance, "
-    "sso_issuer, sso_subject"
+    "sso_issuer, sso_subject, sso_link_allowed"
 )
 
 
@@ -193,6 +195,9 @@ def _user(row: Any) -> User:
         clearance=row["clearance"] if grades.valid(row["clearance"]) else "O",
         sso_issuer=row["sso_issuer"] if "sso_issuer" in row.keys() else None,
         sso_subject=row["sso_subject"] if "sso_subject" in row.keys() else None,
+        sso_link_allowed=bool(row["sso_link_allowed"])
+        if "sso_link_allowed" in row.keys()
+        else False,
     )
 
 
@@ -283,7 +288,8 @@ class Accounts:
         try:
             with self.store._immediate() as conn:
                 changed = conn.execute(
-                    "UPDATE users SET sso_issuer = ?, sso_subject = ? WHERE id = ? "
+                    "UPDATE users SET sso_issuer = ?, sso_subject = ?, sso_link_allowed = 0 "
+                    "WHERE id = ? "
                     "AND sso_issuer IS NULL AND sso_subject IS NULL",
                     (issuer, subject, user_id),
                 ).rowcount
@@ -295,6 +301,20 @@ class Accounts:
             self._require(user_id)
             raise AccountError("sso_already_linked", "the user is linked to a sign-on identity")
         return self._require(user_id)
+
+    def allow_sso_link(self, user_id: str) -> User:
+        """Permit ONE sign-in to link an identity to this account (consumed by
+        :meth:`link_sso`). AccountError ``sso_already_linked`` when it already has one."""
+        user = self._require(user_id)
+        if user.sso_issuer is not None or user.sso_subject is not None:
+            raise AccountError("sso_already_linked", "the user is linked to a sign-on identity")
+        return self._update(user_id, "sso_link_allowed = 1", ())
+
+    def unlink_sso(self, user_id: str) -> User:
+        """Clear the linked identity (and any unused link permission)."""
+        return self._update(
+            user_id, "sso_issuer = NULL, sso_subject = NULL, sso_link_allowed = 0", ()
+        )
 
     def list_users(self) -> list[User]:
         with self.store._conn() as conn:
