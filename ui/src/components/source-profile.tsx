@@ -53,8 +53,8 @@ function Concepts({ col }: { col: ProfileColumn }) {
   return (
     <span className="flex flex-wrap gap-1">
       {shown.map((c) => (
-        <Badge key={c.id} asChild variant="outline" className="max-w-40 font-normal">
-          <ProjectLink to={`/ontology?concept=${encodeURIComponent(c.id)}`}><span className="truncate">{c.label}</span></ProjectLink>
+        <Badge key={c.id} asChild variant="outline" className="max-w-48 font-normal">
+          <ProjectLink to={`/ontology?concept=${encodeURIComponent(c.id)}`} title={c.label}><span className="truncate">{c.label}</span></ProjectLink>
         </Badge>
       ))}
       {more > 0 && <span className="text-xs text-muted-foreground">{t("sourceProfile.moreConcepts", { n: more })}</span>}
@@ -65,6 +65,7 @@ function Concepts({ col }: { col: ProfileColumn }) {
 function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean }) {
   const t = useT()
   const ruleText = useRuleText()
+  const graded = table.columns.some((c) => c.grade && c.rule)
   return (
     <Table>
       <TableHeader>
@@ -73,8 +74,8 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
           <TableHead>{t("sourceProfile.col.type")}</TableHead>
           {stats && <TableHead className="text-right">{t("sourceProfile.col.nulls")}</TableHead>}
           {stats && <TableHead className="text-right">{t("sourceProfile.col.distinct")}</TableHead>}
-          {stats && <TableHead className="min-w-55">{t("sourceProfile.col.values")}</TableHead>}
-          <TableHead>{t("sourceProfile.col.grade")}</TableHead>
+          {stats && <TableHead className="min-w-44">{t("sourceProfile.col.values")}</TableHead>}
+          {graded && <TableHead>{t("sourceProfile.col.grade")}</TableHead>}
           <TableHead>{t("sourceProfile.col.references")}</TableHead>
           <TableHead>{t("sourceProfile.col.concepts")}</TableHead>
         </TableRow>
@@ -98,12 +99,14 @@ function ColumnsTable({ table, stats }: { table: ProfileTable; stats: boolean })
               </TableCell>
             )}
             {stats && <TableCell className="text-right whitespace-nowrap tabular-nums">{c.distinct !== undefined ? fmtNumber(c.distinct) : null}</TableCell>}
-            {stats && <TableCell className="min-w-55 whitespace-normal"><Values col={c} /></TableCell>}
-            <TableCell className="min-w-32 whitespace-nowrap">
-              {c.grade && c.rule && (
-                <div className="grid justify-items-start gap-1"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
-              )}
-            </TableCell>
+            {stats && <TableCell className="min-w-44 whitespace-normal"><Values col={c} /></TableCell>}
+            {graded && (
+              <TableCell className="whitespace-nowrap">
+                {c.grade && c.rule && (
+                  <div className="flex items-center gap-2"><GradeLabel code={c.grade} /><span className="text-xs">{ruleText(c.rule)}</span></div>
+                )}
+              </TableCell>
+            )}
             <TableCell className="whitespace-nowrap">
               {c.references && (
                 <span>

@@ -142,6 +142,9 @@ def test_follow_a_column_to_its_table_and_its_concepts(env, monkeypatch, caplog)
         ("직원", "entity"),
     ]  # the Term that owns the key and the document concept merged into it
     assert _col(body, "departments", "부서코드")["concepts"][0]["label"] == "Department"
+    parent = _col(body, "departments", "상위부서코드")  # REFERENCES its own table: no fk- property
+    assert parent["references"] == {"table": "departments", "column": "부서코드"}
+    assert parent["concepts"][0]["label"] == "Department"
     assert _col(body, "contracts", "계약금액")["concepts"][0]["label"] == "Contract"
 
     # unconfirmed: counts and types, no value anywhere

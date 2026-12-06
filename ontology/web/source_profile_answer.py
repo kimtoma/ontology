@@ -138,14 +138,17 @@ def profile_answer(
     model = _snapshot_model(api, view)
     by_column: dict[str, list[dict[str, str]]] = {}
     inferred: dict[tuple[str, str], dict[str, Any]] = {}
+    owners: dict[str, str] = {}  # table key -> the Term its columns belong to
     if model is not None:
         # Foreign-key columns are not attributes in the real model (only ``fk-`` properties
         # carry their ``source_column``), so they feed the Term that owns the key; an
-        # attribute on the same column wins.
+        # attribute on the same column wins. A key column no property names (one that points
+        # back at its own table has no ``fk-`` property) still belongs to its table's Term.
         for kind in ("semantic_fk", "structured"):
             for p in model.properties.values():
                 if p.source == kind and p.owner == source.name and p.source_column:
                     by_column[p.source_column] = _term_concepts(model, p.domain)
+                    owners.setdefault(p.source_column.rsplit(".", 1)[0], p.domain)
         inferred = _inferred(model, source.name, resolve)
     findings = [dict(f) for f in ((grade or {}).get("findings") or {}).get("columns") or []]
     tables = []
@@ -163,7 +166,11 @@ def profile_answer(
             ref = info.get("references") or inferred.get((table, name))
             if ref:
                 col["references"] = ref
-            col["concepts"] = by_column.get(f"{prefix}{table}.{name}", [])
+            col["concepts"] = by_column.get(f"{prefix}{table}.{name}") or (
+                _term_concepts(model, owners[f"{prefix}{table}"])
+                if ref and model is not None and f"{prefix}{table}" in owners
+                else []
+            )
             _merge_finding(col, table, findings)
             columns.append(col)
         shown = visible.get(table) or {}

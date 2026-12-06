@@ -495,3 +495,20 @@ def test_a_profile_older_than_the_latest_load_is_stale(env, tmp_path):
     assert _get(env.admin).json()["tables"]
     env.beta.set_file_manifest(src.id, {})  # a later load that stored no profile
     assert _get(env.admin).json()["unavailable"] == "stale"
+
+
+def test_self_referencing_fk_column_gets_the_owning_term(env, tmp_path):
+    """A key that points back at its own table has no ``fk-`` property in the real model (the
+    engine links two Terms); the declared reference still ties the column to the table's Term,
+    while a plain column no property names stays empty."""
+    src, profile, lineage = _files_source(env, tmp_path)
+    lineage["tables"]["people"]["columns"]["이메일"]["references"] = {
+        "table": "people", "column": "id",
+    }  # fmt: skip
+    env.beta.set_source_profile(src.id, profile, lineage)
+    _save(env, _model())
+    body = _get(env.admin).json()
+    col = _col(body, "people", "이메일")
+    assert col["references"] == {"table": "people", "column": "id"}
+    assert [c["label"] for c in col["concepts"]] == ["Persons", "계약", "분류"]
+    assert _col(body, "people", "id")["concepts"] == []

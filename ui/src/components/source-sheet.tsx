@@ -25,7 +25,7 @@ import { useArchived } from "@/lib/project"
 export function SourceSheet({ source, onClose }: { source: Source | null; onClose: () => void }) {
   return (
     <Sheet open={!!source} onOpenChange={(o) => { if (!o) onClose() }}>
-      <SheetContent className="w-full gap-0 sm:max-w-3xl" aria-describedby="source-sheet-desc" focusSelf>
+      <SheetContent className={`w-full gap-0 ${source && source.kind !== "documents" ? "sm:max-w-[min(1120px,94vw)]" : "sm:max-w-3xl"}`} aria-describedby="source-sheet-desc" focusSelf>
         {source?.grade && <SourceSheetBody key={source.name} source={source} />}
       </SheetContent>
     </Sheet>

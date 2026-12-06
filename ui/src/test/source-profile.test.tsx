@@ -95,6 +95,26 @@ describe("Source profile panel", () => {
     expect(within(row).getByText("+1")).toBeInTheDocument()
   })
 
+  it("shows the grade column only for a table where a column carries a grade", async () => {
+    const plain: ProfileTable = { ...SHEETS, name: "plain", columns: [col("amt")] }
+    mockFetch({ "GET /sources": { sources: [SRC("a", "files", grade())] }, "GET /sources/a/profile": profile({ tables: [EMPLOYEES, plain] }) })
+    const { panel } = await openPanel()
+    await within(panel).findByText("employees")
+    const heads = (name: string) => within(panel.querySelector(`[data-table='${name}']`) as HTMLElement).queryAllByRole("columnheader").map((h) => h.textContent)
+    expect(heads("employees")).toContain("Grade")
+    expect(heads("plain")).not.toContain("Grade")
+  })
+
+  it("truncates a long concept chip and keeps the full label in its title", async () => {
+    const label = "Contracts (ontology_src_profiles__hanbit.public.contracts)"
+    const long: ProfileTable = { ...SHEETS, name: "contracts", columns: [col("담당자id", { concepts: [{ id: "t-1", label, kind: "term" }] })] }
+    mockFetch({ "GET /sources": { sources: [SRC("a", "files", grade())] }, "GET /sources/a/profile": profile({ tables: [long] }) })
+    const { panel } = await openPanel()
+    const link = await within(panel).findByRole("link", { name: label })
+    expect(link).toHaveAttribute("title", label)
+    expect(link.querySelector(".truncate")).not.toBeNull()
+  })
+
   it("shows min-max and top values once the grade is confirmed, rules stay masked", async () => {
     mockFetch({
       "GET /sources": { sources: [SRC("a", "files", grade({ effective: "S", confirmed: "S", confirmed_by: "o@x.org", confirmed_at: "2026-12-04T00:00:00Z" }))] },
