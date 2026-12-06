@@ -421,6 +421,29 @@ def add_member_routes(router: APIRouter, api: Api, ctx_dep: Any) -> None:
 # --- audit --------------------------------------------------------------------------------
 
 
+def _audit_redactor(api: Api, request: Request) -> Any:
+    """``redact(project_id)``: True for an audit row of a project the caller's clearance does
+    not reach (its ``target`` and ``detail`` can name ontology content). Account-level rows
+    (no project) and the CLI are never redacted; one decision per project and request."""
+    from ontology.web.auth import internal_caller
+    from ontology.web.projects import project_clearance_refusal
+
+    actor = _actor(api, request)
+    internal = internal_caller(api, request) or getattr(request.app.state, "auth", None) is None
+    decided: dict[str, bool] = {}
+
+    def redact(project_id: str | None) -> bool:
+        if not project_id or internal or not api.settings.clearance_enabled:
+            return False
+        if project_id not in decided:
+            decided[project_id] = (
+                project_clearance_refusal(api, project_id, actor.user) is not None
+            )
+        return decided[project_id]
+
+    return redact
+
+
 def audit_router(api: Api, prefix: str) -> APIRouter:
     from ontology.web.api import ApiError
     from ontology.web.projects import resolve
@@ -474,8 +497,11 @@ def audit_router(api: Api, prefix: str) -> APIRouter:
             limit=limit,
         )
         slugs = {p.id: p.slug for p in api.store.list_projects(include_archived=True)}
+        redact = _audit_redactor(api, request)
         for entry in entries:
             entry["project"] = slugs.get(entry["project_id"]) if entry["project_id"] else None
+            if redact(entry["project_id"]):  # the trail stays, its content does not
+                entry.update(target="", detail={}, redacted=True)
         next_id = entries[-1]["id"] if len(entries) == limit else None
         return {"entries": entries, "next_before_id": next_id}
 

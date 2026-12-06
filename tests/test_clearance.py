@@ -809,3 +809,60 @@ def test_cleared_caller_and_cli_still_see_the_log(env):
     ):
         assert SENTINEL in resp.text and "event: log" in resp.text
     assert SENTINEL in cleared.get(f"{BETA}/runs/{run.id}").text
+
+
+# --- I3: audit rows carry content --------------------------------------------------------------
+
+
+def _plant_content_audit(env):
+    from ontology.web.projects import audit
+
+    audit(env.store, "review.decide", "cleared@x", None, "session", "", project_id=env.beta.id,
+          target="df:http://example.org/onto#SecretMergerTarget", detail={"decision": "accept"})
+    audit(env.store, "login_ok", "cleared@x", None, "session", "", detail={"method": "password"})
+
+
+def test_eval_item_add_never_audits_the_expected_answer(env):
+    owner = env.client("ow@example.com", role="owner")
+    _clear(env, "ow@example.com", "R")
+    made = owner.post(
+        f"{BETA}/eval/items",
+        json={"claim": "Q3 revenue of client ACME was 4.2bn", "expected": "contradicted"},
+    )
+    assert made.status_code in (200, 201), made.text
+    rows = env.accounts.list_audit(action="eval.item.add")
+    assert len(rows) == 1
+    assert "ACME" not in json.dumps(rows) and "4.2bn" not in json.dumps(rows)
+    assert rows[0]["target"] == made.json()["id"]
+    assert rows[0]["detail"] == {"expected_length": len("contradicted")}
+
+
+def test_owner_reads_eval_expected_in_audit(env):
+    from ontology.web.projects import audit
+
+    audit(env.store, "eval.item.add", "cleared@x", None, "session", "", project_id=env.beta.id,
+          target="ev1", detail={"expected": "Q3 revenue of client ACME was 4.2bn"})
+    _plant_content_audit(env)
+    ow = env.client("ow@example.com", role="owner")
+    for params in ({"project": "beta"},):
+        body = ow.get(f"{API}/audit", params=params)
+        assert body.status_code == 200
+        assert "ACME" not in body.text and "SecretMergerTarget" not in body.text
+        rows = body.json()["entries"]
+        assert [r["action"] for r in rows if r["action"] == "review.decide"] == ["review.decide"]
+        for r in rows:
+            assert r["redacted"] is True and r["target"] == "" and r["detail"] == {}
+    # the same trail for an admin below the grade: rows stay visible, content blanked;
+    # account-level rows are untouched
+    adm = env.admin.get(f"{API}/audit")
+    assert "SecretMergerTarget" not in adm.text
+    rows = adm.json()["entries"]
+    login = [r for r in rows if r["action"] == "login_ok" and r["actor"] == "cleared@x"]
+    assert login and login[0]["detail"]["method"] == "password" and "redacted" not in login[0]
+
+
+def test_cleared_caller_and_the_cli_read_the_audit_unredacted(env):
+    _plant_content_audit(env)
+    _clear(env, "admin@example.com", "S")
+    body = env.admin.get(f"{API}/audit", params={"project": "beta"})
+    assert "SecretMergerTarget" in body.text and "redacted" not in body.text
