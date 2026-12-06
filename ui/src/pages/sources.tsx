@@ -37,7 +37,7 @@ import { t, tn, tx, useT, type MessageKey } from "@/i18n"
 import { FilePreview, FolderCheck, type PickedName } from "@/components/file-preview"
 import { Code } from "@/components/provider-card"
 import { useCan } from "@/lib/auth"
-import { useArchived } from "@/lib/project"
+import { useArchived, useLocked } from "@/lib/project"
 import { RoleNotice } from "@/components/role-notice"
 import {
   acceptList, classifyFile, extensionOf, extensionsByEngine, extLabel, isIgnoredName, KORDOC_INSTALL,
@@ -87,6 +87,8 @@ export default function SourcesPage() {
     onError: (e) => toast.error(t("home.runFailed", { kind: RUN_LABEL.build }), { description: errorMessage(e) }),
   })
   const graded = (sources ?? []).some((s) => s.grade)
+  // below the project's grade: the side panel (profile of the data) is not offered
+  const locked = useLocked()
   const gradeArchived = useArchived()
   const canSelect = graded && canGradeRole && !gradeArchived
   // only names still in the list count as selected
@@ -149,7 +151,7 @@ export default function SourcesPage() {
                           </TableCell>
                         )}
                         <TableCell className={cn("max-w-48 whitespace-normal", !canSelect && "pl-4")}>
-                          {graded ? (
+                          {graded && !locked ? (
                             <button type="button" aria-label={t("sources.grade.open", { name: s.name })}
                                     onClick={() => setOpenName(s.name)}
                                     className="rounded-sm text-left font-medium break-all hover:underline focus-visible:focus-ring">

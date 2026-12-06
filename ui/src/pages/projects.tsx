@@ -2,7 +2,7 @@
    open, edit (name, slug, description), archive and unarchive. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
+import { Archive, ArchiveRestore, ArrowRight, FolderKanban, Loader2, Lock, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react"
 import { useRef, useState } from "react"
 import { Link } from "react-router"
 import { toast } from "sonner"
@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys, useProjects } from "@/hooks/queries"
-import { fmtDate, fmtNumber, useT } from "@/i18n"
+import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
 import { api, type Project, type ProjectList } from "@/lib/api"
 import { allows, roleLabel, useAccounts, useCan, useMe } from "@/lib/auth"
 import { homeSlug, LAST_PROJECT_KEY, lastProject, projectErrorMessage, projectName, projectPath, publishStatus, rememberProject } from "@/lib/project"
@@ -64,6 +64,11 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
           {p.active && <Badge variant="outline" className="border-blue-400 bg-blue-100 text-blue-900" data-badge="active">
             <Loader2 className="animate-spin" aria-hidden /> {t("projects.active")}
           </Badge>}
+          {p.locked && p.grade && (
+            <Badge variant="outline" className="border-red-400 bg-red-100 text-red-900" data-badge="locked">
+              <Lock aria-hidden /> {t("clearance.locked", { grade: t(`grade.${p.grade}` as MessageKey) })}
+            </Badge>
+          )}
           {p.archived && <Badge variant="outline" className="border-amber-400 bg-amber-100 text-amber-900" data-badge="archived">
             <Archive aria-hidden /> {t("projects.archived")}
           </Badge>}

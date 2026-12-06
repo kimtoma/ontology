@@ -1,6 +1,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query"
 
-import { api, ApiError, getCurrentProject, type EvalRun } from "@/lib/api"
+import { api, ApiError, getCurrentProject, isClearanceRefusal, type EvalRun } from "@/lib/api"
+import { useLocked } from "@/lib/project"
 
 /** The query-key prefix of the current project: caches of two projects never mix, and
     switching projects refetches. */
@@ -84,6 +85,9 @@ export function invalidateAfterDecision(qc: QueryClient) {
 const retryServerErrors = (count: number, err: unknown) =>
   count < 1 && !(err instanceof ApiError && err.status >= 400 && err.status < 500)
 
+/** The app-wide default: one retry, but never for a 403 `clearance` (it does not change by retrying). */
+export const retryUnlessCleared = (count: number, err: unknown) => count < 1 && !isClearanceRefusal(err)
+
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: api.status, refetchInterval: 60_000 })
 
@@ -98,9 +102,11 @@ export const useOntology = () =>
   useQuery({ queryKey: keys.ontology, queryFn: () => api.ontology(), retry: retryServerErrors })
 
 /** `/api/review/pending-count`: the nav badge and the apply banner. */
-export const usePendingCount = () =>
-  useQuery({ queryKey: keys.pendingCount, queryFn: api.pendingCount, retry: retryServerErrors,
-             refetchInterval: REVIEW_POLL_MS })
+export const usePendingCount = () => {
+  const locked = useLocked()  // a project above the caller's clearance refuses it: not asked
+  return useQuery({ queryKey: keys.pendingCount, queryFn: api.pendingCount, retry: retryServerErrors,
+                    refetchInterval: REVIEW_POLL_MS, enabled: !locked })
+}
 
 /** `GET .../ontology/publish`; only asked while approval is on (`enabled`). Polled while an
     evaluation of the candidate or the published revision runs. */
@@ -113,7 +119,10 @@ export const usePublishState = (enabled: boolean) =>
     },
   })
 
-export const useSamples = () => useQuery({ queryKey: keys.samples, queryFn: api.samples })
+export const useSamples = () => {
+  const locked = useLocked()
+  return useQuery({ queryKey: keys.samples, queryFn: api.samples, enabled: !locked })
+}
 
 export { retryServerErrors }
 

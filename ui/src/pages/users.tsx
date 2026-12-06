@@ -26,7 +26,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
-import { fmtDate, useT } from "@/i18n"
+import { GRADE_CODES } from "@/lib/grade-tone"
+import { fmtDate, useT, type MessageKey } from "@/i18n"
+import type { GradeCode } from "@/lib/api"
 import { authApi, authErrorMessage, roleLabel, useCan, useMe, type IssuedLink, type UserRow } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
@@ -54,14 +56,18 @@ function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
   const [email, setEmail] = useState("")
   const [name, setName] = useState("")
   const [admin, setAdmin] = useState(false)
+  const [clearance, setClearance] = useState<GradeCode>("O")
+  // the clearance select exists only while the service sends clearances (accounts + data grades)
+  const clearanceOn = useMe().user?.clearance !== undefined
   const [problem, setProblem] = useState<string | null>(null)
   const invite = useMutation({
-    mutationFn: () => authApi.users.invite({ email: email.trim(), name: name.trim() || undefined, is_admin: admin }),
+    mutationFn: () => authApi.users.invite({ email: email.trim(), name: name.trim() || undefined, is_admin: admin,
+                                         ...(clearanceOn ? { clearance } : {}) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.users }),
     onError: (err) => setProblem(authErrorMessage(err)),
   })
   const close = () => {
-    setEmail(""); setName(""); setAdmin(false); setProblem(null); invite.reset()
+    setEmail(""); setName(""); setAdmin(false); setClearance("O"); setProblem(null); invite.reset()
     onOpenChange(false)
   }
   const submit = (e: FormEvent) => {
@@ -103,6 +109,13 @@ function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
                      onChange={(e) => setAdmin(e.target.checked)} />
               <span>{t("users.invite.admin")}</span>
             </label>
+            {clearanceOn && (
+              <div className="grid gap-2">
+                <Label htmlFor="invite-clearance">{t("clearance.invite.label")}</Label>
+                <GradeSelect id="invite-clearance" value={clearance} onChange={setClearance} />
+                <p className="text-xs text-muted-foreground">{t("clearance.invite.hint")}</p>
+              </div>
+            )}
             {problem && <p role="alert" className="text-sm text-destructive" id="invite-error">{problem}</p>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={close} disabled={invite.isPending}>{t("common.cancel")}</Button>
@@ -164,13 +177,29 @@ function LinkDialog({ user, onClose }: { user: UserRow | null; onClose: () => vo
   )
 }
 
-const COLS = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_9.5rem_minmax(0,1.4fr)_3rem]"
+/** A grade picker (the grade names of the grade chips). */
+function GradeSelect({ value, onChange, ...rest }: {
+  value: GradeCode; onChange: (g: GradeCode) => void; id?: string; disabled?: boolean; "aria-label"?: string
+}) {
+  const t = useT()
+  return (
+    <NativeSelect {...rest} value={value} className="w-auto md:w-full" onChange={(e) => onChange(e.target.value as GradeCode)}>
+      {GRADE_CODES.map((c) => <option key={c} value={c}>{t(`grade.${c}` as MessageKey)}</option>)}
+    </NativeSelect>
+  )
+}
 
-function UserRowItem({ u, self, onLink }: { u: UserRow; self: boolean; onLink: (u: UserRow) => void }) {
+const COLS = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_9.5rem_minmax(0,1.4fr)_3rem]"
+// with the clearance column (only while the service sends clearances)
+const COLS_CLEARANCE = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_7rem_9.5rem_9rem_minmax(0,1.4fr)_3rem]"
+
+function UserRowItem({ u, self, withClearance, onLink }: {
+  u: UserRow; self: boolean; withClearance: boolean; onLink: (u: UserRow) => void
+}) {
   const t = useT()
   const qc = useQueryClient()
   const update = useMutation({
-    mutationFn: (body: { is_admin?: boolean; disabled?: boolean }) => authApi.users.update(u.id, body),
+    mutationFn: (body: { is_admin?: boolean; disabled?: boolean; clearance?: GradeCode }) => authApi.users.update(u.id, body),
     onSuccess: (row) => {
       qc.invalidateQueries({ queryKey: keys.users })
       toast.success(t("users.updated", { email: row.email }))
@@ -179,7 +208,7 @@ function UserRowItem({ u, self, onLink }: { u: UserRow; self: boolean; onLink: (
   })
   return (
     <li data-user={u.email} data-active={u.active} className={cn(
-      "grid gap-2 rounded-lg border p-3 md:items-center md:gap-3 md:rounded-none md:border-0 md:border-t md:px-1 md:py-2", COLS,
+      "grid gap-2 rounded-lg border p-3 md:items-center md:gap-3 md:rounded-none md:border-0 md:border-t md:px-1 md:py-2", withClearance ? COLS_CLEARANCE : COLS,
       !u.active && "text-muted-foreground")}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="truncate font-medium" title={u.email}>{u.email}</span>
@@ -195,6 +224,14 @@ function UserRowItem({ u, self, onLink }: { u: UserRow; self: boolean; onLink: (
       <span className="text-xs text-muted-foreground">
         <span className="md:sr-only">{t("users.col.lastLogin")}: </span>{u.last_login_at ? fmtDate(u.last_login_at) : t("users.never")}
       </span>
+      {withClearance && (
+        <div data-clearance={u.clearance ?? "O"}>
+          <Label htmlFor={`clearance-${u.id}`} className="text-xs text-muted-foreground md:sr-only">{t("clearance.col")}</Label>
+          <GradeSelect id={`clearance-${u.id}`} aria-label={t("clearance.select.aria", { email: u.email })}
+                       value={u.clearance ?? "O"} disabled={update.isPending}
+                       onChange={(g) => update.mutate({ clearance: g })} />
+        </div>
+      )}
       <span className="flex min-w-0 flex-wrap gap-1">
         {u.memberships.length ? u.memberships.map((m) => (
           <Badge key={m.project_id} variant="outline" className="font-normal">
@@ -238,6 +275,8 @@ export default function UsersPage() {
   const users = useQuery({ queryKey: keys.users, queryFn: authApi.users.list, enabled: allowed })
   const [inviting, setInviting] = useState(false)
   const [linkFor, setLinkFor] = useState<UserRow | null>(null)
+  // the clearance column and selects appear only while the service sends clearances
+  const withClearance = !!users.data?.some((u) => u.clearance !== undefined)
   if (!allowed) {
     return (
       <>
@@ -257,13 +296,13 @@ export default function UsersPage() {
             : users.isPending ? <Skeleton className="h-40" />
             : (
               <>
-                <div aria-hidden className={cn("hidden gap-3 px-1 pb-2 text-xs text-muted-foreground md:grid", COLS)}>
+                <div aria-hidden className={cn("hidden gap-3 px-1 pb-2 text-xs text-muted-foreground md:grid", withClearance ? COLS_CLEARANCE : COLS)}>
                   <span>{t("users.col.email")}</span><span>{t("users.col.name")}</span><span>{t("users.col.state")}</span>
-                  <span>{t("users.col.lastLogin")}</span><span>{t("users.col.projects")}</span>
+                  <span>{t("users.col.lastLogin")}</span>{withClearance && <span>{t("clearance.col")}</span>}<span>{t("users.col.projects")}</span>
                   <span className="text-right"><span className="sr-only">{t("users.col.actions")}</span></span>
                 </div>
                 <ul className="grid gap-2 md:gap-0" aria-label={t("users.title")}>
-                  {users.data.map((u) => <UserRowItem key={u.id} u={u} self={u.id === me.user?.id} onLink={setLinkFor} />)}
+                  {users.data.map((u) => <UserRowItem key={u.id} u={u} self={u.id === me.user?.id} withClearance={withClearance} onLink={setLinkFor} />)}
                 </ul>
               </>
             )}

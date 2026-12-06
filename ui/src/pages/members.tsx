@@ -24,10 +24,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { GradeLabel } from "@/components/grade-chip"
 import { keys } from "@/hooks/queries"
+import { gradeRank } from "@/lib/grade-tone"
 import { fmtDate, useT, type MessageKey } from "@/i18n"
+import type { GradeCode } from "@/lib/api"
 import { authApi, authErrorMessage, roleLabel, ROLES, useCan, useMe, type Member } from "@/lib/auth"
 import { projectName, useProject } from "@/lib/project"
+import { cn } from "@/lib/utils"
 
 /** The role options with what each may do. */
 function RoleOptions() {
@@ -101,8 +105,17 @@ function AddMember({ slug, onInvite }: { slug: string; onInvite: (i: Invite) => 
   )
 }
 
-function MemberRow({ m, slug, self, onRemove }: { m: Member; slug: string; self: boolean; onRemove: (m: Member) => void }) {
+const MEMBER_COLS = "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_10.5rem_6.5rem]"
+// with the clearance column (only while the service sends clearances)
+const MEMBER_COLS_CLEARANCE = "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_9.5rem_10.5rem_6.5rem]"
+
+function MemberRow({ m, slug, self, grade, onRemove }: {
+  m: Member; slug: string; self: boolean; grade: GradeCode | undefined; onRemove: (m: Member) => void
+}) {
   const t = useT()
+  const withClearance = m.clearance !== undefined
+  // the member's clearance is below the project's grade: its content is refused to them
+  const below = withClearance && !!grade && gradeRank(m.clearance!) < gradeRank(grade)
   const qc = useQueryClient()
   const change = useMutation({
     mutationFn: (role: string) => authApi.members.setRole(slug, m.id, role),
@@ -114,8 +127,8 @@ function MemberRow({ m, slug, self, onRemove }: { m: Member; slug: string; self:
     onError: (err) => toast.error(t("members.failed"), { description: authErrorMessage(err) }),
   })
   return (
-    <li data-member={m.email} className="grid gap-2 rounded-lg border p-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_10.5rem_6.5rem]
-                                          md:items-center md:gap-3 md:rounded-none md:border-0 md:border-t md:px-1 md:py-2">
+    <li data-member={m.email} className={cn("grid gap-2 rounded-lg border p-3 md:items-center md:gap-3 md:rounded-none md:border-0 md:border-t md:px-1 md:py-2",
+                                            withClearance ? MEMBER_COLS_CLEARANCE : MEMBER_COLS)}>
       <div className="flex min-w-0 items-center gap-2">
         <span className="truncate font-medium" title={m.email}>{m.email}</span>
         {self && <Badge variant="secondary">{t("members.you")}</Badge>}
@@ -130,6 +143,17 @@ function MemberRow({ m, slug, self, onRemove }: { m: Member; slug: string; self:
           {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </NativeSelect>
       </div>
+      {withClearance && (
+        <div className="grid min-w-0 justify-items-start gap-1" data-clearance={m.clearance}>
+          <span className="text-xs text-muted-foreground md:sr-only">{t("clearance.col")}</span>
+          <GradeLabel code={m.clearance!} />
+          {below && (
+            <span role="note" data-clearance-warning className="text-xs text-amber-900">
+              {t("clearance.member.warn")} · {t("clearance.member.need", { grade: t(`grade.${grade}` as MessageKey) })}
+            </span>
+          )}
+        </div>
+      )}
       <span className="text-sm text-muted-foreground"><span className="md:sr-only">{t("members.col.since")}: </span>{fmtDate(m.member_since)}</span>
       <div className="md:text-right">
         <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" data-action="remove"
@@ -165,6 +189,7 @@ export default function MembersPage() {
     },
   })
   const name = projectName(scope?.project, slug)
+  const withClearance = !!members.data?.some((m) => m.clearance !== undefined)
   if (!allowed) {
     return (
       <>
@@ -202,15 +227,15 @@ export default function MembersPage() {
               : !members.data.length ? <EmptyState icon={Users} title={t("members.empty")} />
               : (
                 <>
-                  <div aria-hidden className="hidden gap-3 px-1 pb-2 text-xs text-muted-foreground
-                                              md:grid md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_10.5rem_6.5rem]">
+                  <div aria-hidden className={cn("hidden gap-3 px-1 pb-2 text-xs text-muted-foreground md:grid",
+                                                 withClearance ? MEMBER_COLS_CLEARANCE : MEMBER_COLS)}>
                     <span>{t("members.col.email")}</span><span>{t("members.col.name")}</span>
-                    <span>{t("members.col.role")}</span><span>{t("members.col.since")}</span>
+                    <span>{t("members.col.role")}</span>{withClearance && <span>{t("clearance.col")}</span>}<span>{t("members.col.since")}</span>
                     <span className="text-right">{t("members.col.actions")}</span>
                   </div>
                   <ul className="grid gap-2 md:gap-0" aria-label={t("members.title")}>
                     {members.data.map((m) => (
-                      <MemberRow key={m.id} m={m} slug={slug} self={m.id === me.user?.id} onRemove={setConfirm} />
+                      <MemberRow key={m.id} m={m} slug={slug} self={m.id === me.user?.id} grade={scope?.project?.grade} onRemove={setConfirm} />
                     ))}
                   </ul>
                 </>

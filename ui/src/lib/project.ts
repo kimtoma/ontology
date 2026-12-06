@@ -26,6 +26,11 @@ export const useProject = () => useContext(ProjectContext)
 /** Whether the current project is archived (read-only). */
 export const useArchived = () => useContext(ProjectContext)?.archived ?? false
 
+/** Whether the caller's clearance is below the current project's grade (the project list
+    says so: `locked`, present only while accounts and data grades are on). Its content is
+    refused then; the management pages still work. */
+export const useLocked = () => useContext(ProjectContext)?.project?.locked === true
+
 /** Whether publish approval is on for the current project (false outside a project route). */
 export const useApproval = () => useContext(ProjectContext)?.project?.publish_approval === true
 

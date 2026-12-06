@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/sheet"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useT, type MessageKey } from "@/i18n"
+import { useClearanceSentence } from "@/lib/clearance"
 import { useSourceProfile } from "@/hooks/queries"
-import type { GradeCode, Source, SourceProfile } from "@/lib/api"
+import { isClearanceRefusal, type GradeCode, type Source, type SourceProfile } from "@/lib/api"
 import { isLower, isStaleUpward, useConfirmGrades } from "@/hooks/use-confirm-grades"
 import { useCan } from "@/lib/auth"
 import { GRADE_CODES } from "@/lib/grade-tone"
@@ -158,6 +159,7 @@ function ProfileSection({ source, fallback, renderFlagged }: {
 }) {
   const t = useT()
   const q = useSourceProfile(source.name)
+  const refused = useClearanceSentence("clearance.blocked.profile")
   const profile = q.data
   const shown = profile && profile.tables.length > 0
   return (
@@ -168,7 +170,11 @@ function ProfileSection({ source, fallback, renderFlagged }: {
           <Loader2 className="size-3 animate-spin" aria-hidden />{t("sourceProfile.loading")}
         </p>
       )}
-      {q.isError && <p className="text-xs text-muted-foreground" role="alert">{t("sourceProfile.error")}</p>}
+      {q.isError && (
+        <p className="text-xs text-muted-foreground" role="alert">
+          {isClearanceRefusal(q.error) ? refused : t("sourceProfile.error")}
+        </p>
+      )}
       {profile && shown && <SourceProfileTables profile={profile} kind={source.kind} />}
       {profile && shown && renderFlagged(profile.flagged_elsewhere ?? [])}
       {profile && !shown && profile.unavailable && (

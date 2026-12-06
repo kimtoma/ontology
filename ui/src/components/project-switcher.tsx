@@ -1,7 +1,7 @@
 /* The project switcher at the top of the sidebar: the current project, the other projects
    (archived ones greyed under a separator), "New project" and "All projects". */
 
-import { Archive, Check, ChevronsUpDown, FolderKanban, Plus, ScrollText, Users } from "lucide-react"
+import { Archive, Check, ChevronsUpDown, FolderKanban, Lock, Plus, ScrollText, Users } from "lucide-react"
 import { useState } from "react"
 import { useLocation, useNavigate } from "react-router"
 
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
 import { useProjects } from "@/hooks/queries"
-import { useT } from "@/i18n"
+import { useT, type MessageKey } from "@/i18n"
 import type { Project } from "@/lib/api"
 import { useAccounts, useCan } from "@/lib/auth"
 import { pagePathname, projectName, projectPath, useProject } from "@/lib/project"
@@ -55,6 +55,10 @@ export function ProjectSwitcher() {
                       className={cn(p.archived && "text-muted-foreground")}>
       <Avatar name={projectName(p)} archived={p.archived} className="size-6 text-xs" />
       <span className="min-w-0 flex-1 truncate">{projectName(p)}</span>
+      {p.locked && p.grade && (
+        <Lock className="size-3.5" data-locked
+              aria-label={t("clearance.locked", { grade: t(`grade.${p.grade}` as MessageKey) })} />
+      )}
       {p.archived && <Archive className="size-3.5" aria-label={t("projects.archived")} />}
       {p.slug === scope?.slug && <Check className="size-4" aria-label={t("projects.switcher.current")} />}
     </DropdownMenuItem>

@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router"
 import { Toaster } from "sonner"
 
 import App from "@/App"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { setCurrentProject, setImplicitProject, type Project } from "@/lib/api"
+import { retryUnlessCleared } from "@/hooks/queries"
+import { ApiError, setCurrentProject, setImplicitProject, type Project } from "@/lib/api"
 import {
   detailSummary, passwordStrength, readInviteHash, safeNext, type AuditEntry, type Me, type Member, type UserRow,
 } from "@/lib/auth"
@@ -678,5 +679,188 @@ describe("audit log", () => {
     mockFetch(routes("editor"))
     renderApp("/p/main/audit")
     expect(await screen.findByText("Only the project's owners can read its audit log.")).toBeInTheDocument()
+  })
+})
+
+/* --- clearance: shown only when the service sends the keys (accounts + data grades) ------ */
+
+const cleared = (role: RoleName, clearance: "O" | "S" | "C" | "R"): Me => {
+  const m = me(role)
+  return { ...m, user: { ...m.user!, clearance } }
+}
+const SENSITIVE = { effective: "C", detected: "C", detected_at: null, confirmed: "C", confirmed_by: "a@b.c", confirmed_at: null, findings: {} }
+
+describe("clearance (feature off: the API sends no clearance keys)", () => {
+  it("shows the users, members and project pages exactly as before", async () => {
+    mockFetch(routes("admin", {
+      "GET /users": { users: [userRow("lee@example.com")] },
+      "GET /members": { members: [member("lee@example.com", "viewer")] },
+    }))
+    renderApp("/users")
+    await screen.findByText("lee@example.com")
+    const headers = [...document.querySelectorAll("#user-list [aria-hidden] > span")].map((e) => e.textContent)
+    expect(headers).toEqual(["Email", "Name", "State", "Last sign-in", "Projects", "Actions"])
+    expect(screen.queryByRole("combobox")).toBeNull()
+    cleanup()
+    renderApp("/p/main/members")
+    await screen.findByText("lee@example.com")
+    expect(document.querySelector("[data-clearance]")).toBeNull()
+    expect(screen.queryByText("Clearance")).toBeNull()
+    cleanup()
+    renderApp("/projects")
+    await waitFor(() => expect(document.querySelector("[data-project-row=main]")).not.toBeNull())
+    expect(document.querySelector("[data-badge=locked]")).toBeNull()
+    expect(document.querySelector("[data-locked]")).toBeNull()
+  })
+})
+
+describe("clearance (feature on)", () => {
+  it("lets an admin change a user's clearance from the row and invite with one", async () => {
+    let users = [userRow("lee@example.com", { clearance: "O" })]
+    const { calls } = mockFetch(routes("admin", {
+      "GET /auth/me": cleared("admin", "R"),
+      "GET /users": () => ({ users }),
+      "PATCH /users/id-lee": (_u: string, init?: RequestInit) => {
+        users = [{ ...users[0], clearance: bodyOf(init).clearance }]
+        return users[0]
+      },
+      "POST /users": (_u: string, init?: RequestInit) => {
+        const u = userRow(bodyOf(init).email, { has_password: false, clearance: bodyOf(init).clearance })
+        return json(201, { user: u, invite_link: "https://onto.example/ui/invite#token=i", expires_at: "2026-12-01T00:00:00Z", mail_sent: false })
+      },
+    }))
+    renderApp("/users")
+    const select = await screen.findByLabelText("Clearance of lee@example.com")
+    expect(select).toHaveValue("O")
+    expect(screen.getAllByText("Clearance").length).toBeGreaterThan(0)
+    const user = userEvent.setup()
+    await user.selectOptions(select, "C")
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true))
+    expect(bodyOf(calls.find((c) => c.method === "PATCH")!.init)).toEqual({ clearance: "C" })
+    await waitFor(() => expect(screen.getByLabelText("Clearance of lee@example.com")).toHaveValue("C"))
+
+    await user.click(screen.getByRole("button", { name: "Invite user" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByLabelText("Clearance")).toHaveValue("O")
+    await user.type(within(dialog).getByLabelText("Email"), "park@example.com")
+    await user.selectOptions(within(dialog).getByLabelText("Clearance"), "S")
+    await user.click(within(dialog).getByRole("button", { name: "Create invitation" }))
+    await within(dialog).findByText(/Mail is not set up/)
+    expect(bodyOf(calls.find((c) => c.method === "POST" && c.path === "/users")!.init))
+      .toEqual({ email: "park@example.com", is_admin: false, clearance: "S" })
+  })
+
+  it("names the grade in Korean", async () => {
+    setLang("ko")
+    try {
+      mockFetch(routes("admin", {
+        "GET /auth/me": cleared("admin", "R"),
+        "GET /users": { users: [userRow("lee@example.com", { clearance: "C" })] },
+      }))
+      renderApp("/users")
+      const select = await screen.findByLabelText("lee@example.com의 열람 등급")
+      expect(select).toHaveValue("C")
+      expect(within(select).getByRole("option", { name: "대외비" })).toBeInTheDocument()
+      expect(screen.getAllByText("열람 등급").length).toBeGreaterThan(0)
+    } finally { setLang("en") }
+  })
+
+  it("marks members below the project's grade on the members page", async () => {
+    mockFetch(routes("owner", {
+      "GET /auth/me": cleared("owner", "R"),
+      "GET /members": { members: [member("kim@example.com", "owner", { id: "u1", clearance: "R" }),
+                                  member("lee@example.com", "viewer", { clearance: "O" })] },
+    }, [project("main", "owner", { grade: "C", locked: false })]))
+    renderApp("/p/main/members")
+    const list = await screen.findByRole("list", { name: "Members" })
+    const lee = (await within(list).findByText("lee@example.com")).closest("li")!
+    expect(within(lee).getByText(/Cannot open this project's content/)).toHaveTextContent("Needs Confidential")
+    expect(within(lee).getByText("Public")).toBeInTheDocument()
+    const kim = within(list).getByText("kim@example.com").closest("li")!
+    expect(within(kim).getByText("Restricted")).toBeInTheDocument()
+    expect(kim.querySelector("[data-clearance-warning]")).toBeNull()
+  })
+
+  const lockedProjects = () => [
+    project("main", "admin", { grade: "O", locked: false }),
+    project("secret", "admin", { grade: "C", locked: true }),
+  ]
+
+  it("marks a locked project in the project list and the switcher", async () => {
+    mockFetch(routes("admin", { "GET /auth/me": cleared("admin", "O") }, lockedProjects()))
+    renderApp("/projects")
+    const row = (await screen.findByText("Secret")).closest("[data-project-row]")!
+    expect(within(row as HTMLElement).getByText("Clearance required: Confidential")).toBeInTheDocument()
+    expect(document.querySelector("[data-project-row=main] [data-badge=locked]")).toBeNull()
+    const user = userEvent.setup()
+    await user.click(document.getElementById("project-switcher")!)
+    const item = await waitFor(() => {
+      const el = document.querySelector("[data-project=secret]")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(item.querySelector("[data-locked]")).toHaveAttribute("aria-label", "Clearance required: Confidential")
+    expect(document.querySelector("[data-project=main] [data-locked]")).toBeNull()
+  })
+
+  it("shows one blocked state on a content page of a locked project and sends no content request", async () => {
+    const { calls } = mockFetch(routes("admin", { "GET /auth/me": cleared("admin", "O") }, lockedProjects()))
+    renderApp("/p/secret/ontology")
+    expect(await screen.findByText("Your clearance is too low")).toBeInTheDocument()
+    expect(screen.getByText("This project's data is graded Confidential. Your clearance is Public. Ask an administrator to raise your clearance."))
+      .toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/ontology" || c.path === "/review/pending-count" || c.path === "/samples")).toBe(false)
+    expect(document.querySelector("[data-nav=review] .sr-only")).toBeNull()
+  })
+
+  it("says it in Korean with the exact wording", async () => {
+    setLang("ko")
+    try {
+      mockFetch(routes("admin", { "GET /auth/me": cleared("admin", "O") }, lockedProjects()))
+      renderApp("/p/secret/graph")
+      expect(await screen.findByText("열람 등급이 부족합니다")).toBeInTheDocument()
+      expect(screen.getByText("이 프로젝트의 데이터는 대외비 등급입니다. 내 열람 등급은 공개입니다. 관리자에게 열람 등급을 요청하세요."))
+        .toBeInTheDocument()
+    } finally { setLang("en") }
+  })
+
+  it("keeps the sources page working in a locked project, without the side panel", async () => {
+    const { calls } = mockFetch(routes("admin", {
+      "GET /auth/me": cleared("admin", "O"),
+      "GET /sources": { sources: [{ ...SOURCE, grade: SENSITIVE }] },
+    }, lockedProjects()))
+    renderApp("/p/secret/sources")
+    expect(await screen.findByText("hanbit")).toBeInTheDocument()
+    expect(screen.queryByText("Your clearance is too low")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Details of hanbit" })).toBeNull()
+    expect(calls.some((c) => c.path.startsWith("/samples") || c.path === "/review/pending-count")).toBe(false)
+  })
+
+  it("opens the side panel of an unlocked project as before", async () => {
+    mockFetch(routes("admin", {
+      "GET /auth/me": cleared("admin", "R"),
+      "GET /sources": { sources: [{ ...SOURCE, grade: SENSITIVE }] },
+    }, [project("main", "admin", { grade: "C", locked: false })]))
+    renderApp("/p/main/sources")
+    expect(await screen.findByRole("button", { name: "Details of hanbit" })).toBeInTheDocument()
+  })
+
+  it("raises no forbidden toast and does not retry on a 403 clearance", async () => {
+    const { calls } = mockFetch(routes("admin", {
+      "GET /auth/me": cleared("admin", "O"),
+      "GET /ontology": () => json(403, { error: "clearance", detail: "graded C", required: "C", clearance: "O" }),
+    }, [project("main", "admin", { grade: "O", locked: false })]))
+    renderApp("/p/main/ontology")
+    await waitFor(() => expect(calls.some((c) => c.path === "/ontology")).toBe(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/You do not have permission/)).toBeNull()
+    expect(calls.filter((c) => c.path === "/ontology")).toHaveLength(1)
+  })
+
+  it("does not retry a 403 clearance by default", () => {
+    const err = new ApiError("graded C", 403, "clearance")
+    expect(retryUnlessCleared(0, err)).toBe(false)
+    expect(retryUnlessCleared(0, new ApiError("boom", 500, "x"))).toBe(true)
+    expect(retryUnlessCleared(1, new ApiError("boom", 500, "x"))).toBe(false)
   })
 })

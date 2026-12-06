@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from "react-router"
 
 import { ArchivedBanner } from "@/components/archived-banner"
+import { ClearanceBlocked } from "@/components/clearance-blocked"
 import { BrandMark } from "@/components/brand-mark"
 import { CommandMenu } from "@/components/command-menu"
 import { ProjectLink as Link, ProjectNavLink as NavLink } from "@/components/project-link"
@@ -17,11 +18,12 @@ import {
   SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail,
   SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar"
+import { isBlockedPage } from "@/lib/clearance"
 import { isCurrent, NAV, OTHER_PAGES, useNav } from "@/components/nav"
 import { UserMenu } from "@/components/user-menu"
 import { allows, useAccounts, useMe } from "@/lib/auth"
 import { usePendingCount, useStatus } from "@/hooks/queries"
-import { pagePathname, projectName, useProject } from "@/lib/project"
+import { pagePathname, projectName, useLocked, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 import { LANG_NAMES, useLang, useT } from "@/i18n"
 
@@ -241,8 +243,10 @@ function Crumbs() {
 export function AppShell() {
   const pathname = pagePathname(useLocation().pathname)
   const slug = useProject()?.slug
+  // below the project's grade: content pages show one blocked state, management pages work
+  const blocked = useLocked() && isBlockedPage(pathname)
   // the graph canvas and the playground's panes fill the area under the header
-  const fullBleed = pathname.startsWith("/graph") || pathname.startsWith("/playground")
+  const fullBleed = !blocked && (pathname.startsWith("/graph") || pathname.startsWith("/playground"))
   const wide = typeof window === "undefined" || window.innerWidth >= 1024
   // the language switch remounts the tree: keep the user's collapsed/expanded choice (sidebar cookie)
   const saved = typeof document === "undefined" ? undefined
@@ -265,7 +269,7 @@ export function AppShell() {
                                       fullBleed ? "p-0" : "max-w-6xl px-4 py-6 sm:px-6")}>
           <div className={cn(fullBleed && "[&>#archived-banner]:m-4")}><ArchivedBanner /></div>
           {/* a new project remounts the page: no state of the previous project's page stays */}
-          <Outlet key={slug} />
+          {blocked ? <ClearanceBlocked /> : <Outlet key={slug} />}
         </main>
       </SidebarInset>
       <CommandMenu />

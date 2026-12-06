@@ -66,6 +66,11 @@ export function isForbidden(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 403 && err.code === "forbidden"
 }
 
+/** Whether *err* is 403 `clearance` (the caller's clearance is below the project's grade). */
+export function isClearanceRefusal(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 403 && err.code === "clearance"
+}
+
 /** Whether *err* is 401 `login_required` (signed out in accounts mode). */
 export function isLoginRequired(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 401 && err.code === "login_required"
@@ -1069,6 +1074,10 @@ export interface Project {
   publish_approval?: boolean
   published_revision?: number | null
   candidate_revision?: number | null
+  /** the project's grade and whether the caller's clearance is below it (only while accounts
+      and data grades are both on) */
+  grade?: GradeCode
+  locked?: boolean
 }
 
 /** An active agent token in `GET /api/projects/{project}/delete-impact`. */

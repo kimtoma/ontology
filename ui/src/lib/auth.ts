@@ -7,7 +7,7 @@
 import { createContext, useContext } from "react"
 
 import { t, type MessageKey } from "@/i18n/core"
-import { ApiError, errorMessage, jsonInit, request } from "@/lib/api"
+import { ApiError, errorMessage, jsonInit, request, type GradeCode } from "@/lib/api"
 import { ProjectContext } from "@/lib/project"
 
 export const ROLES = ["viewer", "reviewer", "editor", "owner"] as const
@@ -31,6 +31,8 @@ export interface User {
   last_login_at: string | null
   has_password: boolean
   active: boolean
+  /** the user's clearance (only while accounts and data grades are both on) */
+  clearance?: GradeCode
 }
 
 export interface Membership {
@@ -177,9 +179,9 @@ export const authApi = {
       "/auth/password", jsonInit("POST", current === null ? { new: next } : { current, new: next })),
   users: {
     list: () => request<{ users: UserRow[] }>("/users").then((r) => r.users),
-    invite: (body: { email: string; name?: string; is_admin?: boolean; send?: boolean }) =>
+    invite: (body: { email: string; name?: string; is_admin?: boolean; send?: boolean; clearance?: GradeCode }) =>
       request<{ user: User; invite_link: string; expires_at: string; mail_sent: boolean }>("/users", jsonInit("POST", body)),
-    update: (id: string, body: { name?: string; is_admin?: boolean; disabled?: boolean }) =>
+    update: (id: string, body: { name?: string; is_admin?: boolean; disabled?: boolean; clearance?: GradeCode }) =>
       request<User>(`/users/${enc(id)}`, jsonInit("PATCH", body)),
     link: (id: string, purpose: "magic" | "reset" | "invite", send = false) =>
       request<IssuedLink>(`/users/${enc(id)}/link`, jsonInit("POST", { purpose, send })),
