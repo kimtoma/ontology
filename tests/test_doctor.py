@@ -490,3 +490,22 @@ def test_sso_check_warns_when_the_idp_is_unreachable(isolated_env, monkeypatch):
     monkeypatch.setattr(sso_mod, "HTTP_TRANSPORT", httpx.MockTransport(handler))
     check = doctor.check_sso(_sso_settings(monkeypatch))
     assert check is not None and check.status == "WARN" and "discovery" in check.detail
+
+
+def test_tokenizer_check_warns_with_the_cache_path_when_not_cached(tmp_path, monkeypatch):
+    from ontology.unstructured import chunker
+
+    for name in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(chunker.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    home = tmp_path / "home"
+    monkeypatch.setenv("ONTOLOGY_HOME", str(home))
+    settings = Settings.from_env()
+    check = doctor.check_tokenizer(settings)
+    assert check.status == "WARN"
+    assert str(home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE) in check.remedy
+    (home / "tiktoken").mkdir(parents=True)
+    (home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    check = doctor.check_tokenizer(settings)
+    assert check.status == "OK" and str(home / "tiktoken") in check.detail

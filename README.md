@@ -520,6 +520,52 @@ scheduled run adds no empty revisions:
 30 2 * * * cd /path/to/ontology && uv run onto build --resume && uv run onto apply
 ```
 
+## Offline (air-gapped) install
+
+For a Linux x86_64 server (glibc 2.28 or newer: RHEL/Rocky 8+, Ubuntu 20.04+) with no
+internet access. One file, `ontology-<version>-linux-x86_64.tar.gz` (about 0.7 GB), holds the
+application, every Python dependency as a wheel, a standalone Python 3.12, uv, Node.js 22,
+kordoc with its OCR models, and the tokenizer table. Installing it uses no network.
+
+**Not in the bundle** (yours, reached over the internal network): PostgreSQL 17 with the
+pgvector extension, and the model server (an OpenAI-compatible chat and embedding endpoint,
+or Ollama). The `claude` and `codex` providers need internet access and are not for this
+setup. Docker and the Ollama container are not used.
+
+1. **Build it** on a machine with internet access, Docker and git (Apple Silicon works, but
+   emulation makes it slow, about 5 minutes after the images are pulled):
+   ```bash
+   scripts/build-offline-bundle.sh            # -> dist/ontology-<version>-linux-x86_64.tar.gz
+   scripts/verify-offline-bundle.sh           # optional: installs it with --network none and starts it
+   ```
+   The build refuses a dirty tree (`--allow-dirty` builds HEAD anyway). Pinned inputs
+   (build image digest, uv, CPython, Node) are in `scripts/offline-bundle/pins.env` and
+   recorded with their SHA-256 in the bundle's `MANIFEST`.
+2. **Copy** the file (and `.sha256`) to the server and unpack it.
+3. **Install**: `./install.sh --prefix /opt/ontology` (`--home DIR` moves the data
+   directory, default `<prefix>/home`). It verifies `SHA256SUMS`, creates the Python
+   environment from the wheels (`--no-index`), places kordoc, the OCR models and the
+   tokenizer table under the home, writes `<prefix>/bin/onto` and
+   `<prefix>/.env.example-offline`, and runs `onto doctor`.
+4. **Configure**: `cp /opt/ontology/.env.example-offline /opt/ontology/ontology.env` and set
+   the Postgres variables and the OpenAI-compatible endpoints. Create the database role
+   with `CREATEDB` (or both databases and `CREATE EXTENSION vector` yourself), then run
+   `/opt/ontology/bin/onto setup --skip-models` once (creates the databases, runs the
+   migrations).
+5. **Check and start**: `/opt/ontology/bin/onto doctor` (every check with its remedy;
+   `tokenizer`, `node`, `kordoc` and `ocr models` should read OK), then
+   `/opt/ontology/bin/onto up`. The service listens on `127.0.0.1:7800`: publish it through
+   your gateway as described in `docs/ARCHITECTURE.md` ("Public deployment behind a
+   gateway") and switch accounts on (`ONTOLOGY_AUTH=accounts`).
+6. **Upgrade**: run the `install.sh` of a newer bundle with the same `--prefix` and
+   `--home`. The application and environment are replaced; the home and `ontology.env` are
+   kept. Run `onto down` first and `onto up` afterwards.
+
+The bundle never touches the network: `install.sh` sets `UV_OFFLINE=1`, `PIP_NO_INDEX=1` and
+the `onto` launcher sets `KORDOC_OFFLINE=1`. Ontology looks for the tokenizer table in
+`<home>/tiktoken` before it would download it. The install location is fixed once made (the
+Python environment records it): to move it, install again with the new `--prefix`.
+
 ## Operating
 
 After the first build the ontology is something you run, not a one-off export. The cycle:

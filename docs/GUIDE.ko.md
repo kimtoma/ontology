@@ -1085,3 +1085,11 @@ HWPX(새 XML 형식)가 더 안전합니다. 오래된 바이너리 HWP가 실�
 (소스, 실행 기록, 추출한 개념, 스냅샷)를 `data/`에, 내보내기를 `exports/`에 두며 둘 다 프로젝트
 폴더 안에 있습니다. 표는 `ontology_src_<소스>` 이름의 Postgres 데이터베이스에 적재됩니다.
 `uv run onto source rm <이름> --drop-db`는 소스와 그 데이터베이스를 지웁니다.
+
+**인터넷이 없는 서버에서도 쓸 수 있나요?** 네. 인터넷이 되는 컴퓨터에서 오프라인 번들
+(`scripts/build-offline-bundle.sh`)을 만들고, 파일 하나를 Linux x86_64 서버로 옮겨 `install.sh`를
+실행하세요. 애플리케이션, Python, Node.js, kordoc, OCR 모델, 토크나이저 표가 들어 있어 내려받는
+것이 없습니다. pgvector가 있는 PostgreSQL 17과 모델 서버(OpenAI 호환 엔드포인트 또는 Ollama)는
+고객 자원으로 내부망으로 접속합니다. Claude·ChatGPT 구독 제공자는 인터넷 없이는 쓸 수 없습니다.
+`.env.example-offline`을 채우고 `onto doctor`, `onto up` 순으로 실행하며, 업그레이드는 같은
+위치에 새 번들을 설치하면 됩니다(데이터 유지). 절차는 README의 "오프라인(폐쇄망) 설치"에 있습니다.

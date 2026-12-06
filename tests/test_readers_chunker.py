@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
+import os
 import re
 import shutil
+import sys
 
 import pytest
 
@@ -325,3 +327,68 @@ def test_csv_section_text_is_capped(tmp_path, monkeypatch):
     text = readers.read_document(path).sections[0].text
     assert len(text) <= 2_000
     assert text.endswith("|\n\n… table truncated at 2,000 characters")
+
+
+def _unset_tiktoken_env(monkeypatch):
+    for name in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        monkeypatch.setenv(name, "x")  # record the original state, then unset
+        monkeypatch.delenv(name)
+
+
+def test_tokenizer_cache_file_name_is_the_sha1_of_the_blob_url():
+    assert chunker.TIKTOKEN_CACHE_FILE == "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+
+
+def test_tokenizer_cache_dir_finds_the_home_directory(tmp_path, monkeypatch):
+    _unset_tiktoken_env(monkeypatch)
+    monkeypatch.setattr(chunker.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    home = tmp_path / "home"
+    assert chunker.tokenizer_cache_dir(home) is None
+    (home / "tiktoken").mkdir(parents=True)
+    (home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    assert chunker.tokenizer_cache_dir(home) == home / "tiktoken"
+    # an explicit directory wins and is not mixed with the home one
+    other = tmp_path / "other"
+    other.mkdir()
+    assert chunker.tokenizer_cache_dir(home, {"TIKTOKEN_CACHE_DIR": str(other)}) is None
+    (other / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    assert chunker.tokenizer_cache_dir(home, {"TIKTOKEN_CACHE_DIR": str(other)}) == other
+
+
+def test_home_tokenizer_cache_sets_tiktoken_dir_only_when_the_file_is_there(tmp_path, monkeypatch):
+    _unset_tiktoken_env(monkeypatch)
+    home = tmp_path / "home"
+    monkeypatch.setenv("ONTOLOGY_HOME", str(home))
+    chunker._use_home_tokenizer_cache()
+    assert "TIKTOKEN_CACHE_DIR" not in os.environ  # no file: behaviour as today
+    (home / "tiktoken").mkdir(parents=True)
+    (home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    chunker._use_home_tokenizer_cache()
+    assert os.environ["TIKTOKEN_CACHE_DIR"] == str(home / "tiktoken")
+    # an operator's own directory is never overridden
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "mine"))
+    chunker._use_home_tokenizer_cache()
+    assert os.environ["TIKTOKEN_CACHE_DIR"] == str(tmp_path / "mine")
+
+
+def test_encoding_sets_the_home_cache_before_loading_tiktoken(tmp_path, monkeypatch):
+    _unset_tiktoken_env(monkeypatch)
+    home = tmp_path / "home"
+    (home / "tiktoken").mkdir(parents=True)
+    (home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    monkeypatch.setenv("ONTOLOGY_HOME", str(home))
+    seen = {}
+
+    class FakeTiktoken:
+        @staticmethod
+        def get_encoding(name):
+            seen["dir"] = os.environ.get("TIKTOKEN_CACHE_DIR")
+            return name
+
+    monkeypatch.setitem(sys.modules, "tiktoken", FakeTiktoken)
+    chunker._encoding.cache_clear()
+    try:
+        assert chunker._encoding() == "cl100k_base"
+    finally:
+        chunker._encoding.cache_clear()
+    assert seen["dir"] == str(home / "tiktoken")

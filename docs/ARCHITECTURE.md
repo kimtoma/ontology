@@ -329,6 +329,26 @@ the gateway. At the edge, block `/v1`, `/ingest` and `/internal`, and never forw
 `X-Ontology-Internal`, `X-Ontology-As` or, outside `/mcp` and `/agent/v1`,
 `Authorization`.
 
+## Offline bundle
+
+`scripts/build-offline-bundle.sh` builds `dist/ontology-<version>-linux-x86_64.tar.gz` in a
+`linux/amd64` manylinux_2_28 container (`scripts/offline-bundle/inner-build.sh`, pins in
+`pins.env`); `install.sh` inside it installs with no network. The Python dependencies are
+wheels for the whole frozen lock (`uv export --frozen`; the sdist-only packages and the git
+dependency are built to wheels in the container). `ontology` and `auto-ontology-server` are
+not built to wheels: they run from `<prefix>/app` through a `.pth` file, as an editable
+install does, because `REPO_ROOT`, `vendor/`, `samples/` and the committed UI bundle are
+found relative to the source tree. State lives outside it: the `onto` launcher points
+`ONTOLOGY_ENV_FILE` at `<prefix>/ontology.env` and `ONTOLOGY_HOME` at the home, so an
+upgrade replaces `app/`, `venv/` and `runtime/` and keeps both. kordoc is copied to
+`<home>/kordoc` (its `kordoc.version` file makes `install_kordoc` treat it as installed) and
+its OCR models to `<home>/kordoc/models` (`KORDOC_MODEL_CACHE`, set by the launcher). The
+tokenizer table goes to `<home>/tiktoken`; `chunker._encoding` sets `TIKTOKEN_CACHE_DIR` to
+it when it holds the cache file (SHA-1 of the blob URL) and the operator set none, and
+`onto doctor` reports it as the `tokenizer` check. `scripts/verify-offline-bundle.sh` is the
+acceptance test (`--network none` install, then the service against pgvector on an
+`--internal` Docker network).
+
 ## How the engine is embedded
 
 The engine is pinned as an **unmodified** git submodule (`vendor/auto-ontology`, commit

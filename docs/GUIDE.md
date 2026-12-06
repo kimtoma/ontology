@@ -1185,3 +1185,13 @@ its own data in `data/` (sources, runs, extracted concepts, snapshots) and the e
 `exports/`, both inside the project folder. Tables are loaded into Postgres databases named
 `ontology_src_<source>`. `uv run onto source rm <name> --drop-db` removes a
 source and its database.
+
+**Can it run on a server with no internet?** Yes: build the offline bundle
+(`scripts/build-offline-bundle.sh`) on a connected machine, copy the one file to the Linux
+x86_64 server and run its `install.sh`. It holds the application, Python, Node.js, kordoc,
+the OCR models and the tokenizer table, so nothing is downloaded. PostgreSQL 17 with
+pgvector and the model server (an OpenAI-compatible endpoint or Ollama) stay yours, reached
+over the internal network; the Claude and ChatGPT subscription providers are not available
+without internet. Fill in `.env.example-offline`, run `onto doctor`, then `onto up`; to
+upgrade, install a newer bundle over the same prefix (your data is kept). The README
+section "Offline (air-gapped) install" has the steps.

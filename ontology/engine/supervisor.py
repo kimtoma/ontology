@@ -197,11 +197,28 @@ def pid_alive(pid: int) -> bool:
 
 
 def _ps(pid: int, column: str) -> str | None:
-    proc = subprocess.run(
-        ["ps", "-o", f"{column}=", "-p", str(pid)], capture_output=True, text=True, check=False
-    )
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", f"{column}=", "-p", str(pid)], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        # a minimal server image without procps: read /proc (Linux)
+        return _proc_field(pid, column)
     out = proc.stdout.strip()
     return out or None
+
+
+def _proc_field(pid: int, column: str) -> str | None:
+    """``ps -o stat=|command=`` from ``/proc/<pid>`` (None when gone or not Linux)."""
+    try:
+        if column == "stat":
+            raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            # "<pid> (<comm, may hold spaces and parens>) <state> ..."
+            return raw.rsplit(")", 1)[1].split()[0]
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", errors="replace")
+        return " ".join(raw.split("\0")).strip() or None
+    except (OSError, IndexError):
+        return None
 
 
 def pid_command(pid: int) -> str | None:
@@ -215,13 +232,49 @@ def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
 
 
 def listening_pids(port: int) -> list[int]:
-    proc = subprocess.run(
-        ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        # no lsof (minimal server image): match the listening socket's inode in /proc
+        return _proc_listening_pids(port)
     return sorted({int(x) for x in proc.stdout.split() if x.strip().isdigit()})
+
+
+def _proc_listening_pids(port: int) -> list[int]:
+    inodes: set[str] = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text(encoding="utf-8").splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            # fields: sl local_address rem_address st ... inode (state 0A = LISTEN)
+            if (
+                len(fields) > 9
+                and fields[3] == "0A"
+                and int(fields[1].rsplit(":", 1)[1], 16) == port
+            ):
+                inodes.add(fields[9])
+    if not inodes:
+        return []
+    found: set[int] = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            for fd in (entry / "fd").iterdir():
+                if os.readlink(fd) in {f"socket:[{i}]" for i in inodes}:
+                    found.add(int(entry.name))
+                    break
+        except OSError:
+            continue
+    return sorted(found)
 
 
 def group_alive(pgid: int) -> bool:

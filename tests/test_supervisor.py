@@ -4,10 +4,12 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from ontology.config import Settings
+from ontology.engine import supervisor
 from ontology.engine.supervisor import (
     ProcessSpec,
     ProcessStatus,
@@ -405,3 +407,36 @@ def test_child_env_keeps_a_shell_value_that_shadows_dotenv(isolated_env, monkeyp
     env = child_env(S.from_env())
     assert env["ONTOLOGY_OPENAI_CHAT_MODEL"] == "from-shell"
     assert "ONTOLOGY_OPENAI_CHAT_MODEL" not in env["ONTOLOGY_DERIVED_ENV"].split(",")
+
+
+# --- minimal Linux servers have no ps and no lsof (the offline install target) -----------
+
+
+def _no_tools(monkeypatch):
+    real = subprocess.run
+
+    def run(argv, *a, **k):
+        if argv and argv[0] in ("ps", "lsof"):
+            raise FileNotFoundError(argv[0])
+        return real(argv, *a, **k)
+
+    monkeypatch.setattr(supervisor.subprocess, "run", run)
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+def test_pid_probes_work_without_ps(monkeypatch):
+    _no_tools(monkeypatch)
+    assert supervisor.pid_alive(os.getpid())
+    assert "python" in (supervisor.pid_command(os.getpid()) or "").lower()
+    assert supervisor.pid_command(2**22 + 12345) is None
+
+
+@pytest.mark.skipif(not Path("/proc/net/tcp").exists(), reason="needs /proc")
+def test_listening_pids_work_without_lsof(monkeypatch):
+    _no_tools(monkeypatch)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+        assert os.getpid() in supervisor.listening_pids(port)
+    assert supervisor.listening_pids(port) == []

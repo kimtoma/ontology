@@ -251,6 +251,25 @@ def check_node() -> Check:
     return Check("node", "OK", f"v{'.'.join(map(str, version))} ({node})")
 
 
+def check_tokenizer(settings: Settings) -> Check:
+    """The ``cl100k_base`` token table the chunker needs. tiktoken downloads it on first
+    use, which fails on a server without internet access."""
+    from ontology.unstructured import chunker
+
+    directory = chunker.tokenizer_cache_dir(settings.home)
+    if directory is not None:
+        return Check("tokenizer", "OK", f"cl100k_base cached in {directory}")
+    target = settings.home / chunker.TIKTOKEN_HOME_DIR / chunker.TIKTOKEN_CACHE_FILE
+    return Check(
+        "tokenizer",
+        "WARN",
+        "the cl100k_base token table is not cached: the first document chunking downloads "
+        "it from openaipublic.blob.core.windows.net and fails without internet access",
+        f"copy the file {chunker.TIKTOKEN_CACHE_FILE} to {target} "
+        "(the offline install bundle does), or run any chunking once online",
+    )
+
+
 def check_kordoc(settings: Settings) -> Check:
     """The document engine. Optional: without it MD/TXT/HTML still extract."""
     from ontology.unstructured import kordoc
@@ -791,6 +810,13 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
             "llm cache",
             lambda: check_llm_cache(settings),
             "uv run onto tools clear-llm-cache (the cache is rebuilt on the next build)",
+        )
+    )
+    checks.append(
+        _guard(
+            "tokenizer",
+            lambda: check_tokenizer(settings),
+            "copy the cl100k_base cache into <ONTOLOGY_HOME>/tiktoken",
         )
     )
     checks.append(_guard("node", check_node, NODE_REMEDY))
