@@ -866,3 +866,24 @@ def test_cleared_caller_and_the_cli_read_the_audit_unredacted(env):
     _clear(env, "admin@example.com", "S")
     body = env.admin.get(f"{API}/audit", params={"project": "beta"})
     assert "SecretMergerTarget" in body.text and "redacted" not in body.text
+
+
+# --- M1: clearance is accepted only while it is in force ----------------------------------------
+
+
+def test_clearance_fields_are_refused_while_grades_are_off(isolated_env, monkeypatch):
+    e = Env(monkeypatch)  # accounts on, data grades off
+    u = e.accounts.create_user("x@example.com")
+    before = len(e.admin.get(f"{API}/audit").json()["entries"])
+    r = e.admin.patch(f"{API}/users/{u.id}", json={"clearance": "R"})
+    assert r.status_code == 400 and "unknown fields: clearance" in r.json()["detail"]
+    assert e.accounts.get(u.id).clearance == "O"
+    assert e.accounts.list_audit(action="user.clearance") == []
+    assert len(e.admin.get(f"{API}/audit").json()["entries"]) == before
+    # the invite ignores the field as it did before (nothing stored for a later switch-on)
+    made = e.admin.post(f"{API}/users", json={"email": "n@example.com", "clearance": "R", "send": False})
+    assert made.status_code == 201 and "clearance" not in made.json()["user"]
+    assert e.accounts.by_email("n@example.com").clearance == "O"
+    # an invalid value is not validated either: it is not a known field
+    bad = e.admin.post(f"{API}/users", json={"email": "m@example.com", "clearance": "X", "send": False})
+    assert bad.status_code == 201

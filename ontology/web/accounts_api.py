@@ -240,7 +240,8 @@ def users_router(api: Api, prefix: str) -> APIRouter:
         name = _opt_str(body, "name", 200) or ""
         is_admin = bool(_opt_bool(body, "is_admin"))
         send = _opt_bool(body, "send") is not False
-        clearance = _opt_clearance(body)
+        # clearance is a field only while it is in force (accounts and data grades on)
+        clearance = _opt_clearance(body) if api.settings.clearance_enabled else None
         accounts = Accounts(api.store)
         try:
             user = accounts.create_user(
@@ -261,7 +262,10 @@ def users_router(api: Api, prefix: str) -> APIRouter:
     def update_user(user_id: str, body: dict[str, Any], request: Request) -> dict[str, Any]:
         admin(request)
         body = _object(body)
-        unknown = set(body) - {"name", "is_admin", "disabled", "clearance"}
+        known = {"name", "is_admin", "disabled"}
+        if api.settings.clearance_enabled:
+            known.add("clearance")
+        unknown = set(body) - known
         if unknown:
             raise _bad(f"unknown fields: {', '.join(sorted(unknown))}")
         name = _opt_str(body, "name", 200)
