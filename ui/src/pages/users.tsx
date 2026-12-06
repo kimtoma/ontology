@@ -223,7 +223,7 @@ function UserRowItem({ u, self, withClearance, passwordOn, onLink }: {
       <span className="truncate text-sm">{u.name || "—"}</span>
       <span>
         <Badge variant={u.active ? "secondary" : "outline"} data-state={u.active ? "active" : "disabled"}>
-          {!u.active ? t("users.disabled") : u.has_password ? t("users.active") : t("users.invited")}
+          {!u.active ? t("users.disabled") : u.has_password || u.sso ? t("users.active") : t("users.invited")}
         </Badge>
       </span>
       <span className="text-xs text-muted-foreground">

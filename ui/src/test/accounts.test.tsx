@@ -954,6 +954,21 @@ describe("single sign-on", () => {
     expect(document.querySelector("[data-user='lee@example.com'] [data-badge=sso]")).toBeNull()
   })
 
+  it("shows an SSO-linked user without a password as active, not invited", async () => {
+    mockFetch(routes("admin", {
+      "GET /auth/me": me("admin", { sso: sso(), password_login: true }),
+      "GET /users": { users: [
+        userRow("kim@example.com", { sso: true, has_password: false }),
+        userRow("new@example.com", { sso: false, has_password: false, last_login_at: null }),
+      ] },
+    }))
+    renderApp("/users")
+    await screen.findByRole("list", { name: "Users" })
+    const badge = (e: string) => document.querySelector(`[data-user='${e}'] [data-state]`)
+    expect(badge("kim@example.com")).toHaveTextContent("Active")
+    expect(badge("new@example.com")).toHaveTextContent("Invited")
+  })
+
   it("has no SSO badge when the API sends no sso key", async () => {
     mockFetch(routes("admin", { "GET /users": { users: [userRow("kim@example.com")] } }))
     renderApp("/users")
