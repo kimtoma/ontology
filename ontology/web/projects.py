@@ -379,6 +379,20 @@ def project_clearance_refusal(api: Api, project_id: str, user: Any) -> tuple[str
     return required, grades.CODES[grades.clearance_rank(clearance)]
 
 
+def content_redacted(api: Api, ctx: ProjectContext) -> bool:
+    """True when the caller's clearance is below the project's grade, on a route that stays
+    open for management: such a caller gets progress (steps, statuses), never log text, step
+    details or error texts, which carry ontology content. Never for the CLI."""
+    if ctx.internal or not api.settings.clearance_enabled:
+        return False
+    return project_clearance_refusal(api, ctx.id, _ClearanceHolder(ctx.clearance)) is not None
+
+
+class _ClearanceHolder:
+    def __init__(self, clearance: str) -> None:
+        self.clearance = clearance
+
+
 def resolve(
     api: Api,
     ref: str | None,

@@ -41,6 +41,7 @@ from ontology.engine.export_job import project_exports_dir
 from ontology.store.db import ACTIVE_RUN_STATUSES, ProjectStore, Run, Source, Store
 from ontology.web.projects import (
     ProjectContext,
+    content_redacted,
     default_project,
     management_route,
     path_project,
@@ -338,8 +339,11 @@ class Api:
         names: dict[str, str] | None = None,
         steps: bool = True,
         project: ProjectStore | None = None,
+        redact: bool = False,
     ) -> dict[str, Any]:
-        """*run* (of *project*, None = the default project) for the API."""
+        """*run* (of *project*, None = the default project) for the API. *redact*: the caller
+        is below the project's clearance grade, so the error text and the step details (which
+        can name concepts, tables and columns) are left out."""
         view = self._view(project)
         names = names if names is not None else {s.id: s.name for s in view.list_sources()}
         out: dict[str, Any] = {
@@ -349,15 +353,19 @@ class Api:
             "status": run.status,
             "started_at": run.started_at,
             "finished_at": run.finished_at,
-            "error": mask(run.error),
+            "error": (RUN_ERROR_REDACTED if run.error else run.error)
+            if redact
+            else mask(run.error),
             "params": mask({k: v for k, v in run.params.items() if k != "pid"}),
             "managed": self.runs.is_managed(run.id),
         }
         if steps:
-            out.update(self.step_state(run, project=view))
+            out.update(self.step_state(run, project=view, redact=redact))
         return out
 
-    def step_state(self, run: Run, *, project: ProjectStore | None = None) -> dict[str, Any]:
+    def step_state(
+        self, run: Run, *, project: ProjectStore | None = None, redact: bool = False
+    ) -> dict[str, Any]:
         """The steps of *run*, a run of *project* (callers looked it up through the
         project's view, so its steps are the project's)."""
         from ontology.engine.build import is_top_step, registration_order, step_names
@@ -380,7 +388,7 @@ class Api:
                     "status": s.status if s else "pending",
                     "started_at": s.started_at if s else None,
                     "finished_at": s.finished_at if s else None,
-                    "detail": mask(_short_detail(s.detail)) if s else {},
+                    "detail": {} if redact or not s else mask(_short_detail(s.detail)),
                 }
             )
         progress: dict[str, dict[str, int]] = {}
@@ -816,6 +824,10 @@ def _short_detail(detail: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+#: What an under-cleared caller sees in place of a run's error text.
+RUN_ERROR_REDACTED = "run_failed"
+
+
 # --- router --------------------------------------------------------------------------------
 
 
@@ -1072,7 +1084,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         view = ctx.store
         names = {s.id: s.name for s in view.list_sources()}
         runs = view.list_runs(None, limit=limit)  # this project's runs only
-        return {"runs": [api.run_dict(r, names=names, project=view) for r in runs]}
+        redact = content_redacted(api, ctx)
+        return {"runs": [api.run_dict(r, names=names, project=view, redact=redact) for r in runs]}
 
     def _run(run_id: str, view: ProjectStore) -> Run:
         if not RUN_ID_RE.fullmatch(run_id):
@@ -1085,7 +1098,9 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     @router.get("/runs/{run_id}")
     @management_route
     def get_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
-        return api.run_dict(_run(run_id, ctx.store), project=ctx.store)
+        return api.run_dict(
+            _run(run_id, ctx.store), project=ctx.store, redact=content_redacted(api, ctx)
+        )
 
     @router.post("/runs/{run_id}/cancel", status_code=202)
     @management_route
@@ -1107,7 +1122,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         run_id: str, request: Request, ctx: ProjectContext = Ctx
     ) -> EventSourceResponse:
         _run(run_id, ctx.store)
-        return EventSourceResponse(_events(api, run_id, request, ctx.store), ping=15)
+        redact = content_redacted(api, ctx)
+        return EventSourceResponse(_events(api, run_id, request, ctx.store, redact=redact), ping=15)
 
     # review inbox, revisions, freshness (living ontology operations) --------------------
 
@@ -2081,8 +2097,15 @@ def _job_call(api: Api, req: RunIn, view: ProjectStore, creator: ProjectContext 
     return lambda fn, store: fn(store.project(pid), settings, revision=req.revision, format=fmt)
 
 
-async def _events(api: Api, run_id: str, request: Request, view: ProjectStore | None = None):
-    """SSE: ``log`` (one line; its id is the byte offset after it, so a reconnect with
+async def _events(
+    api: Api,
+    run_id: str,
+    request: Request,
+    view: ProjectStore | None = None,
+    *,
+    redact: bool = False,
+):
+    """SSE (*redact*: no ``log`` events, no step details, a fixed error code): ``log`` (one line; its id is the byte offset after it, so a reconnect with
     ``Last-Event-ID`` resumes there), ``step`` / ``progress`` / ``status`` on change, ``end``."""
     path = run_log_path(api.settings, run_id)
     try:
@@ -2114,7 +2137,11 @@ async def _events(api: Api, run_id: str, request: Request, view: ProjectStore | 
             if reason is not None:
                 jobs.reap_run(api.store, run, reason)
                 run = view.get_run(run_id)
-        return run, (api.step_state(run, project=view) if run else {"steps": [], "progress": {}})
+        return run, (
+            api.step_state(run, project=view, redact=redact)
+            if run
+            else {"steps": [], "progress": {}}
+        )
 
     def read_lines(final: bool = False):
         """New complete lines (all of them, and the trailing partial one, when *final*)."""
@@ -2150,7 +2177,7 @@ async def _events(api: Api, run_id: str, request: Request, view: ProjectStore | 
             return
         run, state = await anyio.to_thread.run_sync(snapshot)
         finished = run is None or run.status not in ACTIVE_RUN_STATUSES
-        for pos, raw in read_lines():
+        for pos, raw in [] if redact else read_lines():
             yield log_event(pos, raw)
         for step in state["steps"]:
             if last_steps.get(step["name"]) != step["status"]:
@@ -2164,12 +2191,18 @@ async def _events(api: Api, run_id: str, request: Request, view: ProjectStore | 
             yield {
                 "event": "status",
                 "data": json.dumps(
-                    {"status": run.status, "error": mask(run.error)}, ensure_ascii=False
+                    {
+                        "status": run.status,
+                        "error": (RUN_ERROR_REDACTED if run.error else run.error)
+                        if redact
+                        else mask(run.error),
+                    },
+                    ensure_ascii=False,
                 ),
             }
         if finished and not api.runs.is_managed(run_id):
             # the run thread may have written its last lines after the read above
-            for pos, raw in read_lines(final=True):
+            for pos, raw in [] if redact else read_lines(final=True):
                 yield log_event(pos, raw)
             yield {"event": "end", "data": json.dumps({"status": last_status})}
             return

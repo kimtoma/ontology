@@ -764,3 +764,48 @@ def test_the_cli_actor_may_classify_any_source(env):
         headers=internal_headers(env.settings),
     )
     assert resp.status_code == 200, resp.text
+
+
+# --- I2: run logs, step details and errors carry ontology content -------------------------------
+
+SENTINEL = "ZZ-SENTINEL-Invoice-계약id"
+
+
+def _run_with_content(env):
+    from ontology.web.runs import run_log_path
+
+    run = env.beta.create_run(kind="build", source_id=None)
+    env.beta.start_step(run.id, "snapshot")
+    env.beta.finish_step(run.id, "snapshot", status="succeeded", detail={"term": SENTINEL})
+    env.beta.update_run(run.id, status="failed", error=f"boom {SENTINEL}")
+    path = run_log_path(env.settings, run.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"INFO Term {SENTINEL}: 1 synonym(s)\n")
+    return run
+
+
+def test_under_cleared_caller_gets_progress_without_log_content(env):
+    run = _run_with_content(env)
+    viewer = env.client("v@example.com", role="viewer")
+    events = viewer.get(f"{BETA}/runs/{run.id}/events")
+    assert events.status_code == 200
+    assert SENTINEL not in events.text and "event: log" not in events.text
+    assert "event: step" in events.text and "run_failed" in events.text
+    for url in (f"{BETA}/runs/{run.id}", f"{BETA}/runs"):
+        body = viewer.get(url)
+        assert body.status_code == 200 and SENTINEL not in body.text, url
+    one = viewer.get(f"{BETA}/runs/{run.id}").json()
+    assert one["status"] == "failed" and one["error"] == "run_failed"
+    assert all(s["detail"] == {} for s in one["steps"]) and one["steps"]
+
+
+def test_cleared_caller_and_cli_still_see_the_log(env):
+    run = _run_with_content(env)
+    cleared = env.client("c@example.com", role="viewer")
+    _clear(env, "c@example.com", "S")
+    for resp in (
+        cleared.get(f"{BETA}/runs/{run.id}/events"),
+        env.client(None).get(f"{BETA}/runs/{run.id}/events", headers=internal_headers(env.settings)),
+    ):
+        assert SENTINEL in resp.text and "event: log" in resp.text
+    assert SENTINEL in cleared.get(f"{BETA}/runs/{run.id}").text
