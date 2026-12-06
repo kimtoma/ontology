@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from ontology.config import Settings
 from ontology.ontology.model import MergedOntology, OClass
 from ontology.playground import store as pstore
-from ontology.store.db import Store
+from ontology.store.db import MIGRATIONS, Store
 from ontology.web import app as web
 from tests.test_permissions import BETA, Env, _fast  # noqa: F401 - the autouse fixture
 
@@ -144,7 +144,7 @@ def test_v14_keeps_earlier_conversations_readable_by_the_project(isolated_env):
         conn.execute("UPDATE playground_conversations SET visibility = 'private'")
         conn.execute("ALTER TABLE playground_conversations DROP COLUMN visibility")
         conn.execute("DELETE FROM schema_version WHERE version >= 14")
-    assert store.migrate() == 21
+    assert store.migrate() == MIGRATIONS[-1][0] == 22
     rows = pstore.PlaygroundStore(store).list_conversations("s", viewer="usr_someone")
     assert [(r["title"], r["visibility"], r["owner_id"]) for r in rows] == [
         ("old", "project", None)

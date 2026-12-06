@@ -570,6 +570,10 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 
 터미널에서는 `onto source profile <name> [--json]`이 같은 답을 출력합니다(`GET /api/projects/<slug>/sources/<name>/profile`, 권한 `project.read`).
 
+### 열람 등급
+
+`ONTOLOGY_AUTH=accounts`와 `ONTOLOGY_DATA_GRADES=1`을 함께 켜면 모든 사용자에게 **열람 등급**(공개, 내부, 대외비, 극비; `O`, `S`, `C`, `R`)이 생깁니다. 사용자가 읽을 수 있는 가장 높은 데이터 등급입니다. 프로젝트 등급은 소스들의 유효 등급 중 가장 높은 값입니다(미확정 소스는 극비, 소스가 없으면 공개이며 요청마다 바로 계산합니다). 열람 등급이 프로젝트 등급보다 낮은 사용자는 프로젝트의 **내용**(온톨로지, 그래프, 개념, 신뢰도, 검토, 플레이그라운드, 검증, 평가, 내보내기, 게시, 에이전트 토큰, 소스 프로파일)을 볼 수 없고 HTTP 403 `clearance`(`required`, `clearance` 포함)를 받습니다. 관리자도 같습니다. **관리** 기능은 열려 있어 문제를 고칠 수 있습니다. 프로젝트 목록과 상세, 이름 변경, 보관·삭제, 소스(목록, 추가, 삭제, 등급 확정, 최신성), 실행, 멤버, 프로젝트 감사 로그가 그렇습니다. 에이전트·MCP 토큰은 만든 사람의 열람 등급을 따릅니다. 기본값: 새 사용자는 공개에서 시작하고, **기존 사용자는 업그레이드 때 극비가 되므로** 관리자가 낮추기 전에는 아무도 접근을 잃지 않습니다. 열람 등급을 올리거나 소스 등급을 낮추면 다음 요청부터 바로 열립니다. 관리자는 `PATCH /api/users/<id>`(`{"clearance": "S"}`, 권한 `users.manage`) 또는 `onto user clearance <email> --set O|S|C|R`로 바꿉니다. `onto user create --clearance`로 처음 값을 정하고 `onto user list`에 열이 나옵니다. 변경은 `user.clearance`, 거부는 `clearance.refused`로 감사 로그에 남습니다. 로컬 CLI(서버 관리자)는 적용 대상이 아닙니다. 계정이나 데이터 등급이 꺼져 있으면 아무것도 달라지지 않습니다.
+
 ### 등급별 모델 라우팅
 
 `ONTOLOGY_EXTERNAL_MAX_GRADE`에 `O`, `S`, `C`, `R` 중 하나를 넣으면(잘못된 값은 `O`로 봅니다) 그 등급을 넘는 데이터는 외부 채팅 모델로 가지 않고 사내 모델로 갑니다. 사내 모델은 `ONTOLOGY_INTERNAL_CHAT_MODEL`과 `ONTOLOGY_INTERNAL_BASE_URL`로 지정하며, Ollama나 vLLM 같은 OpenAI 호환 주소를 쓸 수 있습니다(주소를 비우면 Ollama 주소). 확정한 등급이 없는 소스는 극비로 봅니다. 사내 모델이 없으면 그 요청은 다른 곳으로 보내지 않고 거부합니다(403 `model_not_allowed`). 허용 등급을 비워 두면 아무것도 달라지지 않습니다. `ONTOLOGY_DATA_GRADES=1`도 함께 켜세요. 꺼 두면 등급을 확정할 수 없어 모든 소스가 극비가 됩니다.

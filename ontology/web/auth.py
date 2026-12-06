@@ -552,6 +552,13 @@ class AuthService:
                 return Actor(name=user.email, is_admin=user.is_admin, user=user, via="tailscale")
         return None
 
+    def _user_body(self, user: User) -> dict[str, Any]:
+        """The signed-in user's record; ``clearance`` only while clearance is in force."""
+        body = user.to_dict()
+        if self.api.settings.clearance_enabled:
+            body["clearance"] = user.clearance
+        return body
+
     def me(self, actor: Actor | None) -> dict[str, Any]:
         settings = self.api.settings
         body: dict[str, Any] = {
@@ -559,7 +566,7 @@ class AuthService:
             "authenticated": actor is not None,
             "actor": actor.name if actor else None,
             "via": actor.via if actor else None,
-            "user": actor.user.to_dict() if actor and actor.user else None,
+            "user": self._user_body(actor.user) if actor and actor.user else None,
             "is_admin": bool(actor and actor.is_admin),
             "memberships": [],
             "magic_link_enabled": self.magic_link_enabled,

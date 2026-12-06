@@ -4,10 +4,12 @@ audit log.
 
 ``/api/users`` (permission ``users.manage``: admins)
     ``GET``  -> ``{users: [user + memberships: [{project_id, slug, role}]]}``
-    ``POST`` ``{email, name?, is_admin?, send?}`` -> 201 ``{user, invite_link, expires_at,
+    ``POST`` ``{email, name?, is_admin?, clearance?, send?}`` -> 201 ``{user, invite_link, expires_at,
     mail_sent}``: a new user without a password and an invitation link (mailed when SMTP is
     set up and ``send`` is not false); 409 ``user_exists``, 400 ``invalid_email``.
-    ``PATCH /{user_id}`` ``{name?, is_admin?, disabled?}`` -> the user; 409 ``last_admin``
+    ``PATCH /{user_id}`` ``{name?, is_admin?, disabled?, clearance?}`` -> the user (``clearance``
+    O|S|C|R, default O for a new user; 400 ``invalid_request`` otherwise; the user records
+    carry ``clearance`` only while accounts and data grades are both on); 409 ``last_admin``
     when the change would leave no active admin; disabling ends the user's sessions.
     ``POST /{user_id}/link`` ``{purpose: magic|reset|invite, send?}`` -> ``{email,
     purpose, link, expires_at, mail_sent}`` (a fresh single-use link; earlier unused links
@@ -36,7 +38,7 @@ audit log.
     plus any other action already in the log (same access as ``/api/audit``).
 
 Every change is in the audit log (``user.invite``, ``user.update``, ``user.link``,
-``member.add``, ``member.role``, ``member.remove``).
+``user.clearance``, ``member.add``, ``member.role``, ``member.remove``).
 """
 
 from __future__ import annotations
@@ -97,6 +99,27 @@ def _opt_bool(body: dict[str, Any], name: str) -> bool | None:
     if not isinstance(value, bool):
         raise _bad(f"{name}: true or false")
     return value
+
+
+def _opt_clearance(body: dict[str, Any]) -> str | None:
+    """The body's ``clearance`` (O, S, C or R), None when absent."""
+    from ontology import grades
+
+    value = body.get("clearance")
+    if value is None:
+        return None
+    if not grades.valid(value):
+        raise _bad(f"clearance: one of {', '.join(grades.CODES)}")
+    return str(value)
+
+
+def _user_body(api: Api, user: User) -> dict[str, Any]:
+    """*user*'s public record; ``clearance`` only while clearance is in force (accounts and
+    data grades on): off, the answers carry no new key."""
+    body = user.to_dict()
+    if api.settings.clearance_enabled:
+        body["clearance"] = user.clearance
+    return body
 
 
 def _role(body: dict[str, Any]) -> str:
@@ -199,7 +222,7 @@ def users_router(api: Api, prefix: str) -> APIRouter:
                 for pid, role in accounts.projects_of(user.id)
                 if pid in projects
             ]
-            rows.append({**user.to_dict(), "memberships": memberships})
+            rows.append({**_user_body(api, user), "memberships": memberships})
         return {"users": rows}
 
     @router.post("", status_code=201)
@@ -214,15 +237,18 @@ def users_router(api: Api, prefix: str) -> APIRouter:
         name = _opt_str(body, "name", 200) or ""
         is_admin = bool(_opt_bool(body, "is_admin"))
         send = _opt_bool(body, "send") is not False
+        clearance = _opt_clearance(body)
         accounts = Accounts(api.store)
         try:
-            user = accounts.create_user(email, name=name, is_admin=is_admin)
+            user = accounts.create_user(
+                email, name=name, is_admin=is_admin, clearance=clearance or "O"
+            )
         except AccountError as exc:
             raise _api_error(exc) from exc
         issued = _issue(request, background, user, "invite", send=send)
         _record(api, request, "user.invite", target=user.email, detail={"admin": user.is_admin})
         return {
-            "user": user.to_dict(),
+            "user": _user_body(api, user),
             "invite_link": issued["link"],
             "expires_at": issued["expires_at"],
             "mail_sent": issued["mail_sent"],
@@ -232,12 +258,13 @@ def users_router(api: Api, prefix: str) -> APIRouter:
     def update_user(user_id: str, body: dict[str, Any], request: Request) -> dict[str, Any]:
         admin(request)
         body = _object(body)
-        unknown = set(body) - {"name", "is_admin", "disabled"}
+        unknown = set(body) - {"name", "is_admin", "disabled", "clearance"}
         if unknown:
             raise _bad(f"unknown fields: {', '.join(sorted(unknown))}")
         name = _opt_str(body, "name", 200)
         is_admin = _opt_bool(body, "is_admin")
         disabled = _opt_bool(body, "disabled")
+        clearance = _opt_clearance(body)
         accounts = Accounts(api.store)
         user = accounts.get(user_id)
         if user is None:
@@ -257,7 +284,17 @@ def users_router(api: Api, prefix: str) -> APIRouter:
             changes["disabled"] = disabled
         if changes:
             _record(api, request, "user.update", target=user.email, detail=changes)
-        return user.to_dict()
+        if clearance is not None and clearance != user.clearance:
+            before = user.clearance
+            user = accounts.set_clearance(user.id, clearance)
+            _record(
+                api,
+                request,
+                "user.clearance",
+                target=user.email,
+                detail={"from": before, "to": clearance},
+            )
+        return _user_body(api, user)
 
     @router.post("/{user_id}/link")
     def user_link(
@@ -293,13 +330,18 @@ def add_member_routes(router: APIRouter, api: Api, ctx_dep: Any) -> None:
     def member(accounts: Accounts, ctx: ProjectContext, user_id: str) -> dict[str, Any]:
         for row in accounts.list_members(ctx.id):
             if row["id"] == user_id:
+                if not api.settings.clearance_enabled:
+                    row = {k: v for k, v in row.items() if k != "clearance"}
                 return row
         raise ApiError(404, "not_a_member", "not a member of the project")
 
     @router.get("/{project}/members")
     def list_members(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("members.manage")
-        return {"members": Accounts(api.store).list_members(ctx.id)}
+        members = Accounts(api.store).list_members(ctx.id)
+        if not api.settings.clearance_enabled:
+            members = [{k: v for k, v in m.items() if k != "clearance"} for m in members]
+        return {"members": members}
 
     @router.post("/{project}/members", status_code=201)
     def add_member(
@@ -386,7 +428,8 @@ def audit_router(api: Api, prefix: str) -> APIRouter:
         """The project id the caller may read the log of (None: the whole installation)."""
         actor = _actor(api, request)
         if project:
-            ctx = resolve(api, project, request)  # 404 for a non-member
+            # 404 for a non-member; the audit log is management (no project content)
+            ctx = resolve(api, project, request, clearance=False)
             if not actor.is_admin:
                 ctx.require("audit.read")
             return ctx.id

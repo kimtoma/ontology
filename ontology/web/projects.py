@@ -76,6 +76,8 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 ARCHIVED_OK_ATTR = "_ontology_allowed_when_archived"
 #: Attribute :func:`playground_question` sets on a route handler.
 PLAYGROUND_ATTR = "_ontology_playground_question"
+#: Attribute :func:`management_route` sets on a route handler.
+CLEARANCE_EXEMPT_ATTR = "_ontology_clearance_exempt"
 
 # --- roles and permissions ----------------------------------------------------------------
 
@@ -203,6 +205,15 @@ class ProjectContext:
             detail=detail,
         )
 
+    def audit_clearance_refusal(self, required: str, clearance: str, what: str) -> None:
+        """Record a request refused because the user's clearance is below the project's
+        grade (*what*: the route handler's name)."""
+        self.audit(
+            "clearance.refused",
+            target=what,
+            detail={"required": required, "clearance": clearance},
+        )
+
     def audit_refusal(self, settings: Any, grade: str, code: str, what: str) -> None:
         """Record that a request was refused because of its data grade (grade routing):
         *code* is ``model_not_allowed`` or ``embedding_not_allowed``; *what* names the
@@ -299,6 +310,16 @@ def is_write(request: Request) -> bool:
     return not getattr(request.scope.get("endpoint"), ARCHIVED_OK_ATTR, False)
 
 
+def management_route(handler: Callable[..., Any]) -> Callable[..., Any]:
+    """Mark a route *handler* as project **management** (list, add, delete, grade, run,
+    member and audit routes): it answers whatever the caller's clearance, because it shows
+    no project content. Every other project route is refused with 403 ``clearance`` while
+    the user's clearance is below the project's grade (default deny, see :func:`resolve`).
+    Put it under the route decorator, like :func:`allowed_when_archived`."""
+    setattr(handler, CLEARANCE_EXEMPT_ATTR, True)
+    return handler
+
+
 def _archived_refused(api: Api, request: Request) -> bool:
     if is_write(request):
         return True
@@ -318,11 +339,41 @@ def member_role(api: Api, project_id: str, user: Any) -> str | None:
     return Accounts(api.store).role_of(project_id, user.id)
 
 
-def resolve(api: Api, ref: str | None, request: Request, *, alias: bool = False) -> ProjectContext:
+def project_clearance_refusal(api: Api, project_id: str, user: Any) -> tuple[str, str] | None:
+    """``(required grade, the user's clearance)`` when *user* may not read the project's
+    content, else None. Only with accounts and data grades on; an unknown or missing clearance
+    counts as ``O``. Decided now: a changed source grade or clearance applies at once."""
+    from ontology import grades, model_route
+
+    if not api.settings.clearance_enabled:
+        return None
+    clearance = user.clearance if user is not None else "O"
+    if grades.clearance_rank(clearance) >= grades.clearance_rank(grades.TOP):
+        return None  # cleared for everything: no need to read the sources
+    required = model_route.sources_grade(api.store, project_id=project_id)
+    if grades.clearance_allows(clearance, required):
+        return None
+    return required, grades.CODES[grades.clearance_rank(clearance)]
+
+
+def resolve(
+    api: Api,
+    ref: str | None,
+    request: Request,
+    *,
+    alias: bool = False,
+    clearance: bool = True,
+) -> ProjectContext:
     """The :class:`ProjectContext` of *ref* (a slug or id; None = the default project)
     for *request*: 401 ``login_required`` (accounts on, signed out), 404
     ``unknown_project`` (also for a project the user is not a member of), 409
-    ``project_archived`` for a write."""
+    ``project_archived`` for a write.
+
+    With accounts and data grades on, a user whose clearance is below the project's grade (the
+    highest effective grade of its sources) is refused with 403 ``clearance`` (``required``,
+    ``clearance``) -- admins too, the CLI (the local key) never. This is the default for every
+    project route; only a handler marked :func:`management_route` (or a dependency made with
+    ``clearance=False``) skips it."""
     from ontology.web.api import ApiError
     from ontology.web.auth import client_ip, internal_caller
 
@@ -357,23 +408,38 @@ def resolve(api: Api, ref: str | None, request: Request, *, alias: bool = False)
         internal=internal_caller(api, request) or getattr(request.app.state, "auth", None) is None,
     )
     ctx.require("project.read")  # every request
+    exempt = getattr(request.scope.get("endpoint"), CLEARANCE_EXEMPT_ATTR, False)
+    if clearance and not exempt and not ctx.internal:
+        refused = project_clearance_refusal(api, view.id, actor.user)
+        if refused is not None:
+            required, held = refused
+            endpoint = request.scope.get("endpoint")
+            ctx.audit_clearance_refusal(required, held, getattr(endpoint, "__name__", "request"))
+            raise ApiError(
+                403,
+                "clearance",
+                f"this project's data is graded {required}: your clearance is {held}",
+                required=required,
+                clearance=held,
+            )
     return ctx
 
 
-def path_project(api: Api) -> Callable[..., ProjectContext]:
-    """Dependency of the canonical routes: ``{project}`` from the path."""
+def path_project(api: Api, *, clearance: bool = True) -> Callable[..., ProjectContext]:
+    """Dependency of the canonical routes: ``{project}`` from the path. ``clearance=False``:
+    a management route that answers whatever the caller's clearance."""
 
     def dependency(project: str, request: Request) -> ProjectContext:
-        return resolve(api, project, request)
+        return resolve(api, project, request, clearance=clearance)
 
     return dependency
 
 
-def default_project(api: Api) -> Callable[..., ProjectContext]:
+def default_project(api: Api, *, clearance: bool = True) -> Callable[..., ProjectContext]:
     """Dependency of the ``/api/...`` aliases: the default project."""
 
     def dependency(request: Request) -> ProjectContext:
-        return resolve(api, None, request, alias=True)
+        return resolve(api, None, request, alias=True, clearance=clearance)
 
     return dependency
 
@@ -833,6 +899,27 @@ def _perms(actor: Any, role: str) -> list[str]:
     return list(PROJECT_PERMISSIONS) if actor.is_admin else role_permissions(role)
 
 
+def _clearance_view(
+    api: Api, request: Request, actor: Any
+) -> Callable[[str], dict[str, Any]] | None:
+    """With accounts and data grades on: a function giving a project's ``grade`` and
+    ``locked`` (the caller's clearance is below it; never for the CLI) for the project list;
+    None when the feature is off (the rows then carry neither key)."""
+    from ontology import grades, model_route
+    from ontology.web.auth import internal_caller
+
+    if not api.settings.clearance_enabled:
+        return None
+    internal = internal_caller(api, request) or getattr(request.app.state, "auth", None) is None
+    held = actor.user.clearance if actor.user is not None else "O"
+
+    def view(project_id: str) -> dict[str, Any]:
+        grade = model_route.sources_grade(api.store, project_id=project_id)
+        return {"grade": grade, "locked": not internal and not grades.clearance_allows(held, grade)}
+
+    return view
+
+
 def build_router(api: Api, prefix: str) -> APIRouter:
     """``/api/projects`` (list, create) and ``/api/projects/{project}`` (show, patch,
     archive, unarchive, delete and its ``delete-impact`` preview). Archive keeps everything; only an archived project can be
@@ -840,7 +927,7 @@ def build_router(api: Api, prefix: str) -> APIRouter:
     from ontology.web.api import ApiError
 
     router = APIRouter(prefix=f"{prefix}/projects")
-    ctx_dep = path_project(api)
+    ctx_dep = path_project(api, clearance=False)  # management: no project content
 
     @router.get("")
     def list_projects(request: Request, include_archived: bool = True) -> dict[str, Any]:
@@ -855,9 +942,13 @@ def build_router(api: Api, prefix: str) -> APIRouter:
             roles = dict(Accounts(api.store).projects_of(actor.user_id)) if actor.user else {}
             projects = [p for p in projects if p.id in roles]
         rows = []
+        clearance = _clearance_view(api, request, actor)
         for p in projects:
             role = "owner" if actor.is_admin else roles[p.id]
-            rows.append({**project_dict(api, p), "role": role, "permissions": _perms(actor, role)})
+            row = {**project_dict(api, p), "role": role, "permissions": _perms(actor, role)}
+            if clearance is not None:  # only with accounts and data grades on
+                row.update(clearance(p.id))
+            rows.append(row)
         return {"projects": rows, "default": api.store.default_project().slug}
 
     @router.post("", status_code=201)

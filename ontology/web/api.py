@@ -42,6 +42,7 @@ from ontology.store.db import ACTIVE_RUN_STATUSES, ProjectStore, Run, Source, St
 from ontology.web.projects import (
     ProjectContext,
     default_project,
+    management_route,
     path_project,
     require_installation,
 )
@@ -866,6 +867,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     # sources ------------------------------------------------------------------------
 
     @router.get("/sources")
+    @management_route
     def list_sources(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         view = ctx.store
         rows = view.list_source_grades() if api.settings.data_grades else None
@@ -876,6 +878,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         }
 
     @router.post("/sources", status_code=201)
+    @management_route
     async def add_source(request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("sources.write")
         ctype = request.headers.get("content-type", "")
@@ -911,6 +914,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         return added
 
     @router.put("/sources/grades")
+    @management_route
     def confirm_source_grades(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
         """Confirm the data grade of sources (owners and admins), all or none."""
         ctx.require("sources.grade")
@@ -952,6 +956,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         return profile_answer(api, view, source, grade=grade, grade_row=row)
 
     @router.delete("/sources/{name}")
+    @management_route
     def delete_source(
         name: str, drop_db: bool = False, force: bool = False, ctx: ProjectContext = Ctx
     ) -> dict[str, Any]:
@@ -984,6 +989,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     # runs ---------------------------------------------------------------------------
 
     @router.post("/runs", status_code=202)
+    @management_route
     def start_run(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
         kind = body.get("kind") if isinstance(body, dict) else None
         ctx.require(run_permission(kind))
@@ -1047,6 +1053,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         return {"run_id": run_id}
 
     @router.get("/runs")
+    @management_route
     def list_runs(
         limit: int = Query(30, ge=1, le=200), ctx: ProjectContext = Ctx
     ) -> dict[str, Any]:
@@ -1064,10 +1071,12 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         return run
 
     @router.get("/runs/{run_id}")
+    @management_route
     def get_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         return api.run_dict(_run(run_id, ctx.store), project=ctx.store)
 
     @router.post("/runs/{run_id}/cancel", status_code=202)
+    @management_route
     def cancel_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         run = _run(run_id, ctx.store)
         ctx.require(run_permission(run.kind))
@@ -1081,6 +1090,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         return {"run_id": run_id, "cancel_requested": True}
 
     @router.get("/runs/{run_id}/events")
+    @management_route
     async def run_events(
         run_id: str, request: Request, ctx: ProjectContext = Ctx
     ) -> EventSourceResponse:
@@ -1264,6 +1274,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         }
 
     @router.get("/sources/freshness")
+    @management_route
     def sources_freshness(refresh: bool = False, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         rows, age = api.freshness(refresh, project=ctx.store)
         return {

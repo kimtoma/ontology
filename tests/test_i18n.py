@@ -328,13 +328,16 @@ HELP_SCREENS = {
         "help.user.disable",
         "help.user.enable",
         "help.user.link",
+        "help.user.clearance",
     ),
     ("user", "create"): (
         "help.user.email",
         "help.user.name",
         "help.user.admin",
         "help.user.password_stdin",
+        "help.user.clearance_initial",
     ),
+    ("user", "clearance"): ("help.user.email", "help.user.clearance_set"),
     ("user", "link"): ("help.user.purpose",),
 }
 

@@ -117,18 +117,26 @@ def _effective(rows: dict[str, dict[str, Any]], source_id: str) -> str:
     return grades.effective(row.get("confirmed") if row else None)
 
 
-def project_grade(store: Any, settings: Settings, *, project_id: str | None = None) -> str:
-    """The highest effective grade among the project's sources: a source without a
-    confirmed grade counts as ``R``, a project without sources is ``O``. ``""`` (and no
-    store query) when routing is off. With data grades off nothing is confirmed, so ``R``."""
-    if not settings.model_routing:
-        return ""
+def sources_grade(store: Any, *, project_id: str | None = None, confirmed: bool = True) -> str:
+    """The highest effective grade among the project's registered sources: a source without a
+    confirmed grade counts as ``R``, a project without sources is ``O``. One computation for
+    routing (:func:`project_grade`) and for per-user clearance, whatever the routing setting.
+    With *confirmed* False no grade is read, so every source counts as unconfirmed."""
     from ontology.store.db import scoped
 
     view = scoped(store, project_id)
     sources = view.list_sources()
-    rows = view.list_source_grades() if settings.data_grades else {}
+    rows = view.list_source_grades() if confirmed else {}
     return grades.max_grade(*[_effective(rows, s.id) for s in sources])
+
+
+def project_grade(store: Any, settings: Settings, *, project_id: str | None = None) -> str:
+    """The highest effective grade among the project's sources (:func:`sources_grade`).
+    ``""`` (and no store query) when routing is off. With data grades off nothing is
+    confirmed, so ``R``."""
+    if not settings.model_routing:
+        return ""
+    return sources_grade(store, project_id=project_id, confirmed=settings.data_grades)
 
 
 def _parse_time(value: Any) -> datetime | None:

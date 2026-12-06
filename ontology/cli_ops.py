@@ -2165,7 +2165,11 @@ def _cli_record(accounts: Any, action: str, **kw: Any) -> None:
 
 
 def _account_error(exc: Any) -> None:
-    code = 2 if exc.code in ("invalid_email", "weak_password", "invalid_purpose") else 1
+    code = (
+        2
+        if exc.code in ("invalid_email", "weak_password", "invalid_purpose", "invalid_clearance")
+        else 1
+    )
     _error(exc.code, str(exc), code)
 
 
@@ -2199,7 +2203,19 @@ def _print_link(settings: Any, issued: dict[str, Any]) -> None:
         typer.echo(msg("ops.user_accounts_off"), err=True)
 
 
-def _user_rows(users: list[Any]) -> str:
+def _clearance_on(settings: Any) -> bool:
+    """Clearance is in force (accounts and data grades on): the CLI then shows it."""
+    return bool(settings.clearance_enabled)
+
+
+def _user_json(user: Any, settings: Any) -> dict[str, Any]:
+    body = user.to_dict()
+    if _clearance_on(settings):
+        body["clearance"] = user.clearance
+    return body
+
+
+def _user_rows(users: list[Any], *, clearance: bool = False) -> str:
     rows = [
         (
             u.email,
@@ -2208,10 +2224,12 @@ def _user_rows(users: list[Any]) -> str:
             "active" if u.active else "disabled",
             "yes" if u.has_password else "no",
             (u.last_login_at or "-")[:19],
+            *((u.clearance,) if clearance else ()),
         )
         for u in users
     ]
-    return base._table(("EMAIL", "NAME", "ADMIN", "STATE", "PASSWORD", "LAST LOGIN"), rows)
+    head = ("EMAIL", "NAME", "ADMIN", "STATE", "PASSWORD", "LAST LOGIN")
+    return base._table((*head, *(("CLEARANCE",) if clearance else ())), rows)
 
 
 @user_app.command("create", help=msg("help.user.create"))
@@ -2222,6 +2240,7 @@ def user_create(
     password_stdin: bool = typer.Option(
         False, "--password-stdin", help=msg("help.user.password_stdin")
     ),
+    clearance: str = typer.Option("O", "--clearance", help=msg("help.user.clearance_initial")),
     as_json: bool = _JSON,
 ) -> None:
     from ontology.store.accounts import AccountError
@@ -2230,13 +2249,15 @@ def user_create(
     accounts = _accounts(settings)
     password = sys.stdin.readline().rstrip("\r\n") if password_stdin else None
     try:
-        user = accounts.create_user(email, name=name, is_admin=admin, password=password)
+        user = accounts.create_user(
+            email, name=name, is_admin=admin, password=password, clearance=clearance
+        )
     except AccountError as exc:
         _account_error(exc)
     _cli_record(accounts, "user.create", target=user.email, detail={"admin": user.is_admin})
     issued = None if password_stdin else _issue_link(settings, accounts, user, "invite")
     if as_json:
-        _json({"user": user.to_dict(), **({"invite": issued} if issued else {})})
+        _json({"user": _user_json(user, settings), **({"invite": issued} if issued else {})})
         return
     typer.echo(msg("ops.user_created", email=user.email, admin=" (admin)" if user.is_admin else ""))
     if issued:
@@ -2246,14 +2267,49 @@ def user_create(
 
 @user_app.command("list", help=msg("help.user.list"))
 def user_list(as_json: bool = _JSON) -> None:
-    users = _accounts(base._settings()).list_users()
+    settings = base._settings()
+    users = _accounts(settings).list_users()
     if as_json:
-        _json({"users": [u.to_dict() for u in users]})
+        _json({"users": [_user_json(u, settings) for u in users]})
         return
     if not users:
         typer.echo(msg("ops.user_none"))
         return
-    typer.echo(_user_rows(users))
+    typer.echo(_user_rows(users, clearance=_clearance_on(settings)))
+
+
+@user_app.command("clearance", help=msg("help.user.clearance"))
+def user_clearance(
+    email: str = typer.Argument(..., help=msg("help.user.email")),
+    set_to: str = typer.Option(..., "--set", help=msg("help.user.clearance_set")),
+    as_json: bool = _JSON,
+) -> None:
+    from ontology import grades
+    from ontology.store.accounts import AccountError
+
+    settings = base._settings()
+    accounts = _accounts(settings)
+    user = _user_by_email(accounts, email)
+    if not grades.valid(set_to):
+        _error("invalid_clearance", msg("ops.user_bad_clearance", value=set_to), 2)
+    before = user.clearance
+    try:
+        user = accounts.set_clearance(user.id, set_to)
+    except AccountError as exc:
+        _account_error(exc)
+    if before != user.clearance:
+        _cli_record(
+            accounts,
+            "user.clearance",
+            target=user.email,
+            detail={"from": before, "to": user.clearance},
+        )
+    if as_json:
+        _json({**user.to_dict(), "clearance": user.clearance})
+        return
+    typer.echo(msg("ops.user_clearance_set", email=user.email, clearance=user.clearance))
+    if not _clearance_on(settings):
+        typer.echo(msg("ops.user_clearance_off"), err=True)
 
 
 def _set_active(email: str, active: bool, as_json: bool) -> None:
@@ -2343,6 +2399,8 @@ def member_list(as_json: bool = _JSON) -> None:
     accounts = _accounts(base._settings())
     view = _member_project(accounts)
     rows = accounts.list_members(view.id)
+    if not _clearance_on(base._settings()):  # off: the answers carry no new key
+        rows = [{k: v for k, v in r.items() if k != "clearance"} for r in rows]
     if as_json:
         _json({"project": view.slug, "members": rows})
         return

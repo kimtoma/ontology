@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ontology import grades
 from ontology.store.db import Store, now_iso
 
 PBKDF2_ROUNDS = 240_000
@@ -137,6 +138,8 @@ class User:
     disabled_at: str | None
     last_login_at: str | None
     has_password: bool
+    #: the highest data grade the user may read (``O``/``S``/``C``/``R``); unknown = ``O``
+    clearance: str = "O"
 
     @property
     def active(self) -> bool:
@@ -169,7 +172,7 @@ class Session:
 
 _USER_COLUMNS = (
     "id, email, name, is_admin, created_at, disabled_at, last_login_at, "
-    "pw_hash IS NOT NULL AS has_password"
+    "pw_hash IS NOT NULL AS has_password, clearance"
 )
 
 
@@ -183,6 +186,7 @@ def _user(row: Any) -> User:
         disabled_at=row["disabled_at"],
         last_login_at=row["last_login_at"],
         has_password=bool(row["has_password"]),
+        clearance=row["clearance"] if grades.valid(row["clearance"]) else "O",
     )
 
 
@@ -201,8 +205,11 @@ class Accounts:
         name: str = "",
         is_admin: bool = False,
         password: str | None = None,
+        clearance: str = "O",
     ) -> User:
         email = normalize_email(email)
+        if not grades.valid(clearance):
+            raise AccountError("invalid_clearance", "a clearance is one of O, S, C, R")
         name = (name or "").strip()[:NAME_MAX]
         pw_hash = None
         if password is not None:
@@ -212,9 +219,9 @@ class Accounts:
         try:
             with self.store._conn() as conn:
                 conn.execute(
-                    "INSERT INTO users (id, email, name, pw_hash, is_admin, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (user_id, email, name, pw_hash, int(is_admin), now_iso()),
+                    "INSERT INTO users (id, email, name, pw_hash, is_admin, created_at, clearance) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (user_id, email, name, pw_hash, int(is_admin), now_iso(), clearance),
                 )
         except sqlite3.IntegrityError as exc:
             raise AccountError("user_exists", f"a user with email {email!r} exists") from exc
@@ -276,6 +283,13 @@ class Accounts:
 
     def set_admin(self, user_id: str, is_admin: bool) -> User:
         return self._update(user_id, "is_admin = ?", (int(is_admin),))
+
+    def set_clearance(self, user_id: str, clearance: str) -> User:
+        """Set the user's clearance (O/S/C/R); AccountError ``invalid_clearance`` otherwise.
+        It applies from the next request."""
+        if not grades.valid(clearance):
+            raise AccountError("invalid_clearance", "a clearance is one of O, S, C, R")
+        return self._update(user_id, "clearance = ?", (clearance,))
 
     def set_name(self, user_id: str, name: str) -> User:
         return self._update(user_id, "name = ?", ((name or "").strip()[:NAME_MAX],))
@@ -362,7 +376,7 @@ class Accounts:
             row = conn.execute(
                 "SELECT s.user_id, s.created_at AS s_created, s.expires_at, s.last_seen_at, "
                 "s.ip, s.user_agent, u.id, u.email, u.name, u.is_admin, u.created_at, "
-                "u.disabled_at, u.last_login_at, u.pw_hash IS NOT NULL AS has_password "
+                "u.disabled_at, u.last_login_at, u.pw_hash IS NOT NULL AS has_password, u.clearance "
                 "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ?",
                 (key,),
             ).fetchone()
@@ -562,14 +576,19 @@ class Accounts:
         with self.store._conn() as conn:
             rows = conn.execute(
                 "SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.disabled_at, "
-                "u.last_login_at, u.pw_hash IS NOT NULL AS has_password, m.role, "
+                "u.last_login_at, u.pw_hash IS NOT NULL AS has_password, u.clearance, m.role, "
                 "m.created_at AS member_since "
                 "FROM memberships m JOIN users u ON u.id = m.user_id "
                 "WHERE m.project_id = ? ORDER BY u.email",
                 (project_id,),
             ).fetchall()
         return [
-            {**_user(r).to_dict(), "role": r["role"], "member_since": r["member_since"]}
+            {
+                **_user(r).to_dict(),
+                "clearance": _user(r).clearance,
+                "role": r["role"],
+                "member_since": r["member_since"],
+            }
             for r in rows
         ]
 

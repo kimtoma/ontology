@@ -620,6 +620,10 @@ MIGRATIONS: list[tuple[int, Migration]] = [
         )
         """,
     ),
+    # Schema v22: per-user clearance (``users.clearance``: existing users become ``R``, so
+    # they keep seeing what they saw; a new user starts at ``O``) and the SSO identity
+    # columns (:func:`_migrate_v22`).
+    (22, lambda conn: _migrate_v22(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1315,6 +1319,23 @@ def _migrate_v13(conn: sqlite3.Connection) -> None:
         "UPDATE sources SET pg_database = ? || substr(pg_database, ?) "
         "WHERE substr(pg_database, 1, ?) = ?",
         ("ontology_src_", len(legacy) + 1, len(legacy), legacy),
+    )
+
+
+def _migrate_v22(conn: sqlite3.Connection) -> None:
+    """Schema v22: ``users.clearance`` (existing rows become ``R`` once, when the column is
+    added; a re-run keeps what was set since) and ``users.sso_issuer`` / ``sso_subject`` with a
+    unique index on the pair where both are set. Safe to re-run."""
+    have = set(_columns(conn, "users"))
+    if "clearance" not in have:
+        conn.execute("ALTER TABLE users ADD COLUMN clearance TEXT NOT NULL DEFAULT 'O'")
+        conn.execute("UPDATE users SET clearance = 'R'")
+    for column in ("sso_issuer", "sso_subject"):
+        if column not in have:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_sso_idx ON users (sso_issuer, sso_subject) "
+        "WHERE sso_issuer IS NOT NULL AND sso_subject IS NOT NULL"
     )
 
 

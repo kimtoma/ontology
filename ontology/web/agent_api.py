@@ -507,6 +507,41 @@ class AgentService:
         user = Accounts(self.api.store).get(token.created_by)
         return member_role(self.api, token.project_id, user) is not None
 
+    def clearance_refusal(self, token: AgentToken, what: str = "request") -> tuple[str, str] | None:
+        """``(required grade, the creator's clearance)`` when the token's creator may not
+        read its project's content, else None -- the same rule as a signed-in user's
+        (:func:`~ontology.web.projects.project_clearance_refusal`), decided now. Only with
+        accounts and data grades on; a token without a creator (the CLI's) is not subject.
+        A refusal is audited."""
+        if not self.api.settings.clearance_enabled or not token.created_by:
+            return None
+        from ontology.store.accounts import Accounts
+        from ontology.web.projects import audit, project_clearance_refusal
+
+        try:
+            view = self.project(token)
+        except ToolError:
+            return None  # the project is gone: the tool says so
+        refused = project_clearance_refusal(
+            self.api, view.id, Accounts(self.api.store).get(token.created_by)
+        )
+        if refused is not None:
+            try:
+                audit(
+                    view.store,
+                    "clearance.refused",
+                    f"agent:{token.id}",
+                    None,
+                    "agent",
+                    "",
+                    project_id=view.id,
+                    target=what,
+                    detail={"required": refused[0], "clearance": refused[1]},
+                )
+            except Exception:  # noqa: BLE001 - the refusal stands
+                logger.exception("audit of the clearance refusal failed")
+        return refused
+
     def creator_role(self, token: AgentToken) -> str | None:
         """The role a token acts with: its creator's current role in the token's project
         (accounts off, or a token without a creator -- the CLI's -- : owner; None: the
@@ -950,6 +985,18 @@ def build_router(service: AgentService) -> APIRouter:
         token = await anyio.to_thread.run_sync(service.authenticate, request)
         if token is None:
             return _unauthorized()
+        refused = await anyio.to_thread.run_sync(service.clearance_refusal, token, request.url.path)
+        if refused is not None:
+            return JSONResponse(
+                {
+                    "error": "clearance",
+                    "detail": f"this project's data is graded {refused[0]}: "
+                    f"the token's creator is cleared for {refused[1]}",
+                    "required": refused[0],
+                    "clearance": refused[1],
+                },
+                status_code=403,
+            )
         wait = service.retry_after(token.id)
         if wait is not None:
             return _error(

@@ -28,6 +28,7 @@ AUDIT_ACTIONS: dict[str, str] = {
     "user.enable": "cli",
     "user.disable": "cli",
     "user.link": "accounts",
+    "user.clearance": "accounts",
     "member.add": "accounts",
     "member.role": "accounts",
     "member.remove": "accounts",
@@ -66,6 +67,8 @@ AUDIT_ACTIONS: dict[str, str] = {
     "playground.check.run": "playground",
     # grade-based model routing: a request refused because of its data grade
     "model.refused": "routing",
+    # per-user clearance: a request refused because the user's clearance is below the grade
+    "clearance.refused": "projects",
     # settings and projects
     "settings.update": "settings",
     "settings.restart": "settings",

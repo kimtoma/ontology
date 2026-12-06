@@ -812,6 +812,11 @@ class Settings:
         return self.auth_mode == "accounts"
 
     @property
+    def clearance_enabled(self) -> bool:
+        """Per-user clearance is enforced and shown: accounts and data grades are both on."""
+        return self.accounts_enabled and self.data_grades
+
+    @property
     def smtp_enabled(self) -> bool:
         """Mail can be sent (a host and a sender address are set)."""
         return bool(self.smtp_host and (self.smtp_from or self.smtp_user))

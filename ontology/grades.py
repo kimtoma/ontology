@@ -40,6 +40,18 @@ def max_grade(*grades: str | None) -> str:
     return result
 
 
+def clearance_rank(clearance: str | None) -> int:
+    """Rank of a user's clearance; None or any unknown value ranks lowest (``O``): the
+    opposite of :func:`rank`, so a missing clearance never opens anything."""
+    return CODES.index(clearance) if valid(clearance) else 0  # type: ignore[arg-type]
+
+
+def clearance_allows(clearance: str | None, grade: str | None) -> bool:
+    """Whether a user with *clearance* may read data of *grade* (an unknown grade counts as
+    ``R``, an unknown clearance as ``O``)."""
+    return clearance_rank(clearance) >= rank(grade)
+
+
 def effective(confirmed: str | None) -> str:
     """The confirmed grade when valid, otherwise the top grade."""
     return confirmed if isinstance(confirmed, str) and valid(confirmed) else TOP

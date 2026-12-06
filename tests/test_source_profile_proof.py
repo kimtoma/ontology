@@ -33,7 +33,10 @@ TERM_CON = "term-5e7e3465-a1c7-4e0e-8b70-36e67c380d8e"
 
 @pytest.fixture
 def env(isolated_env, monkeypatch):
-    return Env(monkeypatch, ONTOLOGY_DATA_GRADES="1")
+    e = Env(monkeypatch, ONTOLOGY_DATA_GRADES="1")
+    # these tests read profiles of Restricted (unconfirmed) data as the admin: clear them for it
+    e.accounts.set_clearance(e.users["admin@example.com"].id, "R")
+    return e
 
 
 def _real_loader(monkeypatch, client):

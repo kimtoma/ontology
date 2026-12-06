@@ -34,7 +34,10 @@ def _fast(monkeypatch):
 
 @pytest.fixture
 def env(isolated_env, monkeypatch):
-    return Env(monkeypatch, ONTOLOGY_DATA_GRADES="1")
+    e = Env(monkeypatch, ONTOLOGY_DATA_GRADES="1")
+    # these tests read profiles of Restricted (unconfirmed) data as the admin: clear them for it
+    e.accounts.set_clearance(e.users["admin@example.com"].id, "R")
+    return e
 
 
 def _files_source(env, tmp_path, name="hanbit"):
@@ -159,6 +162,8 @@ def test_unconfirmed_masks_values_for_every_role_and_confirmed_s_shows_them(env,
     _files_source(env, tmp_path)
     viewer = env.client("viewer@example.com", role="viewer")
     owner = _owner(env)
+    for email in ("viewer@example.com", "owner@example.com"):  # roles, not clearance, differ here
+        env.accounts.set_clearance(env.users[email].id, "R")
     answers = [_get(c).json() for c in (viewer, owner, env.admin)]
     assert answers[0] == answers[1] == answers[2]
     body = answers[0]

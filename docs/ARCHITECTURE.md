@@ -154,6 +154,25 @@ when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, st
   `audit.read`).
 - Installation routes call `require_installation` (admins only): `project.create`,
   `project.delete` (archived projects), `settings.manage` (settings, provider test, restart), `users.manage`, `audit.read_all`.
+- Clearance (`ontology/web/projects.py::resolve`, `grades.clearance_allows`,
+  `model_route.sources_grade`; only with `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_DATA_GRADES=1`
+  (`Settings.clearance_enabled`)): `resolve()` refuses a user whose `users.clearance` is below
+  the project's grade (highest effective grade of its sources from `source_grades`, unconfirmed
+  = `R`, no sources = `O`, computed per request, independent of routing) with 403 `clearance`
+  (`required`, `clearance`), admins included; the local CLI (internal key) is exempt; a missing
+  or unknown clearance counts as `O`, an unknown grade as `R`. **Default deny**: every project
+  route is gated unless its handler is marked `@management_route` (or its dependency made with
+  `path_project(api, clearance=False)`). The open (management) routes, exhaustively: project
+  show/patch/archive/unarchive/delete-impact/delete, sources list/add/delete/`grades`/`freshness`,
+  runs start/list/show/cancel/events, members routes, `/api/audit?project=`. Everything else
+  (ontology, graph, concepts, trust, review, revisions, diff, quality, exports, samples,
+  verify, publish, eval, agent tokens and usage, `sources/{name}/profile`, the whole
+  playground) is gated; `tests/test_clearance.py::DECISIONS` pins one decision per route and
+  fails for a route without one. Agent/MCP tokens (`AgentService.clearance_refusal`, in `gate()`) follow their
+  creator's current clearance: 403 `clearance` on `/mcp` and `/agent/v1`; tokens without a
+  creator (the CLI's) are exempt. A refusal is audited as `clearance.refused`, a change as
+  `user.clearance`. `GET /api/projects` rows carry `grade` and `locked`, `/api/auth/me`'s user,
+  `/api/users` and the members rows carry `clearance` only while the feature is active.
 - Archived projects refuse writes (409 `project_archived`) except archive/unarchive, delete,
   playground questions and the read-only POST `/verify`;
   `ONTOLOGY_ARCHIVED_PLAYGROUND=deny` refuses the playground questions too.
@@ -639,7 +658,7 @@ the latest state.
 | `playground_conversations`, `playground_messages` | Stored chats, keyed by project. |
 | `eval_items`, `eval_runs`, `eval_results` (v18) | The evaluation set of a project (labelled claims: `claim` <= 500 characters, `expected`, `note`, unique per project and claim), its batch runs (`revision`, `status` `running`/`succeeded`/`failed`/`cancelled`, `done`/`total`, `error`, `metrics_json`; at most one `running` per project) and per-claim results (`claim` copied, `verdict`, `reason`, `citations_json`, `fabricated`, `ms`). |
 | `agent_tokens`, `agent_calls` | Outside-agent tokens (SHA-256 only) of a project, and their calls. `agent_tokens.created_by` (v9) is the user who created or last rotated the token (NULL for older tokens and the CLI's). `agent_tokens.scopes` (v10) is a JSON list: `read` always and `propose` (`["read"]` for every older token); `execute` and `action:<name>` entries written by earlier versions are normalised on read (`execute` serves as `propose`, the others are dropped). |
-| `users` | Accounts: email (unique, case-insensitive, stored lower-cased), name, PBKDF2 `pw_hash` (NULL until a password is set), `is_admin`, `disabled_at`, `last_login_at`. |
+| `users` | Accounts: email (unique, case-insensitive, stored lower-cased), name, PBKDF2 `pw_hash` (NULL until a password is set), `is_admin`, `disabled_at`, `last_login_at`. Schema v22 adds `clearance` (`O`/`S`/`C`/`R`, `NOT NULL DEFAULT 'O'`; the migration sets every existing row to `R` once, a re-run keeps later changes; an unknown value reads as `O`) and `sso_issuer` / `sso_subject` (unique together where both are set; used by SSO). |
 | `sessions` | Sign-in sessions: the SHA-256 of the cookie id, user, created/expires/last-seen times (last seen written at most once a minute), IP and user agent. |
 | `login_tokens` | Single-use links (`magic`, `invite`, `reset`): SHA-256 only, expiry and `used_at`. |
 | `memberships` | A user's role in a project (`owner`, `editor`, `reviewer`, `viewer`); a project keeps at least one owner. |

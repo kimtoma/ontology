@@ -81,9 +81,9 @@ def test_migration_v20_keeps_data_and_is_safe_to_rerun(store, tmp_path):
             conn.execute(f"ALTER TABLE ontology_snapshots DROP COLUMN {col}")
         conn.execute("ALTER TABLE ontology_snapshots DROP COLUMN published_by")
         conn.execute("DELETE FROM schema_version WHERE version >= 20")
-    assert MIGRATIONS[-1][0] == 21
-    assert store.migrate() == 21
-    assert store.migrate() == 21
+    assert MIGRATIONS[-1][0] == 22
+    assert store.migrate() == 22
+    assert store.migrate() == 22
     assert view.latest_revision() == 1
     assert store.get_publish_state() == (False, None)
     snap = view.get_snapshot(1)
