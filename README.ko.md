@@ -487,6 +487,46 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
 30 2 * * * cd /path/to/ontology && uv run onto build --resume && uv run onto apply
 ```
 
+## 오프라인(폐쇄망) 설치
+
+인터넷이 없는 Linux x86_64 서버(glibc 2.28 이상: RHEL/Rocky 8+, Ubuntu 20.04+)용입니다.
+`ontology-<버전>-linux-x86_64.tar.gz` 파일 하나(약 0.7 GB)에 애플리케이션, 모든 Python 의존성
+wheel, 독립 실행형 Python 3.12, uv, Node.js 22, OCR 모델이 든 kordoc, 토크나이저 표가 들어
+있습니다. 설치에는 네트워크를 쓰지 않습니다.
+
+**번들에 없는 것**(내부망으로 접속하는 고객 자원): pgvector가 있는 PostgreSQL 17, 그리고 모델
+서버(OpenAI 호환 채팅·임베딩 엔드포인트 또는 Ollama). `claude`·`codex` 제공자는 인터넷이
+필요해 이 구성에는 맞지 않습니다. Docker와 Ollama 컨테이너도 쓰지 않습니다.
+
+1. **빌드**: 인터넷, Docker, git이 있는 컴퓨터에서 실행합니다(Apple Silicon도 되지만 에뮬레이션
+   때문에 느려서 이미지를 받은 뒤 약 5분 걸립니다).
+   ```bash
+   scripts/build-offline-bundle.sh            # -> dist/ontology-<버전>-linux-x86_64.tar.gz
+   scripts/verify-offline-bundle.sh           # 선택: --network none에서 설치하고 기동해 확인
+   ```
+   작업 트리가 깨끗하지 않으면 빌드를 거부합니다(`--allow-dirty`는 HEAD를 빌드). 고정한 입력(빌드
+   이미지 digest, uv, CPython, Node)은 `scripts/offline-bundle/pins.env`에 있고 SHA-256과 함께
+   번들의 `MANIFEST`에 기록됩니다.
+2. **복사**: 파일(과 `.sha256`)을 서버로 옮겨 풉니다.
+3. **설치**: `./install.sh --prefix /opt/ontology` (`--home DIR`로 데이터 디렉터리를 옮김, 기본
+   `<prefix>/home`). `SHA256SUMS`를 검증하고, wheel로 Python 환경을 만들고(`--no-index`), kordoc·
+   OCR 모델·토크나이저 표를 홈 아래에 두고, `<prefix>/bin/onto`와
+   `<prefix>/.env.example-offline`을 쓰고, `onto doctor`를 실행합니다.
+4. **설정**: `cp /opt/ontology/.env.example-offline /opt/ontology/ontology.env` 후 Postgres 변수와
+   OpenAI 호환 엔드포인트를 채웁니다. DB 역할에 `CREATEDB`를 주거나(또는 두 데이터베이스와
+   `CREATE EXTENSION vector`를 직접 만들고) `/opt/ontology/bin/onto setup --skip-models`를 한 번
+   실행합니다(데이터베이스 생성과 마이그레이션).
+5. **점검과 기동**: `/opt/ontology/bin/onto doctor`(모든 점검과 조치 안내. `tokenizer`, `node`,
+   `kordoc`, `ocr models`가 OK여야 함) 후 `/opt/ontology/bin/onto up`. 서비스는
+   `127.0.0.1:7800`에서 듣습니다. `docs/ARCHITECTURE.md`의 "Public deployment behind a gateway"대로
+   게이트웨이로 공개하고 계정을 켜세요(`ONTOLOGY_AUTH=accounts`).
+6. **업그레이드**: 같은 `--prefix`와 `--home`으로 새 번들의 `install.sh`를 실행합니다. 애플리케이션과
+   환경은 교체되고 홈과 `ontology.env`는 유지됩니다. 먼저 `onto down`, 끝나면 `onto up`.
+
+`install.sh`는 `UV_OFFLINE=1`, `PIP_NO_INDEX=1`을, `onto` 실행기는 `KORDOC_OFFLINE=1`을 설정합니다.
+Ontology는 토크나이저 표를 내려받기 전에 `<home>/tiktoken`에서 먼저 찾습니다. 설치 위치는 한 번
+정하면 고정입니다(Python 환경이 경로를 기록). 옮기려면 새 `--prefix`로 다시 설치하세요.
+
 ## 운영하기
 
 첫 빌드 뒤의 온톨로지는 한 번 내보내고 끝나는 결과물이 아니라 계속 운영하는 대상입니다. 주기는
