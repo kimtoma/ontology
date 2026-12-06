@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -144,8 +147,36 @@ def clearance_grade(store: Any, *, project_id: str | None = None) -> str:
 
     view = scoped(store, project_id)
     sources = view.list_sources()
-    found = [sources_grade(store, project_id=project_id)]
-    created = {s.name: _parse_time(s.created_at) for s in sources}
+    registered = tuple(sorted((s.name, str(s.created_at)) for s in sources))
+    return grades.max_grade(
+        sources_grade(store, project_id=project_id), _unregistered_snapshot_grade(view, registered)
+    )
+
+
+#: Memo of the snapshot half of :func:`clearance_grade`, per store, bounded. Keyed by the
+#: project, its snapshot stamp (count, max revision, max timestamp: changes on every write) and
+#: the registered ``(name, created_at)`` pairs (changes on every add, delete or re-add).
+_SNAPSHOT_MEMO_MAX = 256
+_snapshot_memo: "weakref.WeakKeyDictionary[Any, OrderedDict[tuple, str]]" = (
+    weakref.WeakKeyDictionary()
+)
+_snapshot_memo_lock = threading.Lock()
+
+
+def _unregistered_snapshot_grade(view: Any, registered: tuple[tuple[str, str], ...]) -> str:
+    """The highest grade among snapshot source entries no registered source covers (``O``
+    when none; ``R`` for an entry with no recorded grade)."""
+    from ontology.store.db import root_store
+
+    key = (view.id, view.snapshot_stamp(), registered)
+    root = root_store(view)
+    with _snapshot_memo_lock:
+        memo = _snapshot_memo.setdefault(root, OrderedDict())
+        if key in memo:
+            memo.move_to_end(key)
+            return memo[key]
+    created = {name: _parse_time(made) for name, made in registered}
+    found: list[str] = []
     for snap_created, entries in view.list_snapshot_sources():
         built = _parse_time(snap_created)
         for entry in entries:
@@ -154,9 +185,13 @@ def clearance_grade(store: Any, *, project_id: str | None = None) -> str:
                 continue
             recorded = str(entry.get("grade") or "")
             found.append(normalize(recorded) if recorded else grades.TOP)
-            if found[-1] == grades.TOP:
-                return grades.TOP
-    return grades.max_grade(*found)
+    result = grades.max_grade(*found)
+    with _snapshot_memo_lock:
+        memo = _snapshot_memo.setdefault(root, OrderedDict())
+        memo[key] = result
+        while len(memo) > _SNAPSHOT_MEMO_MAX:
+            memo.popitem(last=False)
+    return result
 
 
 def project_grade(store: Any, settings: Settings, *, project_id: str | None = None) -> str:

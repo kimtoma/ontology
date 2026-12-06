@@ -2702,6 +2702,17 @@ class Store:
             ).fetchall()
         return [_snapshot(r, None) for r in rows]
 
+    def snapshot_stamp(self, *, project_id: str | None = None) -> tuple[int, int, str]:
+        """``(count, max revision, max created_at)`` of the project's snapshots: changes
+        whenever a snapshot is written or removed (one cheap aggregate, no JSON)."""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT count(*), coalesce(max(revision), 0), coalesce(max(created_at), '') "
+                "FROM ontology_snapshots WHERE project_id = ?",
+                (self._pid(project_id),),
+            ).fetchone()
+        return int(row[0]), int(row[1]), str(row[2])
+
     def list_snapshot_sources(
         self, *, project_id: str | None = None
     ) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -3115,6 +3126,9 @@ class ProjectStore:
 
     def list_snapshots(self, limit: int = 50) -> list[Snapshot]:
         return self.store.list_snapshots(limit, project_id=self.id)
+
+    def snapshot_stamp(self) -> tuple[int, int, str]:
+        return self.store.snapshot_stamp(project_id=self.id)
 
     def list_snapshot_sources(self) -> list[tuple[str, list[dict[str, Any]]]]:
         return self.store.list_snapshot_sources(project_id=self.id)

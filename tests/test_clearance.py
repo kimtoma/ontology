@@ -1055,3 +1055,44 @@ def test_no_open_route_carries_project_content_for_an_under_cleared_member(env):
         resp = owner.get(url)
         assert resp.status_code == 200, (url, resp.status_code)
         assert LEAK not in resp.text, url
+
+
+# --- N1: the snapshot half of the clearance grade is memoized, never stale ------------------------
+
+
+def _grade(env):
+    from ontology import model_route
+
+    return model_route.clearance_grade(env.store, project_id=env.beta.id)
+
+
+def test_clearance_grade_second_call_reads_no_snapshots(env, monkeypatch):
+    _seed_snapshot(env, sources=[{"name": "gone", "kind": "documents", "grade": "C"}])
+    assert _grade(env) == "C"
+    reads = []
+    real = Store.list_snapshot_sources
+
+    def counted(self, *a, **k):
+        reads.append(1)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Store, "list_snapshot_sources", counted)
+    assert _grade(env) == "C"
+    assert reads == []
+
+
+def test_clearance_cache_follows_delete_add_and_new_snapshot(env):
+    _seed_snapshot(env, sources=[{"name": "docs", "kind": "documents", "grade": "S"}])
+    live = _grade(env)
+    assert _grade(env) == live  # warm
+    env.beta.delete_source(env.source.id)
+    assert _grade(env) == "S"  # warm cache must see the removal
+    again = env.beta.add_source(name="docs", kind="documents", locator=LOC)
+    env.beta.confirm_source_grades({again.id: "O"}, by="seed")
+    assert _grade(env) == "S"  # re-added under the same name: does not cover the old entry
+    env.beta.delete_source(again.id)
+    assert _grade(env) == "S"
+    _seed_snapshot(env, sources=[{"name": "other", "kind": "documents", "grade": "C"}])
+    assert _grade(env) == "C"
+    _seed_snapshot(env, sources=[{"name": "nograde", "kind": "documents"}])
+    assert _grade(env) == "R"  # a new snapshot invalidates; no recorded grade counts R
