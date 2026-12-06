@@ -1288,62 +1288,14 @@ gateway), the first `X-Forwarded-For` entry; no other header is trusted. A sign-
 "Continue to sign in" button (a mail scanner that prefetches the link does not use it up);
 the button posts the token to `POST /api/auth/magic`, which signs in.
 
-#### Single sign-on (OpenID Connect)
-
-Set `ONTOLOGY_SSO=oidc` (needs `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_PUBLIC_URL`, https; plain
-http only on localhost) and register `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback` as the
-redirect URI at your identity provider. `GET /api/auth/sso/start?next=` sends the browser to the
-IdP (authorization code with PKCE S256, `state` and `nonce` kept server-side, single use,
-10 minutes); the callback verifies the ID token (RS256/ES256 signature from the IdP's JWKS,
-`iss`, `aud`, `exp`, `iat`, `nonce`; `email` present and `email_verified` true) and signs in.
-Any failure goes back to the login page with a generic error; the reason is only in the audit
-log (`login_failed`, `method: oidc`).
-
-| Variable | Meaning |
-| --- | --- |
-| `ONTOLOGY_SSO` | `off` (default), `oidc` or `saml` |
-| `ONTOLOGY_SAML_IDP_METADATA` | SAML: path of the IdP's metadata XML file (entityID, an https HTTP-Redirect `SingleSignOnService`, the signing certificate(s); several = key rollover) |
-| `ONTOLOGY_SAML_ENTITY_ID` | SAML: this service's entityID and audience, default `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
-| `ONTOLOGY_OIDC_ISSUER` | Issuer URL; `<issuer>/.well-known/openid-configuration` must name exactly this issuer |
-| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | The client registered at the IdP (the secret never appears in settings, logs or answers) |
-| `ONTOLOGY_OIDC_SCOPES` | Default `openid email profile` (must include `openid`) |
-| `ONTOLOGY_SSO_DOMAINS` | Comma list of e-mail domains (exact match) whose first sign-in creates an account (no membership, clearance `O`, not admin, no password); empty = no automatic accounts |
-| `ONTOLOGY_SSO_LABEL` | Text of the login page's SSO button |
-| `ONTOLOGY_PASSWORD_LOGIN` | `on` (default) or `off` (only with SSO on): password, magic-link and invitation sign-in then answer 409 `password_login_off`; the CLI is unaffected |
-
-A person signs in as the user linked to their (issuer, subject); the first time, the account
-with the same e-mail address gets the identity linked (an account already linked to another
-subject is refused, never relinked), else an account is created for an allowed domain, else the
-sign-in is refused. Disabled users are refused. `GET /api/auth/me` carries
-`sso: {enabled, label}` and `password_login` only when SSO is on.
-
 In the web UI, a signed-out visitor lands on `/ui/login` (and returns to the page they asked
-for); invitation and reset links open `/ui/invite#token=...` to choose a password. The header's
+for); invitation and reset links open `/ui/invite#token=...` to choose a password. With SSO on, the login page also has the SSO button (see
+[Single sign-on](#single-sign-on)). The header's
 account menu changes the password and signs out. Owners manage members at
 `/ui/p/<project>/members` and read `/ui/p/<project>/audit`; admins have `/ui/users` (invite,
-disable, admin flag, sign-in and reset links to copy) and the whole audit log at
+disable, admin flag, clearance, sign-in and reset links to copy; an SSO badge marks linked users) and the whole audit log at
 `/ui/users/audit`. Buttons a role cannot use are disabled or hidden; the server still decides.
 With accounts off the UI is unchanged.
-
-
-#### Single sign-on (SAML 2.0)
-
-Set `ONTOLOGY_SSO=saml` and `ONTOLOGY_SAML_IDP_METADATA=<IdP metadata file>` (same requirements as
-OIDC: accounts, `ONTOLOGY_PUBLIC_URL`). Give your IdP the SP metadata at
-`<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` (entityID, the HTTP-POST assertion consumer service
-`<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs`, e-mail NameID). Sign-in is SP-initiated only. The IdP
-must sign the **assertion or the response** (RSA/ECDSA with SHA-256 or stronger, exclusive
-canonicalisation; SHA-1 is refused) with a key whose certificate is in the metadata file, and
-send it **unencrypted** over TLS (encrypted assertions are refused). Only the signed element is
-believed; `Destination`, `Recipient`, `Audience`, `Issuer`, validity window (60 s leeway) and
-`InResponseTo` (the request this browser started) must all match, and the NameID is the stable
-subject (a transient NameID is refused). The e-mail comes from an e-mail NameID or the `email` /
-`mail` attribute. A browser that did not start the sign-in is refused: the short-lived binding
-cookie of the SAML flow is `SameSite=None; Secure` (the response is a cross-site POST; use
-https, or `http://localhost` in Chrome/Firefox for a demo); the session cookie stays `Strict`.
-Failures go back to the login page with a generic error; the reason is in the audit log
-(`login_failed`, `method: saml`). `onto doctor` checks the metadata file and warns about an
-expired signing certificate.
 
 #### Roles and permissions
 
@@ -1419,6 +1371,150 @@ never forward `X-Ontology-Internal`, `X-Ontology-As` or, outside `/mcp` and
 `/agent/v1`, `Authorization`.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+### Single sign-on
+
+Single sign-on (SSO) lets people sign in with the organization's identity provider (IdP)
+through OpenID Connect (`ONTOLOGY_SSO=oidc`) or SAML 2.0 (`ONTOLOGY_SSO=saml`), one IdP
+at a time. It needs `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_PUBLIC_URL` (https; plain http only
+on localhost): every redirect, ACS and audience URL is derived from that setting, never from
+request headers. With `ONTOLOGY_SSO=off` (the default) nothing changes.
+
+**What it does.** The IdP proves who the person is; accounts, roles and clearance stay in
+Ontology. A sign-in finds the user linked to the IdP's (issuer, subject). If there is none,
+the account with the same e-mail address gets that identity linked (OIDC only with a verified
+e-mail); otherwise, when the address's domain is listed in `ONTOLOGY_SSO_DOMAINS`, a new
+account is created: **no project membership, the lowest clearance (Public, `O`), not an
+admin, no password**. Anyone else is refused, and so is a disabled user. An admin gives the
+new account its projects, role and clearance afterwards (or creates the account first with
+`onto user create`, and the first SSO sign-in links it by e-mail). An account already linked
+to another subject is refused, never relinked.
+
+| Variable | Meaning |
+| --- | --- |
+| `ONTOLOGY_SSO` | `off` (default), `oidc` or `saml` |
+| `ONTOLOGY_OIDC_ISSUER` | Issuer URL; `<issuer>/.well-known/openid-configuration` must name exactly this issuer (a trailing `/` counts) |
+| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | The client registered at the IdP (the secret never appears in settings, logs or answers) |
+| `ONTOLOGY_OIDC_SCOPES` | Default `openid email profile` (must include `openid`) |
+| `ONTOLOGY_SAML_IDP_METADATA` | SAML: path of the IdP's metadata XML file (entityID, an https HTTP-Redirect `SingleSignOnService`, the signing certificate(s); several = key rollover). Read at startup |
+| `ONTOLOGY_SAML_ENTITY_ID` | SAML: this service's entityID and audience, default `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
+| `ONTOLOGY_SSO_DOMAINS` | Comma list of e-mail domains (exact match) whose first sign-in creates an account; empty = no automatic accounts |
+| `ONTOLOGY_SSO_LABEL` | Text of the login page's SSO button (up to 60 characters; default "Sign in with SSO") |
+| `ONTOLOGY_PASSWORD_LOGIN` | `on` (default) or `off` (accepted only with SSO on, see below) |
+
+Routes under `/api/auth/sso/`: `GET start?next=` (303 to the IdP; `next` only as a same-site path
+under `/ui/`), `GET callback` (OIDC), `POST acs` and `GET metadata` (SAML). A failure at any
+step goes back to `/ui/login?error=sso`, which says only "SSO login failed"; the reason is in
+the audit log (`login_failed`, `method: oidc|saml`, `reason`). A success is answered with a
+small page that moves on to `next` (the session cookie stays `SameSite=Strict`), and is audited
+as `login_ok`. `GET /api/auth/me` carries `sso: {enabled, label}` and `password_login` only
+when SSO is on, which is what shows the button on the login page. `onto doctor` has an `sso`
+check (OIDC discovery reachable; SAML metadata readable and its certificate not expired).
+
+#### OpenID Connect in 5 steps
+
+1. At the IdP, register a **web application / confidential client** that uses the
+   authorization code flow, with the redirect URI `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback`.
+2. Make sure its ID token carries `email` and `email_verified` set to the JSON boolean `true`
+   (the service reads the ID token only and does not call the userinfo endpoint; a missing
+   `email`, or `email_verified` that is false, a string or absent, refuses the sign-in).
+3. In `.env` set `ONTOLOGY_AUTH=accounts`, `ONTOLOGY_PUBLIC_URL`, `ONTOLOGY_SSO=oidc`,
+   `ONTOLOGY_OIDC_ISSUER`, `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` and
+   `ONTOLOGY_SSO_DOMAINS` (the secret goes only in `.env`, never in a tracked file).
+4. `uv run onto down && uv run onto up`, then `uv run onto doctor` (the `sso` check).
+5. Open `/ui/login` and press **Sign in with SSO**.
+
+The ID token is verified with the IdP's JWKS (RS256 or ES256 only), `iss` (exactly the
+configured issuer), `aud` (the client id; `azp` when present), `exp`, `iat` (60 s leeway) and
+`nonce`; the flow uses PKCE (S256) and a single-use `state`.
+
+#### SAML 2.0 in 5 steps
+
+1. Download the IdP's metadata XML to the server and set `ONTOLOGY_SAML_IDP_METADATA` to its
+   path (one IdP, an https HTTP-Redirect sign-on URL, at least one signing certificate).
+2. At the IdP, register this service as a SAML application. The metadata of the service is at
+   `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` once it runs with SAML on; the values are the
+   entity id (`ONTOLOGY_SAML_ENTITY_ID`, default that same URL), the **ACS URL**
+   `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs` (HTTP-POST binding) and the NameID format
+   `emailAddress`.
+3. Configure the IdP to send the e-mail address as the NameID (or as the attribute `email` or
+   `mail`) and to **sign the assertion or the whole response** (RSA or ECDSA with SHA-256 or
+   stronger, exclusive canonicalisation) with the certificate in the metadata file. Assertions
+   must **not be encrypted**: they are refused.
+4. In `.env` set `ONTOLOGY_AUTH=accounts`, `ONTOLOGY_PUBLIC_URL`, `ONTOLOGY_SSO=saml`,
+   `ONTOLOGY_SAML_IDP_METADATA` and `ONTOLOGY_SSO_DOMAINS`, then
+   `uv run onto down && uv run onto up` and `uv run onto doctor`.
+5. Open `/ui/login` and press **Sign in with SSO**.
+
+Only the signed element is believed. `Destination`, `Recipient`, `Audience`, `Issuer`, the
+validity window (60 s leeway) and `InResponseTo` (the request this browser started) must
+all match, and the NameID is the stable subject (a transient NameID is refused). The short-lived
+binding cookie of the SAML flow is `SameSite=None; Secure` because the IdP's answer is a
+cross-site POST (use https; `http://localhost` works in Chrome and Firefox for a demo).
+
+#### Examples
+
+These name the fields to fill in; menus differ between versions, so check them against the
+IdP's own documentation. Replace `<public url>` with `ONTOLOGY_PUBLIC_URL`.
+
+- **Keycloak.** OIDC: in the realm create a client of type OpenID Connect with *Client
+  authentication* on and the *Standard flow*; *Valid redirect URIs* =
+  `<public url>/api/auth/sso/callback`; the client secret is on the *Credentials* tab; the issuer
+  is `https://<keycloak host>/realms/<realm>`. The default `email` scope sends `email` and
+  `email_verified`; a user whose e-mail is not marked verified is refused. SAML: create a client
+  of type SAML whose *Client ID* is the entity id, set the ACS (POST) URL to
+  `<public url>/api/auth/sso/acs`, *Name ID format* = email, sign assertions or documents, no
+  encryption; the IdP metadata is `https://<keycloak host>/realms/<realm>/protocol/saml/descriptor`.
+- **Microsoft Entra ID.** Prefer SAML. Microsoft's documented ID-token claims do not include
+  `email_verified`, which this service requires, so OIDC sign-in is refused unless the tenant
+  is set up to send it. SAML: an enterprise application with single sign-on set to SAML;
+  *Identifier (Entity ID)* = the entity id; *Reply URL (Assertion Consumer Service URL)* =
+  `<public url>/api/auth/sso/acs`; under *Attributes & Claims* make the *Unique User
+  Identifier (Name ID)* the e-mail address (format *Email address*); sign the assertion; leave
+  token encryption off; download the *Federation Metadata XML* for
+  `ONTOLOGY_SAML_IDP_METADATA`.
+- **Okta.** OIDC: an *OIDC - OpenID Connect* app integration of type *Web Application* with the
+  authorization code grant and *Sign-in redirect URI* `<public url>/api/auth/sso/callback`; the
+  issuer is the authorization server's issuer URL (for the default custom server
+  `https://<org>.okta.com/oauth2/default`). SAML: a *SAML 2.0* app integration with *Single sign-on
+  URL* = `<public url>/api/auth/sso/acs`, *Audience URI (SP Entity ID)* = the entity id, *Name ID
+  format* = EmailAddress, *Application username* = Email, and assertion encryption off; save
+  the identity provider metadata from the *Sign On* tab as a file.
+
+#### Switching password sign-in off
+
+With `ONTOLOGY_PASSWORD_LOGIN=off` (only accepted while SSO is on) the login page shows
+only the SSO button, and password login, emailed sign-in links, invitation acceptance and
+password change answer 409 `password_login_off`. The web UI also hides the actions that can no
+longer work: no sign-in or reset links on the Users page, and an invitation creates the account
+without a link to pass on (the person signs in with SSO and is linked by e-mail). Do this only
+after an admin has signed in with SSO.
+
+**Break-glass.** The CLI on the server does not go through the sign-in routes, so it works
+whatever the IdP is doing: `onto user list`, `disable`, `enable`, `clearance` and
+`create --admin` keep working. If the IdP is down or misconfigured, set
+`ONTOLOGY_PASSWORD_LOGIN=on` (or `ONTOLOGY_SSO=off`) in `.env`, restart with
+`uv run onto down && uv run onto up`, and issue a link with
+`uv run onto user link <admin email> --purpose reset` (a password reset link, 15 minutes).
+Change the setting back when the IdP works.
+
+#### Not supported
+
+IdP-initiated sign-in (start from the Ontology login page), single logout (signing out of
+Ontology does not sign out of the IdP), mapping IdP groups or claims to projects or clearance
+(admins set them), several IdPs at once, encrypted SAML assertions, signed AuthnRequests, and
+OIDC tokens without `email_verified: true` in the ID token. There is no command to clear an
+account's linked identity yet.
+
+#### Behind a gateway
+
+The service still binds to 127.0.0.1 and the Host/Origin guard stays on: the gateway forwards
+requests with a local `Host`. Set `ONTOLOGY_PUBLIC_URL` to the https address people open and send
+`X-Forwarded-For` and `X-Forwarded-Proto`. The gateway must pass `/api/auth/sso/*` through,
+including the cross-site `POST /api/auth/sso/acs` with its form body and the `Cookie` header, and
+must not rewrite redirects. In SAML mode that one route is exempt from the cross-origin check
+(and only that route: the Host check still applies); in every other mode a cross-site POST to
+it is refused. See `docs/ARCHITECTURE.md`, "Public deployment behind a gateway".
 
 ## Troubleshooting
 

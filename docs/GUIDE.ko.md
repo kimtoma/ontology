@@ -695,6 +695,29 @@ reviewer가 수락하기 전에는 아무것도 바꾸지 않습니다. 사람�
 
 알아 둘 한계가 하나 있습니다. 등급이 없는 모델 호출은 그 컴퓨터에서 진행 중인 빌드와 SQL 질문 가운데 가장 높은 등급으로 판단하고, 진행 중인 것이 없으면 극비로 봅니다. 그래서 이미 끝난 빌드의 늦은 재시도는 다른 작업의 등급으로 판단될 수 있습니다.
 
+### 열람 등급 (누가 무엇을 열 수 있나)
+
+계정과 데이터 등급을 모두 켜면 모든 사용자에게 **열람 등급**도 생깁니다. 그 사용자가 읽을 수 있는 가장
+높은 데이터 등급입니다(공개, 내부, 대외비, 극비). 프로젝트는 가장 민감한 소스만큼 민감합니다. 프로젝트
+등급은 소스들 중 가장 높은 등급이고, 확정하지 않은 소스는 극비로 치며, 소스가 없는 프로젝트는 공개입니다.
+
+**잠긴 프로젝트.** 내 열람 등급이 프로젝트 등급보다 낮으면 그 프로젝트는 나에게 *잠긴* 것입니다.
+프로젝트 목록과 전환기에는 그대로 나오고 *열람 등급 필요: 대외비*처럼 표시되며 열 수도 있지만, 내용
+페이지(개요, 온톨로지, 그래프, 검토, 플레이그라운드, 평가, 연결 등)에는 프로젝트가 요구하는 등급과 내 등급을
+알려 주는 **열람 등급이 부족합니다** 안내가 나옵니다. 관리자도 똑같이 적용됩니다.
+
+**소유자가 소스 목록은 보는 이유.** 잠긴 프로젝트를 고칠 수 있도록 관리 기능은 열려 있습니다. **소스**,
+**멤버**, 감사 로그, **설정** 페이지와 실행, 프로젝트 목록은 그대로 동작하므로 소유자는 소스 등급을 확정하거나
+낮추고, 소스를 추가·삭제하고, 누가 멤버인지 볼 수 있습니다. 닫히는 것은 데이터로 만든 *내용*(온톨로지,
+그래프, 답변, 내보내기, 소스 프로파일)입니다. 멤버 페이지에는 열람 등급이 프로젝트 등급보다 낮은 멤버가
+표시됩니다.
+
+**누가 바꾸나.** 열람 등급은 관리자만 정합니다. **사용자** 페이지에 사람마다 *열람 등급* 선택이 있고
+초대할 때도 고를 수 있습니다(새 사용자는 공개에서 시작하고, 열람 등급이 생기기 전부터 있던 사람은
+한 번 극비가 되어 아무도 접근을 잃지 않았습니다). 프로젝트 소유자는 바꿀 수 없습니다. 바로 다음 요청부터
+적용되며, 소스의 새 등급도 같습니다. 더 낮은 등급을 확정하면 프로젝트가 바로 열립니다. 변경과 거부는
+감사 로그에 남습니다.
+
 ### 적용
 
 결정은 **적용**하기 전까지 온톨로지를 바꾸지 않습니다. 검토 페이지의 배너(그리고 개요의 알림)가 대기
@@ -766,7 +789,7 @@ quickstart 샘플에서 1초 미만입니다(큰 온톨로지에서는 약 1분,
 | 내보내기(연결 페이지에 내려받기 버튼) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
 | 상태(헤더 배지, 설정 → 서비스 상태) | `uv run onto status`, `doctor`, `provider status` |
 | 설정 | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(서비스)* |
-| 계정 | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (9장) |
+| 계정 | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `user clearance <email> --set O\|S\|C\|R`, `user create --clearance` *(데이터 등급을 켠 경우)*, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (9장) |
 | 연결 | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
 | 프로젝트 | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>`, `project delete <slug>`(관리자, 보관된 프로젝트만) |
 
@@ -792,6 +815,12 @@ API 키는 명령줄 인수로 받지 않습니다. `settings set --api-key-stdi
   한 번만 쓸 수 있습니다.
 - **그다음부터**: 설치 주소를 엽니다. 로그아웃 상태면 **Ontology 로그인** 화면이 나옵니다.
   이메일과 비밀번호를 넣고 **로그인**을 누르면 원래 열려던 페이지로 갑니다.
+- **SSO로 로그인**: 조직이 SSO를 쓰면 로그인 화면에 버튼(**SSO로 로그인**, 또는 관리자가 정한 이름)이
+  있습니다. 누르고 조직의 로그인 페이지에서 로그인하면 원래 열려던 페이지로 돌아옵니다. 처음에는
+  관리자가 내 이메일 도메인을 허용했다면 계정이 만들어지며, 이 계정은 **프로젝트가 없고 열람 등급이
+  가장 낮습니다(공개)**. 관리자에게 프로젝트 추가와 열람 등급 상향을 요청하세요. 조직이 비밀번호 로그인을
+  껐다면 SSO 버튼만 있고 로그인 화면에 비밀번호 칸이 없습니다. SSO가 실패하면 "SSO 로그인에 실패했습니다.
+  다시 시도하거나 관리자에게 문의하세요."라고만 나오며, 이유는 관리자가 보는 감사 로그에만 있습니다.
 - 로그인은 12시간 유지됩니다(관리자가 `ONTOLOGY_SESSION_HOURS`로 바꿀 수 있음). 그 뒤에는
   다시 로그인합니다.
 - **이메일로 로그인 링크 받기**는 설치가 메일을 보낼 수 있을 때(SMTP 설정)만 로그인 화면에
@@ -851,7 +880,8 @@ API 키는 명령줄 인수로 받지 않습니다. `settings set --api-key-stdi
 초대됨, 비활성), 마지막 로그인, 참여 프로젝트가 나옵니다.
 
 1. **사용자 초대**를 누르고 이메일(이름은 선택)을 넣습니다. 설정·사용자·모든 프로젝트를 관리할
-   사람이면 **관리자**에 체크합니다.
+   사람이면 **관리자**에 체크합니다. 열람 등급을 켠 경우 그 사람의 열람 등급도 고릅니다(올리기
+   전까지는 공개).
 2. **초대 만들기**를 누릅니다. 메일이 설정되어 있으면 초대 메일이 발송되고, 링크는 화면에도
    나오므로 메일이 오지 않으면 직접 전달하면 됩니다. 7일 동안 한 번 쓸 수 있습니다.
 3. 그 사람을 프로젝트 멤버로 추가합니다(위). 멤버가 아니면 아무 프로젝트도 보이지 않습니다.
@@ -861,6 +891,9 @@ API 키는 명령줄 인수로 받지 않습니다. `settings set --api-key-stdi
 링크를 만들면 아직 쓰지 않은 예전 링크는 더 이상 동작하지 않습니다. 계정을 비활성화하면 그 사람의
 로그인과 쓰지 않은 링크가 즉시 끊기고, 그 사람이 만든 에이전트 토큰도 멈춥니다. 설치에는 활성
 관리자가 항상 한 명 이상 남습니다.
+
+SSO로 로그인하는 사람에게는 **SSO** 표시가 붙습니다. 비밀번호 로그인을 끄면 만들 수 있는 로그인·재설정
+링크가 없고(메뉴에 나오지 않음) 초대는 계정만 만듭니다. 그 사람이 SSO로 로그인하면 이메일로 연결됩니다.
 
 이 링크들은 비밀번호처럼 다루세요. 링크를 가진 사람은 그 계정으로 들어올 수 있습니다. 본인에게만
 보내고, 공용 채팅방이나 문서에 붙여 두지 마세요.
@@ -873,6 +906,8 @@ uv run onto user create colleague@example.com --name "동료"         # 초대 �
 uv run onto user list
 uv run onto user link colleague@example.com --purpose reset         # magic, invite도 가능
 uv run onto user disable colleague@example.com                      # enable로 되돌림
+uv run onto user clearance colleague@example.com --set S            # O, S, C, R (데이터 등급을 켠 경우)
+uv run onto user create new@example.com --clearance S               # 처음 열람 등급
 uv run onto -p contracts member add colleague@example.com --role reviewer
 uv run onto -p contracts member list                                # role <email> R, remove <email>
 ```

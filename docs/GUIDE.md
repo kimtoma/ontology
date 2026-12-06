@@ -764,6 +764,33 @@ Once sources have confirmed grades you can decide which chat model may see which
 
 One limit to know: A model call that carries no grade is judged by the highest grade among the builds and SQL questions in progress on that machine, or as Restricted when none is in progress. A late retry of a finished build can therefore be judged by another job's grade.
 
+### Clearance (who may open what)
+
+With accounts and data grades both on, every user also has a **clearance**: the highest data
+grade they may read (Public, Internal, Confidential or Restricted). A project is as sensitive
+as its most sensitive source: its grade is the highest grade among its sources, and an
+unconfirmed source counts as Restricted (a project without sources is Public).
+
+**A locked project.** If your clearance is below the project's grade, the project is *locked*
+for you. It still appears in the project list and the switcher, marked *Clearance required:
+Confidential* (for example), and you can open it, but its content pages (Overview, Ontology,
+Graph, Review, Playground, Evaluation, Connect and the other content pages) show **Your
+clearance is too low** with the grade the project needs and your own. Administrators are
+treated the same way.
+
+**Why an owner still sees the source list.** Management stays open so a locked project can be
+fixed: the **Sources**, **Members**, audit log and **Settings** pages, the runs and the project
+list still work, so an owner can confirm or lower a source's grade, add or remove sources, or
+look at who is a member. What is closed is the *content* built from the data (ontology, graph,
+answers, exports, source profiles). The Members page marks a member whose clearance is below
+the project's grade.
+
+**Who changes it.** Only an administrator sets a clearance: **Users** has a *Clearance* box per
+person and the invitation has one too (new users start at Public; people who had an account
+before clearance existed became Restricted once, so nobody lost access). Project owners cannot
+change it. It takes effect on the next request, and so does a source's new grade: confirming a
+lower grade opens the project at once. Changes and refusals are in the audit log.
+
 ### Apply
 
 Decisions do not change the ontology until you **apply** them. The banner on the Review
@@ -839,7 +866,7 @@ work with it down.
 | Status (header badge, Settings → Service status) | `uv run onto status`, `doctor`, `provider status` |
 | Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
 | Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
-| Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
+| Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `user clearance <email> --set O\|S\|C\|R` and `user create --clearance` *(data grades on)*, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
 | Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>`, `project delete <slug>` (admins, archived projects only) |
 
 Every command works on the default project unless you name another one before it:
@@ -866,6 +893,15 @@ sees then; with accounts off none of it appears.
 - **After that**: open the address of the installation. When you are signed out it shows
   **Sign in to Ontology**; enter your email and password and press **Sign in**. You
   land on the page you asked for.
+- **With single sign-on**: when your organization uses SSO, the sign-in page has a button
+  (**Sign in with SSO**, or the name your administrator chose). Press it, sign in at your
+  organization's page, and you come back to the page you asked for. The first time, an
+  account is created for you if your administrator allowed your e-mail domain; it has **no
+  project and the lowest clearance (Public)**, so ask an administrator to add you to projects
+  and to raise your clearance. If your organization turned password sign-in off, the SSO
+  button is the only way in and the sign-in page has no password box. When SSO does not work,
+  the page says "SSO login failed. Try again or contact your administrator."; the reason is
+  only in the audit log, which your administrator reads.
 - A sign-in lasts 12 hours (the administrator can change this with
   `ONTOLOGY_SESSION_HOURS`); then you sign in again.
 - **Email me a sign-in link** appears on the sign-in page only when the installation can
@@ -928,7 +964,8 @@ An owner opens **Members** from the project switcher or from the Projects page
 name, state (Active, Invited, Disabled), last sign-in and projects.
 
 1. Press **Invite user**, type the email (the name is optional) and tick **Administrator**
-   if this person should manage settings, users and every project.
+   if this person should manage settings, users and every project. When clearance is on,
+   pick the person's clearance too (Public until you raise it).
 2. Press **Create invitation**. With mail set up the invitation is emailed; the link is
    also shown, to pass on yourself when no email arrives. It works once, for 7 days.
 3. Add the person to projects as a member (above). Without a membership they see no
@@ -939,6 +976,10 @@ sign-in link**: a sign-in link (15 minutes), a password reset link (15 minutes) 
 invitation link (7 days). A new link of a kind replaces the earlier unused one. Disabling
 an account signs the person out at once, cancels their unused links and stops the agent
 tokens they created. The installation always keeps one active admin.
+
+People who sign in with SSO carry an **SSO** badge. When password sign-in is off, there are
+no sign-in or reset links to create (the menu does not offer them), and an invitation only
+creates the account: the person signs in with SSO and is matched by e-mail.
 
 Treat these links like passwords: whoever has one can enter that account. Send them to the
 person only, never to a shared channel or document.
@@ -951,6 +992,8 @@ uv run onto user create colleague@example.com --name "Colleague"   # prints the 
 uv run onto user list
 uv run onto user link colleague@example.com --purpose reset         # or magic, invite
 uv run onto user disable colleague@example.com                      # enable undoes it
+uv run onto user clearance colleague@example.com --set S            # O, S, C or R (data grades on)
+uv run onto user create new@example.com --clearance S               # the first clearance
 uv run onto -p contracts member add colleague@example.com --role reviewer
 uv run onto -p contracts member list                                # role <email> R, remove <email>
 ```

@@ -1208,55 +1208,12 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 미리 여는 메일 검사기가 링크를 써 버리지 않음), 버튼이 토큰을 `POST /api/auth/magic`으로 보내야
 로그인됩니다.
 
-#### 싱글 사인온(OpenID Connect)
-
-`ONTOLOGY_SSO=oidc`로 켭니다(`ONTOLOGY_AUTH=accounts`와 https `ONTOLOGY_PUBLIC_URL` 필요, http는
-localhost만). IdP에는 리디렉션 URI로 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback`을 등록합니다.
-`GET /api/auth/sso/start?next=`가 브라우저를 IdP로 보내고(authorization code + PKCE S256,
-`state`와 `nonce`는 서버에 저장, 1회용, 10분), 콜백이 ID 토큰(IdP JWKS의 RS256/ES256 서명, `iss`,
-`aud`, `exp`, `iat`, `nonce`, `email`과 `email_verified` true)을 검증한 뒤 로그인합니다. 실패하면
-일반 오류로 로그인 화면에 돌아가며, 이유는 감사 로그(`login_failed`, `method: oidc`)에만 남습니다.
-
-| 변수 | 의미 |
-| --- | --- |
-| `ONTOLOGY_SSO` | `off`(기본), `oidc`, `saml` |
-| `ONTOLOGY_SAML_IDP_METADATA` | SAML: IdP 메타데이터 XML 파일 경로(entityID, https HTTP-Redirect `SingleSignOnService`, 서명 인증서; 여러 개 = 키 교체) |
-| `ONTOLOGY_SAML_ENTITY_ID` | SAML: 이 서비스의 entityID(audience). 기본 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
-| `ONTOLOGY_OIDC_ISSUER` | 발급자 URL. `<issuer>/.well-known/openid-configuration`이 정확히 같은 issuer를 가져야 합니다 |
-| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | IdP에 등록한 클라이언트(시크릿은 설정·로그·응답에 나오지 않음) |
-| `ONTOLOGY_OIDC_SCOPES` | 기본 `openid email profile`(`openid` 필수) |
-| `ONTOLOGY_SSO_DOMAINS` | 첫 로그인 때 계정을 만들 이메일 도메인 목록(쉼표, 정확히 일치; 멤버십 없음, 열람 등급 `O`, 관리자 아님, 비밀번호 없음). 비면 자동 생성 없음 |
-| `ONTOLOGY_SSO_LABEL` | 로그인 화면 SSO 버튼 문구 |
-| `ONTOLOGY_PASSWORD_LOGIN` | `on`(기본) 또는 `off`(SSO가 켜진 경우만): 비밀번호·로그인 링크·초대 로그인이 409 `password_login_off`로 답하며 CLI는 영향 없음 |
-
-사용자는 (issuer, subject)가 연결된 계정으로 로그인합니다. 처음이면 같은 이메일의 계정에 신원이
-연결되고(다른 subject가 이미 연결된 계정은 거부하며 다시 연결하지 않음), 없으면 허용된 도메인에
-한해 계정을 만들고, 아니면 로그인이 거부됩니다. 비활성 사용자는 거부됩니다. `GET /api/auth/me`는
-SSO가 켜진 때만 `sso: {enabled, label}`과 `password_login`을 돌려줍니다.
-
 웹 UI에서는 로그인하지 않은 방문자가 `/ui/login`으로 가고, 로그인 후 원래 페이지로 돌아갑니다.
-초대·재설정 링크는 `/ui/invite#token=...`에서 비밀번호를 정합니다. 사이드바 아래쪽 계정 메뉴에서 비밀번호
-변경과 로그아웃을 합니다. 소유자는 `/ui/p/<프로젝트>/members`에서 멤버를 관리하고
-`/ui/p/<프로젝트>/audit`에서 감사 로그를 봅니다. 관리자는 `/ui/users`(초대, 비활성화, 관리자 지정,
-복사할 로그인·재설정 링크)와 `/ui/users/audit`(전체 감사 로그)를 씁니다. 역할로 할 수 없는 버튼은
+초대·재설정 링크는 `/ui/invite#token=...`에서 비밀번호를 정합니다. SSO가 켜져 있으면 로그인 화면에 SSO 버튼도 나옵니다([싱글 사인온](#싱글-사인온) 참조).
+사이드바 아래쪽 계정 메뉴에서 비밀번호 변경과 로그아웃을 합니다. 소유자는 `/ui/p/<프로젝트>/members`에서 멤버를 관리하고
+`/ui/p/<프로젝트>/audit`에서 감사 로그를 봅니다. 관리자는 `/ui/users`(초대, 비활성화, 관리자 지정, 열람 등급,
+복사할 로그인·재설정 링크; SSO로 연결된 사용자에는 SSO 표시)와 `/ui/users/audit`(전체 감사 로그)를 씁니다. 역할로 할 수 없는 버튼은
 비활성화되거나 숨겨지며, 최종 판단은 서버가 합니다. 계정이 꺼져 있으면 UI는 그대로입니다.
-
-
-#### 싱글 사인온(SAML 2.0)
-
-`ONTOLOGY_SSO=saml`과 `ONTOLOGY_SAML_IDP_METADATA=<IdP 메타데이터 파일>`로 켭니다(조건은 OIDC와
-같음: 계정, `ONTOLOGY_PUBLIC_URL`). IdP에는 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata`의 SP
-메타데이터(entityID, HTTP-POST ACS `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs`, 이메일 NameID)를
-전달합니다. 로그인은 SP 시작 방식만 지원합니다. IdP는 **assertion 또는 응답**에 메타데이터 파일의
-인증서에 해당하는 키로 서명(RSA/ECDSA, SHA-256 이상, exclusive 정규화; SHA-1 거부)하고 TLS 위에서
-**암호화하지 않고** 보내야 합니다(암호화된 assertion은 거부). 서명된 요소만 신뢰하며
-`Destination`, `Recipient`, `Audience`, `Issuer`, 유효 기간(60초 허용), `InResponseTo`(이 브라우저가
-시작한 요청)가 모두 맞아야 하고 NameID가 고정 subject입니다(transient NameID 거부). 이메일은 이메일
-NameID 또는 `email`/`mail` 속성에서 가져옵니다. 로그인을 시작하지 않은 브라우저는 거부됩니다. SAML
-흐름의 짧은 바인딩 쿠키는 `SameSite=None; Secure`입니다(응답이 교차 사이트 POST이기 때문이며,
-https 또는 Chrome/Firefox의 `http://localhost`에서 사용). 세션 쿠키는 `Strict` 그대로입니다. 실패하면
-일반 오류로 로그인 화면에 돌아가며 이유는 감사 로그(`login_failed`, `method: saml`)에 남습니다.
-`onto doctor`가 메타데이터 파일을 확인하고 만료된 서명 인증서를 경고합니다.
 
 #### 역할과 권한
 
@@ -1322,6 +1279,137 @@ tokens revoke <id>`).
 그리고 `/mcp`·`/agent/v1` 밖의 `Authorization`을 절대 전달하면 안 됩니다.
 
 취약점 신고 방법은 [SECURITY.md](SECURITY.md)를 보세요.
+
+### 싱글 사인온
+
+싱글 사인온(SSO)은 조직의 ID 제공자(IdP)로 로그인하게 해 줍니다. OpenID Connect(`ONTOLOGY_SSO=oidc`)
+또는 SAML 2.0(`ONTOLOGY_SSO=saml`)을 쓰며 한 번에 IdP 하나만 연결합니다.
+`ONTOLOGY_AUTH=accounts`와 `ONTOLOGY_PUBLIC_URL`(https, http는 localhost만)이 필요합니다. 리디렉션,
+ACS, audience URL은 모두 이 설정에서 만들며 요청 헤더에서 가져오지 않습니다.
+`ONTOLOGY_SSO=off`(기본)이면 아무것도 달라지지 않습니다.
+
+**하는 일.** IdP는 누구인지를 증명하고, 계정·역할·열람 등급은 Ontology에 그대로 둡니다. 로그인하면
+IdP의 (issuer, subject)가 연결된 사용자를 찾습니다. 없으면 같은 이메일의 계정에 그 신원이
+연결되고(OIDC는 이메일이 검증된 경우만), 그것도 없고 주소의 도메인이 `ONTOLOGY_SSO_DOMAINS`에 있으면
+새 계정이 만들어집니다. **프로젝트 멤버십 없음, 가장 낮은 열람 등급(공개, `O`), 관리자 아님, 비밀번호
+없음.** 그 밖의 사람과 비활성 사용자는 거부됩니다. 새 계정의 프로젝트, 역할, 열람 등급은 관리자가
+나중에 정합니다(또는 `onto user create`로 계정을 먼저 만들어 두면 첫 SSO 로그인이 이메일로
+연결합니다). 이미 다른 subject가 연결된 계정은 거부하며 다시 연결하지 않습니다.
+
+| 변수 | 의미 |
+| --- | --- |
+| `ONTOLOGY_SSO` | `off`(기본), `oidc`, `saml` |
+| `ONTOLOGY_OIDC_ISSUER` | 발급자 URL. `<issuer>/.well-known/openid-configuration`이 정확히 같은 issuer를 가져야 합니다(끝의 `/`도 포함) |
+| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | IdP에 등록한 클라이언트(시크릿은 설정·로그·응답에 나오지 않음) |
+| `ONTOLOGY_OIDC_SCOPES` | 기본 `openid email profile`(`openid` 필수) |
+| `ONTOLOGY_SAML_IDP_METADATA` | SAML: IdP 메타데이터 XML 파일 경로(entityID, https HTTP-Redirect `SingleSignOnService`, 서명 인증서; 여러 개 = 키 교체). 시작할 때 읽습니다 |
+| `ONTOLOGY_SAML_ENTITY_ID` | SAML: 이 서비스의 entityID(audience). 기본 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
+| `ONTOLOGY_SSO_DOMAINS` | 첫 로그인 때 계정을 만들 이메일 도메인 목록(쉼표, 정확히 일치). 비면 자동 생성 없음 |
+| `ONTOLOGY_SSO_LABEL` | 로그인 화면 SSO 버튼 문구(60자까지, 기본 "SSO로 로그인") |
+| `ONTOLOGY_PASSWORD_LOGIN` | `on`(기본) 또는 `off`(SSO가 켜진 경우만 허용, 아래 참조) |
+
+`/api/auth/sso/` 아래 경로: `GET start?next=`(IdP로 303, `next`는 `/ui/` 아래 같은 사이트 경로만),
+`GET callback`(OIDC), `POST acs`와 `GET metadata`(SAML). 어느 단계에서든 실패하면
+`/ui/login?error=sso`로 돌아가며 화면에는 "SSO 로그인에 실패했습니다"만 나오고, 이유는 감사 로그
+(`login_failed`, `method: oidc|saml`, `reason`)에 남습니다. 성공하면 `next`로 넘어가는 작은 페이지가
+응답하고(세션 쿠키는 `SameSite=Strict` 그대로) `login_ok`로 기록됩니다. `GET /api/auth/me`는 SSO가
+켜진 때만 `sso: {enabled, label}`과 `password_login`을 돌려주며, 로그인 화면의 버튼은 이 값으로
+나타납니다. `onto doctor`에 `sso` 검사가 있습니다(OIDC discovery 접근, SAML 메타데이터 읽기와 인증서
+만료).
+
+#### OpenID Connect 5단계
+
+1. IdP에 **웹 애플리케이션(기밀 클라이언트)**을 authorization code 흐름으로 등록하고 리디렉션 URI를
+   `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback`으로 정합니다.
+2. ID 토큰에 `email`과 JSON 불리언 `true`인 `email_verified`가 들어가야 합니다(서비스는 ID 토큰만
+   읽고 userinfo는 호출하지 않습니다. `email`이 없거나 `email_verified`가 false·문자열·없음이면 거부).
+3. `.env`에 `ONTOLOGY_AUTH=accounts`, `ONTOLOGY_PUBLIC_URL`, `ONTOLOGY_SSO=oidc`,
+   `ONTOLOGY_OIDC_ISSUER`, `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET`,
+   `ONTOLOGY_SSO_DOMAINS`를 넣습니다(시크릿은 `.env`에만, 추적되는 파일에는 쓰지 않음).
+4. `uv run onto down && uv run onto up`, 이어서 `uv run onto doctor`(`sso` 검사).
+5. `/ui/login`을 열고 **SSO로 로그인**을 누릅니다.
+
+ID 토큰은 IdP의 JWKS(RS256, ES256만), `iss`(설정한 issuer와 정확히 일치), `aud`(클라이언트 ID,
+`azp`가 있으면 함께), `exp`, `iat`(60초 허용), `nonce`로 검증하며 PKCE(S256)와 1회용 `state`를
+씁니다.
+
+#### SAML 2.0 5단계
+
+1. IdP의 메타데이터 XML을 서버에 내려받아 `ONTOLOGY_SAML_IDP_METADATA`에 경로를 적습니다(IdP 하나,
+   https HTTP-Redirect 로그인 URL, 서명 인증서 하나 이상).
+2. IdP에 이 서비스를 SAML 애플리케이션으로 등록합니다. 서비스 메타데이터는 SAML을 켠 서비스의
+   `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata`에 있고, 값은 entity id(`ONTOLOGY_SAML_ENTITY_ID`,
+   기본은 같은 URL), **ACS URL** `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs`(HTTP-POST 바인딩), NameID
+   형식 `emailAddress`입니다.
+3. IdP가 이메일을 NameID(또는 `email`·`mail` 속성)로 보내고, 메타데이터 파일의 인증서로 **assertion
+   또는 응답 전체에 서명**(RSA 또는 ECDSA, SHA-256 이상, exclusive 정규화)하게 설정합니다. assertion은
+   **암호화하면 안 됩니다**(거부됨).
+4. `.env`에 `ONTOLOGY_AUTH=accounts`, `ONTOLOGY_PUBLIC_URL`, `ONTOLOGY_SSO=saml`,
+   `ONTOLOGY_SAML_IDP_METADATA`, `ONTOLOGY_SSO_DOMAINS`를 넣고 `uv run onto down && uv run onto up`,
+   `uv run onto doctor`를 실행합니다.
+5. `/ui/login`을 열고 **SSO로 로그인**을 누릅니다.
+
+서명된 요소만 신뢰합니다. `Destination`, `Recipient`, `Audience`, `Issuer`, 유효 기간(60초 허용),
+`InResponseTo`(이 브라우저가 시작한 요청)가 모두 맞아야 하고 NameID가 고정 subject입니다(transient
+NameID 거부). SAML 흐름의 짧은 바인딩 쿠키는 IdP의 응답이 교차 사이트 POST이므로
+`SameSite=None; Secure`입니다(https 사용, 데모는 Chrome/Firefox의 `http://localhost`).
+
+#### 예시
+
+채워 넣을 항목만 적습니다. 메뉴 이름은 버전마다 다르니 IdP 문서로 확인하세요. `<public url>`은
+`ONTOLOGY_PUBLIC_URL`입니다.
+
+- **Keycloak.** OIDC: realm에 *Client authentication*을 켜고 *Standard flow*를 쓰는 OpenID Connect
+  클라이언트를 만들고 *Valid redirect URIs* = `<public url>/api/auth/sso/callback`, 시크릿은
+  *Credentials* 탭, issuer는 `https://<keycloak 호스트>/realms/<realm>`입니다. 기본 `email` scope가
+  `email`과 `email_verified`를 보내며, 이메일이 검증됨으로 표시되지 않은 사용자는 거부됩니다. SAML:
+  SAML 클라이언트를 만들고 *Client ID*를 entity id로 하고 ACS(POST) URL을
+  `<public url>/api/auth/sso/acs`로, *Name ID format*을 email로 정하고 assertion 또는 문서에 서명하며
+  암호화는 끕니다. IdP 메타데이터는 `https://<keycloak 호스트>/realms/<realm>/protocol/saml/descriptor`입니다.
+- **Microsoft Entra ID.** SAML을 권장합니다. Microsoft 문서의 ID 토큰 클레임에는 이 서비스가 요구하는
+  `email_verified`가 없으므로, 테넌트가 이를 보내도록 구성하지 않으면 OIDC 로그인은 거부됩니다. SAML:
+  엔터프라이즈 애플리케이션의 single sign-on을 SAML로 하고, *Identifier (Entity ID)* = entity id,
+  *Reply URL (Assertion Consumer Service URL)* = `<public url>/api/auth/sso/acs`, *Attributes & Claims*에서
+  *Unique User Identifier (Name ID)*를 이메일 주소(형식 *Email address*)로 하고 assertion에 서명하며 토큰
+  암호화는 끕니다. *Federation Metadata XML*을 내려받아 `ONTOLOGY_SAML_IDP_METADATA`에 씁니다.
+- **Okta.** OIDC: *OIDC - OpenID Connect* 앱 통합의 *Web Application* 유형, authorization code grant,
+  *Sign-in redirect URI* = `<public url>/api/auth/sso/callback`이고, issuer는 인가 서버의 issuer URL
+  (기본 custom 서버는 `https://<org>.okta.com/oauth2/default`)입니다. SAML: *SAML 2.0* 앱 통합에서
+  *Single sign-on URL* = `<public url>/api/auth/sso/acs`, *Audience URI (SP Entity ID)* = entity id,
+  *Name ID format* = EmailAddress, *Application username* = Email, assertion 암호화는 끄고, *Sign On* 탭의
+  identity provider 메타데이터를 파일로 저장합니다.
+
+#### 비밀번호 로그인 끄기
+
+`ONTOLOGY_PASSWORD_LOGIN=off`(SSO가 켜진 경우만 허용)이면 로그인 화면에는 SSO 버튼만 나오고,
+비밀번호 로그인, 메일 로그인 링크, 초대 수락, 비밀번호 변경은 409 `password_login_off`로 답합니다.
+웹 UI도 더는 동작하지 않는 기능을 숨깁니다. 사용자 페이지에 로그인·재설정 링크가 없고, 초대는 전달할 링크
+없이 계정만 만듭니다(그 사람이 SSO로 로그인하면 이메일로 연결됨). 관리자가 SSO로 로그인해 본 뒤에만
+끄세요.
+
+**비상 경로(break-glass).** 서버의 CLI는 로그인 경로를 거치지 않으므로 IdP 상태와 무관하게 동작합니다.
+`onto user list`, `disable`, `enable`, `clearance`, `create --admin`이 그대로 됩니다. IdP가 멈췄거나
+잘못 설정됐다면 `.env`에서 `ONTOLOGY_PASSWORD_LOGIN=on`(또는 `ONTOLOGY_SSO=off`)으로 바꾸고
+`uv run onto down && uv run onto up`으로 다시 시작한 뒤
+`uv run onto user link <관리자 이메일> --purpose reset`으로 비밀번호 재설정 링크(15분)를 만듭니다.
+IdP가 복구되면 설정을 되돌리세요.
+
+#### 지원하지 않는 것
+
+IdP가 시작하는 로그인(Ontology 로그인 화면에서 시작해야 함), 싱글 로그아웃(Ontology에서 로그아웃해도
+IdP에서는 로그아웃되지 않음), IdP 그룹·클레임을 프로젝트나 열람 등급에 매핑하는 기능(관리자가 정함),
+IdP 여러 개 동시 사용, 암호화된 SAML assertion, 서명된 AuthnRequest, ID 토큰에
+`email_verified: true`가 없는 OIDC. 계정에 연결된 신원을 지우는 명령은 아직 없습니다.
+
+#### 게이트웨이 뒤에서
+
+서비스는 계속 127.0.0.1에 바인드하고 Host/Origin 검사도 그대로입니다. 게이트웨이는 로컬 `Host`로
+전달합니다. `ONTOLOGY_PUBLIC_URL`은 사람들이 여는 https 주소로 정하고 `X-Forwarded-For`와
+`X-Forwarded-Proto`를 보내세요. 게이트웨이는 `/api/auth/sso/*`를 그대로 통과시켜야 하며, 교차 사이트
+`POST /api/auth/sso/acs`(폼 본문 포함)와 `Cookie` 헤더도 포함하고 리디렉션을 바꾸면 안 됩니다. SAML
+모드에서는 이 경로 하나만 교차 출처 검사에서 제외되고(Host 검사는 그대로), 다른 모드에서는 이 경로로의
+교차 사이트 POST도 거부됩니다. `docs/ARCHITECTURE.md`의 "Public deployment behind a gateway"를
+보세요.
 
 ## 문제 해결
 

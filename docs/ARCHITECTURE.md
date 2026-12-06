@@ -158,7 +158,12 @@ the audit row (`login_failed`, `method: oidc`) and one log line. Callback failur
 against the login IP limit, `start` has its own (30 a minute). The access log drops the
 callback's query. With `ONTOLOGY_PASSWORD_LOGIN=off` the login, magic-link, invitation and
 password-change routes answer 409 `password_login_off`. `GET /api/auth/me` carries
-`sso: {enabled, label}` and `password_login` only when SSO is on. `sso.SSOProvider`
+`sso: {enabled, label}` and `password_login` only when SSO is on; `/api/users` rows (list, invite,
+PATCH) carry `sso: true|false` (whether an identity is linked, never the identity) only when SSO is
+on. The web UI shows the login button (a plain link to `/api/auth/sso/start?next=/ui/...`, so it is
+a full navigation) from `me.sso`, hides the password form, the magic-link button and the Users
+page link actions when `password_login` is false, and says one fixed sentence for `?error=sso`.
+`sso.SSOProvider`
 (`begin(state, data) -> url`, `complete(params, data) -> Identity`) is the seam both
 providers plug into.
 
