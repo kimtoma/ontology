@@ -426,3 +426,22 @@ def test_run_checks_lists_the_public_url_row_with_accounts_on(isolated_env, monk
     checks = doctor.run_checks(Settings.from_env(), skip_models=True)
     row = next(c for c in checks if c.name == "public url")
     assert row.status == "WARN"
+
+
+def test_tokenizer_check_warns_with_the_cache_path_when_not_cached(tmp_path, monkeypatch):
+    from ontology.unstructured import chunker
+
+    for name in ("TIKTOKEN_CACHE_DIR", "DATA_GYM_CACHE_DIR"):
+        monkeypatch.setenv(name, "x")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(chunker.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    home = tmp_path / "home"
+    monkeypatch.setenv("ONTOLOGY_HOME", str(home))
+    settings = Settings.from_env()
+    check = doctor.check_tokenizer(settings)
+    assert check.status == "WARN"
+    assert str(home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE) in check.remedy
+    (home / "tiktoken").mkdir(parents=True)
+    (home / "tiktoken" / chunker.TIKTOKEN_CACHE_FILE).write_bytes(b"x")
+    check = doctor.check_tokenizer(settings)
+    assert check.status == "OK" and str(home / "tiktoken") in check.detail

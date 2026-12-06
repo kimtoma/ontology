@@ -15,10 +15,13 @@ Token counts use tiktoken ``cl100k_base`` (an approximation for Korean, which is
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from ontology.unstructured.readers import PATH_SEP, Document, Section
 
@@ -42,10 +45,48 @@ class Chunk:
     tokens: int
 
 
+#: Where tiktoken downloads ``cl100k_base`` from; its cache file is named by the SHA-1 of
+#: this URL (tiktoken/load.py).
+TIKTOKEN_BLOB_URL = "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken"
+TIKTOKEN_CACHE_FILE = hashlib.sha1(TIKTOKEN_BLOB_URL.encode()).hexdigest()  # noqa: S324
+TIKTOKEN_HOME_DIR = "tiktoken"
+
+
+def tokenizer_cache_dir(home: Path, env: dict[str, str] | None = None) -> Path | None:
+    """The directory that already holds the ``cl100k_base`` cache file, or None (the first
+    use then downloads it). Order: ``TIKTOKEN_CACHE_DIR`` / ``DATA_GYM_CACHE_DIR`` (what
+    tiktoken itself honours), ``<home>/tiktoken`` (the offline bundle puts it there), the
+    default ``<tmp>/data-gym-cache``."""
+    env = os.environ if env is None else env
+    explicit = (env.get("TIKTOKEN_CACHE_DIR") or env.get("DATA_GYM_CACHE_DIR") or "").strip()
+    candidates = (
+        [Path(explicit)]
+        if explicit
+        else [Path(home) / TIKTOKEN_HOME_DIR, Path(tempfile.gettempdir()) / "data-gym-cache"]
+    )
+    for directory in candidates:
+        if (directory / TIKTOKEN_CACHE_FILE).is_file():
+            return directory
+    return None
+
+
+def _use_home_tokenizer_cache() -> None:
+    """Point tiktoken at ``<home>/tiktoken`` when that directory holds the cache file and
+    the operator chose no cache directory themselves (otherwise: behaviour as before)."""
+    if os.environ.get("TIKTOKEN_CACHE_DIR") or os.environ.get("DATA_GYM_CACHE_DIR"):
+        return
+    from ontology.config import Settings
+
+    directory = Path(Settings.from_env().home) / TIKTOKEN_HOME_DIR
+    if (directory / TIKTOKEN_CACHE_FILE).is_file():
+        os.environ["TIKTOKEN_CACHE_DIR"] = str(directory)
+
+
 @lru_cache(maxsize=1)
 def _encoding():
     import tiktoken
 
+    _use_home_tokenizer_cache()
     return tiktoken.get_encoding("cl100k_base")
 
 
