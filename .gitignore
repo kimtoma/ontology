@@ -15,4 +15,4 @@ node_modules/
 .claude/settings.local.json
 
 # offline bundle output
-dist/
+/dist/
