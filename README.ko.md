@@ -1219,7 +1219,9 @@ localhost만). IdP에는 리디렉션 URI로 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso
 
 | 변수 | 의미 |
 | --- | --- |
-| `ONTOLOGY_SSO` | `off`(기본), `oidc`, `saml`(SAML은 이후 버전) |
+| `ONTOLOGY_SSO` | `off`(기본), `oidc`, `saml` |
+| `ONTOLOGY_SAML_IDP_METADATA` | SAML: IdP 메타데이터 XML 파일 경로(entityID, https HTTP-Redirect `SingleSignOnService`, 서명 인증서; 여러 개 = 키 교체) |
+| `ONTOLOGY_SAML_ENTITY_ID` | SAML: 이 서비스의 entityID(audience). 기본 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
 | `ONTOLOGY_OIDC_ISSUER` | 발급자 URL. `<issuer>/.well-known/openid-configuration`이 정확히 같은 issuer를 가져야 합니다 |
 | `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | IdP에 등록한 클라이언트(시크릿은 설정·로그·응답에 나오지 않음) |
 | `ONTOLOGY_OIDC_SCOPES` | 기본 `openid email profile`(`openid` 필수) |
@@ -1238,6 +1240,23 @@ SSO가 켜진 때만 `sso: {enabled, label}`과 `password_login`을 돌려줍니
 `/ui/p/<프로젝트>/audit`에서 감사 로그를 봅니다. 관리자는 `/ui/users`(초대, 비활성화, 관리자 지정,
 복사할 로그인·재설정 링크)와 `/ui/users/audit`(전체 감사 로그)를 씁니다. 역할로 할 수 없는 버튼은
 비활성화되거나 숨겨지며, 최종 판단은 서버가 합니다. 계정이 꺼져 있으면 UI는 그대로입니다.
+
+
+#### 싱글 사인온(SAML 2.0)
+
+`ONTOLOGY_SSO=saml`과 `ONTOLOGY_SAML_IDP_METADATA=<IdP 메타데이터 파일>`로 켭니다(조건은 OIDC와
+같음: 계정, `ONTOLOGY_PUBLIC_URL`). IdP에는 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata`의 SP
+메타데이터(entityID, HTTP-POST ACS `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs`, 이메일 NameID)를
+전달합니다. 로그인은 SP 시작 방식만 지원합니다. IdP는 **assertion 또는 응답**에 메타데이터 파일의
+인증서에 해당하는 키로 서명(RSA/ECDSA, SHA-256 이상, exclusive 정규화; SHA-1 거부)하고 TLS 위에서
+**암호화하지 않고** 보내야 합니다(암호화된 assertion은 거부). 서명된 요소만 신뢰하며
+`Destination`, `Recipient`, `Audience`, `Issuer`, 유효 기간(60초 허용), `InResponseTo`(이 브라우저가
+시작한 요청)가 모두 맞아야 하고 NameID가 고정 subject입니다(transient NameID 거부). 이메일은 이메일
+NameID 또는 `email`/`mail` 속성에서 가져옵니다. 로그인을 시작하지 않은 브라우저는 거부됩니다. SAML
+흐름의 짧은 바인딩 쿠키는 `SameSite=None; Secure`입니다(응답이 교차 사이트 POST이기 때문이며,
+https 또는 Chrome/Firefox의 `http://localhost`에서 사용). 세션 쿠키는 `Strict` 그대로입니다. 실패하면
+일반 오류로 로그인 화면에 돌아가며 이유는 감사 로그(`login_failed`, `method: saml`)에 남습니다.
+`onto doctor`가 메타데이터 파일을 확인하고 만료된 서명 인증서를 경고합니다.
 
 #### 역할과 권한
 

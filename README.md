@@ -1301,7 +1301,9 @@ log (`login_failed`, `method: oidc`).
 
 | Variable | Meaning |
 | --- | --- |
-| `ONTOLOGY_SSO` | `off` (default), `oidc` or `saml` (SAML: a later release) |
+| `ONTOLOGY_SSO` | `off` (default), `oidc` or `saml` |
+| `ONTOLOGY_SAML_IDP_METADATA` | SAML: path of the IdP's metadata XML file (entityID, an https HTTP-Redirect `SingleSignOnService`, the signing certificate(s); several = key rollover) |
+| `ONTOLOGY_SAML_ENTITY_ID` | SAML: this service's entityID and audience, default `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` |
 | `ONTOLOGY_OIDC_ISSUER` | Issuer URL; `<issuer>/.well-known/openid-configuration` must name exactly this issuer |
 | `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | The client registered at the IdP (the secret never appears in settings, logs or answers) |
 | `ONTOLOGY_OIDC_SCOPES` | Default `openid email profile` (must include `openid`) |
@@ -1322,6 +1324,26 @@ account menu changes the password and signs out. Owners manage members at
 disable, admin flag, sign-in and reset links to copy) and the whole audit log at
 `/ui/users/audit`. Buttons a role cannot use are disabled or hidden; the server still decides.
 With accounts off the UI is unchanged.
+
+
+#### Single sign-on (SAML 2.0)
+
+Set `ONTOLOGY_SSO=saml` and `ONTOLOGY_SAML_IDP_METADATA=<IdP metadata file>` (same requirements as
+OIDC: accounts, `ONTOLOGY_PUBLIC_URL`). Give your IdP the SP metadata at
+`<ONTOLOGY_PUBLIC_URL>/api/auth/sso/metadata` (entityID, the HTTP-POST assertion consumer service
+`<ONTOLOGY_PUBLIC_URL>/api/auth/sso/acs`, e-mail NameID). Sign-in is SP-initiated only. The IdP
+must sign the **assertion or the response** (RSA/ECDSA with SHA-256 or stronger, exclusive
+canonicalisation; SHA-1 is refused) with a key whose certificate is in the metadata file, and
+send it **unencrypted** over TLS (encrypted assertions are refused). Only the signed element is
+believed; `Destination`, `Recipient`, `Audience`, `Issuer`, validity window (60 s leeway) and
+`InResponseTo` (the request this browser started) must all match, and the NameID is the stable
+subject (a transient NameID is refused). The e-mail comes from an e-mail NameID or the `email` /
+`mail` attribute. A browser that did not start the sign-in is refused: the short-lived binding
+cookie of the SAML flow is `SameSite=None; Secure` (the response is a cross-site POST; use
+https, or `http://localhost` in Chrome/Firefox for a demo); the session cookie stays `Strict`.
+Failures go back to the login page with a generic error; the reason is in the audit log
+(`login_failed`, `method: saml`). `onto doctor` checks the metadata file and warns about an
+expired signing certificate.
 
 #### Roles and permissions
 

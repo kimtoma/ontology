@@ -159,8 +159,32 @@ against the login IP limit, `start` has its own (30 a minute). The access log dr
 callback's query. With `ONTOLOGY_PASSWORD_LOGIN=off` the login, magic-link, invitation and
 password-change routes answer 409 `password_login_off`. `GET /api/auth/me` carries
 `sso: {enabled, label}` and `password_login` only when SSO is on. `sso.SSOProvider`
-(`begin(state, data) -> url`, `complete(params, data) -> Identity`) is the seam the SAML
-provider plugs into.
+(`begin(state, data) -> url`, `complete(params, data) -> Identity`) is the seam both
+providers plug into.
+
+**Single sign-on (SAML 2.0)** (`web/saml.py`; `ONTOLOGY_SSO=saml`, SP-initiated only). `start`
+sends an unsigned AuthnRequest by HTTP-Redirect (`RelayState` = the flow state, the request
+`ID` stored in the state). The IdP answers by form POST to `POST /api/auth/sso/acs`. That is
+the one cross-site POST in the API, so it is the only route exempt from the cross-origin
+check (`api.py`: exact path, POST, SAML mode only; the Host check still applies). It is safe
+because the exemption removes only the Origin/`Sec-Fetch-Site` test, and the route itself
+requires (1) a live, unused, SAML-kind state (taken first, so a response cannot be replayed),
+(2) the browser binding cookie of that flow (for SAML only `SameSite=None; Secure`, an
+HttpOnly random nonce valid 10 minutes; a missing cookie or another flow's cookie is login
+CSRF and refused; the session cookie stays `Strict`), (3) a signature by a certificate from
+the IdP metadata file, and (4) `InResponseTo` equal to the request this browser started.
+Verification uses `signxml` (RSA/ECDSA with SHA-256+, SHA-256+ digests, exclusive C14N, one
+reference; the certificate embedded in the message is never trusted and a differing one is
+refused): the `Signature` must be a direct child of the `Response` or of the single
+`Assertion`; the element `signxml` returns is the only source of data (an unsigned `Response`
+is read only to refuse more); exactly one assertion in the whole document; comments or
+processing instructions anywhere in the signed element are refused (comment-splitting of
+NameIDs); DOCTYPE/entities refused (hardened lxml parser, 256 KiB limit); encrypted assertions
+are refused (the IdP must send signed, unencrypted assertions over TLS). Then `Destination`,
+`Recipient`, `Audience`, `Issuer`, the validity windows (60 s leeway), `InResponseTo`, status
+Success, unknown `Conditions` refused, transient NameID refused; assertion ids are remembered
+in memory until they expire. `GET /api/auth/sso/metadata` serves the SP metadata. The same
+`finish` and finishing page as OIDC follow; `login_failed` rows carry `method: saml`.
 
 Links point at `ONTOLOGY_PUBLIC_URL` (else the request's base URL); `onto doctor` warns
 when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, stdlib

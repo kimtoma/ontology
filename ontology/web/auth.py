@@ -62,6 +62,11 @@ cross-origin checks (``web/api.py``), which is what stops login CSRF.
     passwords count towards the caller's IP and (email, IP) limits (429), never another
     IP's failures.
 
+``POST /api/auth/sso/acs``, ``GET /api/auth/sso/metadata`` (``ONTOLOGY_SSO=saml``)
+    SAML: the assertion consumer service (the only cross-site POST allowed, see ``api.py``;
+    state, binding cookie, signature and ``InResponseTo`` all required, ``web/saml.py``) and
+    the SP metadata XML; in any other mode both answer as if SSO were off.
+
 ``GET /api/auth/sso/start?next=``, ``GET /api/auth/sso/callback`` (``ONTOLOGY_SSO=oidc``)
     single sign-on (``web/sso.py``): ``start`` -> 303 to the IdP (the flow state is kept
     server-side, SHA-256 only, single use, 10 minutes, and bound to the browser by a
@@ -96,9 +101,11 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -114,6 +121,7 @@ from ontology.config import (
     host_name,
 )
 from ontology.store.accounts import PASSWORD_MAX, AccountError, Accounts, User, token_hash
+from ontology.web import saml as saml_mod
 from ontology.web import sso as sso_mod
 from ontology.web.mailer import Mailer
 
@@ -500,7 +508,13 @@ class AuthService:
             return None
         return request.cookies.get(SSO_COOKIE) or None
 
-    def set_sso_cookie(self, response: Response, request: Request, raw: str) -> None:
+    def set_sso_cookie(
+        self, response: Response, request: Request, raw: str, *, cross_site: bool = False
+    ) -> None:
+        """The binding cookie. SAML's answer is a cross-site POST, where a ``Lax`` cookie is
+        not sent: for it only (short-lived, HttpOnly, a random nonce) ``SameSite=None`` with
+        ``Secure`` (browsers accept Secure cookies on http://localhost too). The session
+        cookie stays ``Strict``."""
         secure = self.secure_cookie(request)
         response.set_cookie(
             SSO_HOST_COOKIE if secure else SSO_COOKIE,
@@ -508,20 +522,23 @@ class AuthService:
             max_age=sso_mod.STATE_TTL_S,
             path="/",
             httponly=True,
-            samesite="lax",
-            secure=secure,
+            samesite="none" if cross_site else "lax",
+            secure=secure or cross_site,
         )
 
-    def clear_sso_cookie(self, response: Response, request: Request) -> None:
+    def clear_sso_cookie(
+        self, response: Response, request: Request, *, cross_site: bool = False
+    ) -> None:
+        samesite = "none" if cross_site else "lax"
         response.delete_cookie(
-            SSO_HOST_COOKIE, path="/", httponly=True, samesite="lax", secure=True
+            SSO_HOST_COOKIE, path="/", httponly=True, samesite=samesite, secure=True
         )
         response.delete_cookie(
             SSO_COOKIE,
             path="/",
             httponly=True,
-            samesite="lax",
-            secure=self.secure_cookie(request),
+            samesite=samesite,
+            secure=self.secure_cookie(request) or cross_site,
         )
 
     def set_cookie(self, response: Response, request: Request, raw: str) -> None:
@@ -723,13 +740,15 @@ def _password_login_on(auth: AuthService) -> None:
         )
 
 
-def _sso_provider(auth: AuthService) -> sso_mod.SSOProvider:
+def _sso_provider(auth: AuthService, kind: str | None = None) -> sso_mod.SSOProvider:
     from ontology.web.api import ApiError
 
     if not auth.api.settings.sso_enabled:
         raise ApiError(404, "sso_off", "single sign-on is off")
     if auth.sso_provider is None:
         raise ApiError(503, "sso_unavailable", "single sign-on is not available")
+    if kind is not None and auth.sso_provider.kind != kind:
+        raise ApiError(404, "sso_off", "single sign-on is off")  # this route is not for the mode
     return auth.sso_provider
 
 
@@ -1051,7 +1070,7 @@ def build_router(api: Api) -> APIRouter:
         log.warning("sso sign-in refused (%s): %s", provider.kind, exc.reason)
         response = RedirectResponse(UI_SSO_ERROR, status_code=303)
         response.headers["Cache-Control"] = "no-store"
-        auth.clear_sso_cookie(response, request)
+        auth.clear_sso_cookie(response, request, cross_site=provider.kind == "saml")
         return response
 
     @router.get("/api/auth/sso/start", include_in_schema=False)
@@ -1075,23 +1094,31 @@ def build_router(api: Api) -> APIRouter:
         )
         response = RedirectResponse(url, status_code=303)
         response.headers["Cache-Control"] = "no-store"
-        auth.set_sso_cookie(response, request, binding)
+        auth.set_sso_cookie(response, request, binding, cross_site=provider.kind == "saml")
         return response
 
-    @router.get("/api/auth/sso/callback", include_in_schema=False)
-    def sso_callback(request: Request) -> Response:
-        auth = service(request)
-        provider = _sso_provider(auth)
+    def sso_finish_flow(
+        auth: AuthService,
+        request: Request,
+        provider: sso_mod.SSOProvider,
+        params: Mapping[str, str],
+        state: str,
+        early: sso_mod.SSOError | None = None,
+    ) -> Response:
+        """The shared tail of the OIDC callback and the SAML ACS: use the state up, check
+        the browser binding, let the provider verify, find/link/create the user, start the
+        session and answer the finishing page (or the generic error redirect)."""
         ip = client_ip(request)
         slots = [(auth.login_ip, f"ip:{ip}")]
         retry, stamp = reserve(slots)
         if retry:
             return _too_many(retry)
-        params = {k: request.query_params[k] for k in request.query_params}
         accounts = auth.accounts
         try:
+            if early is not None:
+                raise early
             # the state is used up first: whatever follows, it cannot be replayed
-            data = accounts.sso_take_state(params.get("state", ""), provider.kind)
+            data = accounts.sso_take_state(state, provider.kind)
             if data is None:
                 raise sso_mod.SSOError("state")
             sent = auth.sso_cookie(request)
@@ -1120,8 +1147,63 @@ def build_router(api: Api) -> APIRouter:
         target = sso_mod.safe_next(str(data.get("next") or ""))
         response = HTMLResponse(sso_done_page(target, _lang(request)), headers=SSO_PAGE_HEADERS)
         auth.set_cookie(response, request, raw)
-        auth.clear_sso_cookie(response, request)
+        auth.clear_sso_cookie(response, request, cross_site=provider.kind == "saml")
         return response
+
+    @router.get("/api/auth/sso/callback", include_in_schema=False)
+    def sso_callback(request: Request) -> Response:
+        auth = service(request)
+        provider = _sso_provider(auth, "oidc")
+        params = {k: request.query_params[k] for k in request.query_params}
+        return sso_finish_flow(auth, request, provider, params, params.get("state", ""))
+
+    @router.post("/api/auth/sso/acs", include_in_schema=False)
+    async def sso_acs(request: Request) -> Response:
+        """SAML assertion consumer service: the IdP's answer, a form POST from the IdP's
+        page (cross-site: the one POST exempt from the cross-origin check, see api.py; the
+        browser binding cookie, ``InResponseTo`` and the single-use state still apply)."""
+        auth = service(request)
+        provider = _sso_provider(auth, "saml")
+        params: dict[str, str] = {}
+        early: sso_mod.SSOError | None = None
+        body = bytearray()
+        too_big = False
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > saml_mod.BODY_MAX_BYTES:
+                too_big = True
+                break
+        if too_big:
+            early = sso_mod.SSOError("too_large")
+        elif (request.headers.get("content-type") or "").split(";")[0].strip().lower() != (
+            "application/x-www-form-urlencoded"
+        ):
+            early = sso_mod.SSOError("malformed")
+        else:
+            try:
+                fields = parse_qs(
+                    body.decode("utf-8"),
+                    keep_blank_values=True,
+                    strict_parsing=False,
+                    max_num_fields=10,
+                )
+            except (UnicodeDecodeError, ValueError):
+                early = sso_mod.SSOError("malformed")
+            else:
+                params = {k: v[0] for k, v in fields.items() if k in ("SAMLResponse", "RelayState")}
+        return await run_in_threadpool(
+            sso_finish_flow, auth, request, provider, params, params.get("RelayState", ""), early
+        )
+
+    @router.get("/api/auth/sso/metadata", include_in_schema=False)
+    def sso_metadata(request: Request) -> Response:
+        auth = service(request)
+        provider = _sso_provider(auth, "saml")
+        return Response(
+            provider.sp_metadata(),  # type: ignore[attr-defined]
+            media_type="application/samlmetadata+xml",
+            headers={"Cache-Control": "no-store"},
+        )
 
     return router
 

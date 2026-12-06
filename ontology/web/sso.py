@@ -357,12 +357,20 @@ class OIDCProvider:
 
 
 def make_provider(settings: Settings) -> SSOProvider | None:
-    """The provider for ``ONTOLOGY_SSO`` (None: off, or a mode whose provider is not built
-    in this version)."""
+    """The provider for ``ONTOLOGY_SSO`` (None: off, or SAML with an unusable IdP metadata
+    file: logged once, ``start`` then answers 503)."""
     if not settings.sso_enabled:
         return None
     if settings.sso_mode == "oidc":
         return OIDCProvider(settings)
+    if settings.sso_mode == "saml":
+        from ontology.web.saml import SamlConfigError, SAMLProvider
+
+        try:
+            return SAMLProvider(settings)
+        except SamlConfigError as exc:  # fail closed: no provider, the doctor says why
+            log.error("SAML sign-in is unavailable: %s", exc)
+            return None
     return None
 
 

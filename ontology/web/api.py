@@ -2225,7 +2225,16 @@ def install(app: FastAPI, settings: Settings, runs: RunManager | None = None) ->
                     or urlsplit(origin).netloc.lower()
                     == (request.headers.get("host") or "").lower()
                 )
-                if not same or site == "cross-site":
+                # the SAML assertion consumer service is the one POST that arrives cross-site
+                # by design (the IdP's page posts the form): exact path, POST, SAML mode only;
+                # the host check above still applies and the route checks the binding cookie,
+                # InResponseTo and the single-use state itself
+                acs = (
+                    request.method == "POST"
+                    and settings.sso_mode == "saml"
+                    and request.url.path == "/api/auth/sso/acs"
+                )
+                if not acs and (not same or site == "cross-site"):
                     return JSONResponse(
                         {"error": "cross_origin", "detail": "cross-origin requests are refused"},
                         status_code=403,

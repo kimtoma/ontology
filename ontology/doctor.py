@@ -711,6 +711,37 @@ SSO_REMEDY = (
 )
 
 
+SAML_REMEDY = (
+    "set ONTOLOGY_SAML_IDP_METADATA to the IdP's metadata XML file (one identity provider, an "
+    "https HTTP-Redirect SingleSignOnService and a current signing certificate); the IdP must "
+    "send signed, unencrypted assertions"
+)
+
+
+def _check_saml(settings: Settings, name: str, note: str) -> Check:
+    """SAML: the metadata file reads and its signing certificates have not expired."""
+    from datetime import UTC, datetime
+
+    from ontology.web.saml import SamlConfigError, load_idp_metadata
+
+    try:
+        meta = load_idp_metadata(settings.saml_idp_metadata)
+    except SamlConfigError as exc:
+        return Check(name, "WARN", f"saml: {exc}", SAML_REMEDY)
+    now = datetime.now(UTC)
+    expired = [c for c in meta.certificates if c.not_valid_after_utc < now]
+    if expired:
+        return Check(
+            name,
+            "WARN",
+            f"saml {meta.entity_id}: {len(expired)} of {len(meta.certificates)} signing "
+            "certificate(s) in the IdP metadata expired",
+            SAML_REMEDY,
+        )
+    domains = ", ".join(settings.sso_domains) or "none (accounts are not created automatically)"
+    return Check(name, "OK", f"saml {meta.entity_id}; account domains: {domains}{note}")
+
+
 def check_sso(settings: Settings) -> Check | None:
     """Single sign-on only: the configuration and, for OIDC, the IdP's discovery document
     (reachable, same issuer, https endpoints)."""
@@ -720,7 +751,7 @@ def check_sso(settings: Settings) -> Check | None:
     mode = settings.sso_mode
     note = "" if settings.password_login else "; password sign-in is off"
     if mode == "saml":
-        return Check(name, "OK", f"saml (SAML sign-in is configured){note}")
+        return _check_saml(settings, name, note)
 
     from ontology.web.sso import OIDCProvider, SSOError
 
