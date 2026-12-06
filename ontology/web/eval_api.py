@@ -353,12 +353,8 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
             raise ApiError(
                 409, "set_full", f"the evaluation set is full ({MAX_ITEMS} items)"
             ) from exc
-        # ids and lengths only: the question and the expected answer are project content
-        ctx.audit(
-            "eval.item.add",
-            target=made["id"],
-            detail={"expected_length": len(str(made["expected"]))},
-        )
+        # the id and the verdict enum only: the claim and the note are project content
+        ctx.audit("eval.item.add", target=made["id"], detail={"expected": made["expected"]})
         return made
 
     @router.post("/eval/items/import")

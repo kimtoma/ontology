@@ -847,7 +847,8 @@ def test_eval_item_add_never_audits_the_expected_answer(env):
     assert len(rows) == 1
     assert "ACME" not in json.dumps(rows) and "4.2bn" not in json.dumps(rows)
     assert rows[0]["target"] == made.json()["id"]
-    assert rows[0]["detail"] == {"expected_length": len("contradicted")}
+    # `expected` is a verdict enum value (clean_item rejects anything else), not content
+    assert rows[0]["detail"] == {"expected": "contradicted"}
 
 
 def test_owner_reads_eval_expected_in_audit(env):
