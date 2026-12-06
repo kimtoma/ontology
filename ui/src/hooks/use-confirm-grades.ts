@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { keys } from "@/hooks/queries"
-import { t, tn } from "@/i18n"
-import { api, errorMessage, type GradeCode } from "@/lib/api"
+import { t, tn, type MessageKey } from "@/i18n"
+import { api, errorMessage, isClearanceRefusal, type GradeCode } from "@/lib/api"
 import { gradeRank } from "@/lib/grade-tone"
 
 /** Confirms grades for several sources in one call (same shape as the delete mutation). */
@@ -15,7 +15,14 @@ export function useConfirmGrades(onDone?: () => void) {
       toast.success(tn("sources.grade.done", Object.keys(grades).length))
       onDone?.()
     },
-    onError: (e) => toast.error(t("sources.grade.failed"), { description: errorMessage(e) }),
+    onError: (e) => {
+      const need = isClearanceRefusal(e) ? e.body?.required : undefined
+      const description =
+        typeof need === "string"
+          ? t("sources.grade.clearance", { grade: t(`grade.${need}` as MessageKey) })
+          : errorMessage(e)
+      toast.error(t("sources.grade.failed"), { description })
+    },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: keys.sources })
       qc.invalidateQueries({ queryKey: keys.sourceProfiles })

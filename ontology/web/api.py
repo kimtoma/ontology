@@ -927,6 +927,18 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         view = ctx.store
         found = [(api.source(name, project=view), grade) for name, grade in req.grades.items()]
         rows = view.list_source_grades()
+        if api.settings.clearance_enabled:
+            # all or none: classifying needs clearance for the grade the source holds now
+            # (unconfirmed = R) AND the one it is given, or a lower grade would open the data
+            needed = grades.max_grade(
+                *[
+                    grades.max_grade(
+                        grades.effective((rows.get(src.id) or {}).get("confirmed")), grade
+                    )
+                    for src, grade in found
+                ]
+            )
+            ctx.require_cleared_for(needed)
         detected = {src.id: (rows.get(src.id) or {}).get("detected") for src, _ in found}
         previous = view.confirm_source_grades({src.id: g for src, g in found}, by=ctx.actor)
         for src, grade in found:

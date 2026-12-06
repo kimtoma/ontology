@@ -305,12 +305,16 @@ def test_unconfirmed_source_counts_as_restricted(env):
     refused = s_owner.get(url)
     assert _clearance_refused(refused) and refused.json()["required"] == "R"
     assert not _clearance_refused(r_owner.get(url))
-    # the S-cleared owner still lists the sources and confirms the grade...
+    # the S-cleared owner still lists the sources, but cannot classify an unconfirmed source:
+    # its current effective grade is R, above their clearance (I1)
     listed = s_owner.get(f"{BETA}/sources")
     assert listed.status_code == 200 and listed.json()["sources"][0]["grade"]["effective"] == "R"
     confirmed = s_owner.put(f"{BETA}/sources/grades", json={"grades": {"docs": "S"}})
-    assert confirmed.status_code == 200, confirmed.text
-    # ... after which the content opens for them
+    assert _clearance_refused(confirmed) and confirmed.json()["required"] == "R"
+    assert _clearance_refused(s_owner.get(url))
+    # an R-cleared owner can, after which the content opens for an S-cleared one
+    done = r_owner.put(f"{BETA}/sources/grades", json={"grades": {"docs": "S"}})
+    assert done.status_code == 200, done.text
     assert not _clearance_refused(s_owner.get(url))
 
 
@@ -712,3 +716,51 @@ def test_clearance_grade_ignores_registered_older_snapshot_entries(env):
     _seed_snapshot(env, sources=[{"name": "docs", "kind": "documents", "grade": "R"}])
     # "docs" is registered (and existed when the snapshot was built): its CURRENT grade counts
     assert model_route.clearance_grade(env.store, project_id=env.beta.id) == "S"
+
+
+# --- I1: an under-cleared owner cannot lower a grade (or classify) and read ----------------------
+
+
+def _grades_put(client, grades_map):
+    return client.put(f"{BETA}/sources/grades", json={"grades": grades_map})
+
+
+def test_owner_regrades_down_then_reads(env):
+    ow = env.client("ow@example.com", role="owner")  # clearance O, source graded S
+    resp = _grades_put(ow, {"docs": "O"})
+    assert _clearance_refused(resp) and resp.json()["required"] == "S"
+    assert _clearance_refused(ow.get(f"{BETA}/ontology/concepts"))
+    assert env.beta.get_source_grade(env.source.id)["confirmed"] == "S"
+    rows = env.accounts.list_audit(action="clearance.refused")
+    assert "confirm_source_grades" in {r["target"] for r in rows}
+
+
+def test_owner_may_change_grades_within_their_clearance(env):
+    ow = env.client("ow@example.com", role="owner")
+    _clear(env, "ow@example.com", "C")
+    assert _grades_put(ow, {"docs": "C"}).status_code == 200  # raise within clearance
+    assert _grades_put(ow, {"docs": "S"}).status_code == 200  # lower: current C <= clearance C
+    assert env.beta.get_source_grade(env.source.id)["confirmed"] == "S"
+    # raising above one's clearance is refused too
+    resp = _grades_put(ow, {"docs": "R"})
+    assert _clearance_refused(resp) and resp.json()["required"] == "R"
+
+
+def test_bulk_grade_request_with_one_forbidden_source_changes_nothing(env):
+    other = env.beta.add_source(name="notes", kind="documents", locator=LOC)
+    env.beta.confirm_source_grades({other.id: "C"}, by="seed")
+    ow = env.client("ow@example.com", role="owner")
+    _clear(env, "ow@example.com", "S")
+    resp = _grades_put(ow, {"docs": "O", "notes": "S"})  # notes is currently C
+    assert _clearance_refused(resp) and resp.json()["required"] == "C"
+    assert env.beta.get_source_grade(env.source.id)["confirmed"] == "S"
+    assert env.beta.get_source_grade(other.id)["confirmed"] == "C"
+
+
+def test_the_cli_actor_may_classify_any_source(env):
+    resp = env.client(None).put(
+        f"{BETA}/sources/grades",
+        json={"grades": {"docs": "O"}},
+        headers=internal_headers(env.settings),
+    )
+    assert resp.status_code == 200, resp.text

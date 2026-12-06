@@ -84,6 +84,22 @@ describe("Sources with grade", () => {
     expect(screen.getByRole("checkbox", { name: "Select a" })).not.toBeChecked()
   })
 
+  it("explains a clearance refusal when confirming grades", async () => {
+    const user = userEvent.setup()
+    mockFetch({
+      "GET /sources": { sources: GRADED },
+      "PUT /sources/grades": () =>
+        new Response(JSON.stringify({ error: "clearance", detail: "x", required: "R", clearance: "S" }),
+                     { status: 403, headers: { "content-type": "application/json" } }),
+    })
+    renderPage(<><SourcesPage /><Toaster /></>)
+    await user.click(await screen.findByRole("checkbox", { name: "Select b" }))
+    await user.click(screen.getByRole("button", { name: "Confirm detected grades" }))
+    const dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Confirm" }))
+    expect(await screen.findByText(/needs clearance Restricted/)).toBeInTheDocument()
+  })
+
   it("warns when the chosen grade is lower than the detected one", async () => {
     const user = userEvent.setup()
     mockFetch({ "GET /sources": { sources: GRADED } })

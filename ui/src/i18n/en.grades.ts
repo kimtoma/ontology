@@ -40,6 +40,7 @@ export const enGrades = {
   "sources.grade.done.one": "Confirmed the grade of {n} source",
   "sources.grade.done.other": "Confirmed the grades of {n} sources",
   "sources.grade.failed": "Could not confirm the grades",
+  "sources.grade.clearance": "Changing this grade needs clearance {grade}: ask someone cleared for it, or use the server's command line.",
   "sources.grade.choose": "Grade",
   "sourceSheet.description": "Why this source has its grade.",
   "sourceSheet.grade": "Grade",

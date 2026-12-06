@@ -42,6 +42,7 @@ export const koGrades: Record<keyof typeof enGrades, string> = {
   "sources.grade.done.one": "소스 {n}개의 등급을 확정했습니다",
   "sources.grade.done.other": "소스 {n}개의 등급을 확정했습니다",
   "sources.grade.failed": "등급을 확정하지 못했습니다",
+  "sources.grade.clearance": "이 등급을 바꾸려면 {grade} 열람 등급이 필요합니다. 해당 등급의 담당자에게 요청하거나 서버 명령줄을 사용하세요.",
   "sources.grade.choose": "등급",
   "sourceSheet.description": "이 소스가 이 등급인 이유입니다.",
   "sourceSheet.grade": "등급",

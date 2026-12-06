@@ -162,6 +162,29 @@ class ProjectContext:
     via: str = ""
     #: the request carries this installation's local key (the CLI): the machine administrator
     internal: bool = False
+    #: the signed-in user's clearance (an unknown one counts as ``O``: fail closed)
+    clearance: str = "O"
+    clearance_active: bool = False
+
+    def require_cleared_for(self, required: str) -> None:
+        """403 ``clearance`` unless the caller's clearance reaches *required* (never for the
+        CLI, nor with clearance off). Audited."""
+        from ontology import grades
+
+        if self.internal or not self.clearance_active:
+            return
+        if not grades.clearance_allows(self.clearance, required):
+            from ontology.web.api import ApiError
+
+            held = grades.CODES[grades.clearance_rank(self.clearance)]
+            self.audit_clearance_refusal(required, held, "confirm_source_grades")
+            raise ApiError(
+                403,
+                "clearance",
+                f"this needs clearance {required}: your clearance is {held}",
+                required=required,
+                clearance=held,
+            )
 
     @property
     def project(self) -> Project:
@@ -406,6 +429,8 @@ def resolve(
         via=actor.via,
         # the CLI: its key, or its in-process app (no sign-in state at all)
         internal=internal_caller(api, request) or getattr(request.app.state, "auth", None) is None,
+        clearance=getattr(actor.user, "clearance", None) or "O",
+        clearance_active=api.settings.clearance_enabled,
     )
     ctx.require("project.read")  # every request
     exempt = getattr(request.scope.get("endpoint"), CLEARANCE_EXEMPT_ATTR, False)
