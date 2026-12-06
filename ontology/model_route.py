@@ -130,6 +130,35 @@ def sources_grade(store: Any, *, project_id: str | None = None, confirmed: bool 
     return grades.max_grade(*[_effective(rows, s.id) for s in sources])
 
 
+def clearance_grade(store: Any, *, project_id: str | None = None) -> str:
+    """The grade a user's clearance is compared with: the highest of :func:`sources_grade`
+    (sources registered now, current grade) and, for EVERY snapshot the store still serves
+    (latest, published, any ``?revision=``), each source entry that is no longer registered
+    (the grade recorded in that snapshot, ``R`` when it recorded none). Deleting or replacing
+    a graded source therefore never opens the data already built from it; it stays locked as
+    long as any retained revision holds that source. A registered source covers an entry of
+    its name only when it existed when the snapshot was built (a NEW source under the name of
+    a removed one does not hide the old data); a missing or unparsable timestamp counts as
+    not covered. Entries are read whether or not the source was ``included`` (stricter)."""
+    from ontology.store.db import scoped
+
+    view = scoped(store, project_id)
+    sources = view.list_sources()
+    found = [sources_grade(store, project_id=project_id)]
+    created = {s.name: _parse_time(s.created_at) for s in sources}
+    for snap_created, entries in view.list_snapshot_sources():
+        built = _parse_time(snap_created)
+        for entry in entries:
+            made = created.get(str(entry.get("name", "")))
+            if built is not None and made is not None and made <= built:
+                continue
+            recorded = str(entry.get("grade") or "")
+            found.append(normalize(recorded) if recorded else grades.TOP)
+            if found[-1] == grades.TOP:
+                return grades.TOP
+    return grades.max_grade(*found)
+
+
 def project_grade(store: Any, settings: Settings, *, project_id: str | None = None) -> str:
     """The highest effective grade among the project's sources (:func:`sources_grade`).
     ``""`` (and no store query) when routing is off. With data grades off nothing is

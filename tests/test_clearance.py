@@ -659,3 +659,56 @@ def test_cli_create_takes_an_initial_clearance(cli_accounts):
     assert cli_accounts().by_email("m@example.com").clearance == "O"
     bad = runner.invoke(cli_app, ["user", "create", "z@example.com", "--clearance", "Q"])
     assert bad.exit_code == 2 and cli_accounts().by_email("z@example.com") is None
+
+
+# --- C1: deleting a graded source must not open the snapshots built from it ----------------------
+
+
+def _seed_snapshot(env, sources=None):
+    from ontology.ontology import model as merged
+    from tests.test_web_api import _snapshot
+
+    model = merged.build(env.settings.workspace, structured=[_snapshot()], base=env.settings.base_iri)
+    run = env.beta.create_run(kind="build", source_id=None)
+    env.beta.update_run(run.id, status="succeeded")
+    return env.beta.save_snapshot(run.id, model, sources=sources)
+
+
+def test_editor_deletes_graded_source_then_reads(env):
+    _seed_snapshot(env, sources=[{"name": "docs", "kind": "documents", "grade": "S"}])
+    ed = env.client("ed@example.com", role="editor")  # clearance O, project graded S
+    assert _clearance_refused(ed.get(f"{BETA}/ontology/concepts"))
+    assert ed.delete(f"{BETA}/sources/docs").status_code in (200, 204)
+    after = ed.get(f"{BETA}/ontology/concepts")
+    assert _clearance_refused(after) and after.json()["required"] == "S"
+    # the project list agrees, for the older revision too
+    assert _clearance_refused(ed.get(f"{BETA}/ontology/concepts?revision=1"))
+    row = {p["slug"]: p for p in ed.get(f"{API}/projects").json()["projects"]}["beta"]
+    assert row["grade"] == "S" and row["locked"] is True
+
+
+def test_deleted_source_without_a_recorded_grade_counts_as_restricted(env):
+    _seed_snapshot(env)  # sources without a grade
+    ed = env.client("ed@example.com", role="editor")
+    _clear(env, "ed@example.com", "C")
+    ed.delete(f"{BETA}/sources/docs")
+    after = ed.get(f"{BETA}/ontology/concepts")
+    assert _clearance_refused(after) and after.json()["required"] == "R"
+
+
+def test_a_new_source_under_a_deleted_name_does_not_hide_the_old_data(env):
+    _seed_snapshot(env, sources=[{"name": "docs", "kind": "documents", "grade": "S"}])
+    env.beta.delete_source(env.source.id)
+    again = env.beta.add_source(name="docs", kind="documents", locator=LOC)
+    env.beta.confirm_source_grades({again.id: "O"}, by="seed")
+    from ontology import model_route
+
+    assert model_route.clearance_grade(env.store, project_id=env.beta.id) == "S"
+
+
+def test_clearance_grade_ignores_registered_older_snapshot_entries(env):
+    from ontology import model_route
+
+    _seed_snapshot(env, sources=[{"name": "docs", "kind": "documents", "grade": "R"}])
+    # "docs" is registered (and existed when the snapshot was built): its CURRENT grade counts
+    assert model_route.clearance_grade(env.store, project_id=env.beta.id) == "S"

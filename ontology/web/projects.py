@@ -350,7 +350,7 @@ def project_clearance_refusal(api: Api, project_id: str, user: Any) -> tuple[str
     clearance = user.clearance if user is not None else "O"
     if grades.clearance_rank(clearance) >= grades.clearance_rank(grades.TOP):
         return None  # cleared for everything: no need to read the sources
-    required = model_route.sources_grade(api.store, project_id=project_id)
+    required = model_route.clearance_grade(api.store, project_id=project_id)
     if grades.clearance_allows(clearance, required):
         return None
     return required, grades.CODES[grades.clearance_rank(clearance)]
@@ -914,7 +914,7 @@ def _clearance_view(
     held = actor.user.clearance if actor.user is not None else "O"
 
     def view(project_id: str) -> dict[str, Any]:
-        grade = model_route.sources_grade(api.store, project_id=project_id)
+        grade = model_route.clearance_grade(api.store, project_id=project_id)
         return {"grade": grade, "locked": not internal and not grades.clearance_allows(held, grade)}
 
     return view

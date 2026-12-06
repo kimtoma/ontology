@@ -2693,6 +2693,18 @@ class Store:
             ).fetchall()
         return [_snapshot(r, None) for r in rows]
 
+    def list_snapshot_sources(
+        self, *, project_id: str | None = None
+    ) -> list[tuple[str, list[dict[str, Any]]]]:
+        """``(created_at, sources)`` of EVERY snapshot the project still holds, in one query
+        and without the models (clearance reads them on each request)."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT created_at, sources_json FROM ontology_snapshots WHERE project_id = ?",
+                (self._pid(project_id),),
+            ).fetchall()
+        return [(r["created_at"], json.loads(r["sources_json"] or "[]")) for r in rows]
+
     def _snapshot(self, revision: int | None, with_model: bool, pid: str) -> Snapshot | None:
         cols = (
             "project_id, revision, created_at, run_id, sources_json, counts_json, "
@@ -3094,6 +3106,9 @@ class ProjectStore:
 
     def list_snapshots(self, limit: int = 50) -> list[Snapshot]:
         return self.store.list_snapshots(limit, project_id=self.id)
+
+    def list_snapshot_sources(self) -> list[tuple[str, list[dict[str, Any]]]]:
+        return self.store.list_snapshot_sources(project_id=self.id)
 
     # --- leases -----------------------------------------------------------------------
 
