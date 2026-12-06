@@ -37,8 +37,9 @@ H=$(code http://127.0.0.1:7800/health)
 U=$(code http://127.0.0.1:7800/ui/)
 echo "RESULT /health: $H"
 echo "RESULT /ui/: $U"
-"$ONTO" doctor --skip-models 2>&1 | grep '^alembic ' | tee /tmp/alembic.txt
-grep -q ' OK ' /tmp/alembic.txt || { echo "RESULT migrations: FAIL (alembic not at head)"; exit 1; }
+"$ONTO" doctor --skip-models > /tmp/doctor3.txt 2>&1 || true
+grep '^alembic ' /tmp/doctor3.txt | tee /tmp/alembic.txt || true
+grep -q ' OK ' /tmp/alembic.txt || { cat /tmp/doctor3.txt; false; } || { echo "RESULT migrations: FAIL (alembic not at head)"; exit 1; }
 echo "RESULT alembic: $(cat /tmp/alembic.txt)"
 "$PREFIX/bin/onto-python" - <<'PY'
 import os, sqlite3
