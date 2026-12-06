@@ -1286,8 +1286,34 @@ for an address from many IPs can use up its hourly link quota; the user can stil
 with a password. The client IP is the peer address, or, from a loopback peer (the local
 gateway), the first `X-Forwarded-For` entry; no other header is trusted. A sign-in link works in two steps: opening `/auth/magic/<token>` only shows a
 "Continue to sign in" button (a mail scanner that prefetches the link does not use it up);
-the button posts the token to `POST /api/auth/magic`, which signs in. Single sign-on (OIDC)
-is planned; `ONTOLOGY_OIDC_*` is reserved.
+the button posts the token to `POST /api/auth/magic`, which signs in.
+
+#### Single sign-on (OpenID Connect)
+
+Set `ONTOLOGY_SSO=oidc` (needs `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_PUBLIC_URL`, https; plain
+http only on localhost) and register `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback` as the
+redirect URI at your identity provider. `GET /api/auth/sso/start?next=` sends the browser to the
+IdP (authorization code with PKCE S256, `state` and `nonce` kept server-side, single use,
+10 minutes); the callback verifies the ID token (RS256/ES256 signature from the IdP's JWKS,
+`iss`, `aud`, `exp`, `iat`, `nonce`; `email` present and `email_verified` true) and signs in.
+Any failure goes back to the login page with a generic error; the reason is only in the audit
+log (`login_failed`, `method: oidc`).
+
+| Variable | Meaning |
+| --- | --- |
+| `ONTOLOGY_SSO` | `off` (default), `oidc` or `saml` (SAML: a later release) |
+| `ONTOLOGY_OIDC_ISSUER` | Issuer URL; `<issuer>/.well-known/openid-configuration` must name exactly this issuer |
+| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | The client registered at the IdP (the secret never appears in settings, logs or answers) |
+| `ONTOLOGY_OIDC_SCOPES` | Default `openid email profile` (must include `openid`) |
+| `ONTOLOGY_SSO_DOMAINS` | Comma list of e-mail domains (exact match) whose first sign-in creates an account (no membership, clearance `O`, not admin, no password); empty = no automatic accounts |
+| `ONTOLOGY_SSO_LABEL` | Text of the login page's SSO button |
+| `ONTOLOGY_PASSWORD_LOGIN` | `on` (default) or `off` (only with SSO on): password, magic-link and invitation sign-in then answer 409 `password_login_off`; the CLI is unaffected |
+
+A person signs in as the user linked to their (issuer, subject); the first time, the account
+with the same e-mail address gets the identity linked (an account already linked to another
+subject is refused, never relinked), else an account is created for an allowed domain, else the
+sign-in is refused. Disabled users are refused. `GET /api/auth/me` carries
+`sso: {enabled, label}` and `password_login` only when SSO is on.
 
 In the web UI, a signed-out visitor lands on `/ui/login` (and returns to the page they asked
 for); invitation and reset links open `/ui/invite#token=...` to choose a password. The header's

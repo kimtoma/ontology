@@ -131,6 +131,37 @@ guard, which is what stops login CSRF):
 - The client IP is the socket peer, or the first `X-Forwarded-For` entry when the peer is
   loopback (the local gateway); no other header is trusted.
 
+**Single sign-on (OIDC)** (`web/sso.py`, routes in `web/auth.py`; `ONTOLOGY_SSO=oidc`
+needs accounts and `ONTOLOGY_PUBLIC_URL`, every redirect URL derives from it, never from
+request headers). `GET /api/auth/sso/start?next=` stores the flow state in `sso_states`
+(SHA-256 of the random `state` only, the `nonce`, the PKCE verifier, the sanitised `next`
+and the hash of a binding secret; single use, 10 minutes, pruned on use, at most 2,000 live)
+and answers 303 to the IdP with a short-lived `SameSite=Lax` binding cookie
+(`__Host-onto_sso` / `onto_sso`, no session in it) so a callback that did not start in this
+browser is refused (login CSRF). `GET /api/auth/sso/callback` takes the state first (used up
+whatever follows), checks the binding, exchanges the code with httpx (timeouts, no
+redirects, size cap, PKCE verifier, `client_secret_basic` unless discovery lists only
+`client_secret_post`) and verifies the ID token with pyjwt against the JWKS (cached with a TTL;
+one forced refresh on an unknown `kid`): `RS256`/`ES256` only (never `none`/`HS*`), `iss`
+exactly the configured issuer (discovery must name it too), `aud` = client id (`azp` must be
+the client id when present or when there are several audiences), `exp`, `iat` with 60 s
+leeway, `nonce`, `sub`, an `email` and `email_verified` the boolean `true`. `finish` maps the
+identity to a user: by (issuer, subject); else the account with that e-mail (case-insensitive)
+gets the identity linked (an account already linked to another subject is refused, never
+relinked); else an account is created when the part after the last `@` equals a domain in
+`ONTOLOGY_SSO_DOMAINS` (exact, no suffix match; no membership, clearance `O`, not admin, no
+password; audit `user.create`, `via: sso`); else refused; disabled users are refused. Success
+answers 200 with a tiny no-store page (strict CSP, no script) that navigates to `next` by a
+meta refresh, because the `SameSite=Strict` session cookie is not sent on a redirect chain
+that began at the IdP; every failure is a 303 to `/ui/login?error=sso` with the reason only in
+the audit row (`login_failed`, `method: oidc`) and one log line. Callback failures count
+against the login IP limit, `start` has its own (30 a minute). The access log drops the
+callback's query. With `ONTOLOGY_PASSWORD_LOGIN=off` the login, magic-link, invitation and
+password-change routes answer 409 `password_login_off`. `GET /api/auth/me` carries
+`sso: {enabled, label}` and `password_login` only when SSO is on. `sso.SSOProvider`
+(`begin(state, data) -> url`, `complete(params, data) -> Identity`) is the seam the SAML
+provider plugs into.
+
 Links point at `ONTOLOGY_PUBLIC_URL` (else the request's base URL); `onto doctor` warns
 when accounts are on and it is unset or not https. **Mail** (`web/mailer.py`, stdlib
 `smtplib`): `ONTOLOGY_SMTP_HOST`, `_PORT` (587, STARTTLS by default; 465 TLS),
@@ -661,6 +692,7 @@ the latest state.
 | `users` | Accounts: email (unique, case-insensitive, stored lower-cased), name, PBKDF2 `pw_hash` (NULL until a password is set), `is_admin`, `disabled_at`, `last_login_at`. Schema v22 adds `clearance` (`O`/`S`/`C`/`R`, `NOT NULL DEFAULT 'O'`; the migration sets every existing row to `R` once, a re-run keeps later changes; an unknown value reads as `O`) and `sso_issuer` / `sso_subject` (unique together where both are set; used by SSO). |
 | `sessions` | Sign-in sessions: the SHA-256 of the cookie id, user, created/expires/last-seen times (last seen written at most once a minute), IP and user agent. |
 | `login_tokens` | Single-use links (`magic`, `invite`, `reset`): SHA-256 only, expiry and `used_at`. |
+| `sso_states` | Schema v23: one row per started single sign-on (`id_hash` = SHA-256 of the state, `kind` `oidc`/`saml`, `data_json`, `created_at`, `expires_at`, `used_at`); single use, 10 minutes, pruned on use. |
 | `memberships` | A user's role in a project (`owner`, `editor`, `reviewer`, `viewer`); a project keeps at least one owner. |
 | `audit_log` | Who did what: time, user (NULL for the CLI), project, action, target, JSON detail and client IP. No foreign keys. |
 

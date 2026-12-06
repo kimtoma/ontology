@@ -457,3 +457,44 @@ def test_audit_record_and_filters(store, accounts):
     assert len(accounts.list_audit(limit=1)) == 1
     older = accounts.list_audit(before_id=rows[0]["id"])
     assert [r["action"] for r in older] == ["user.create", "login_ok"]
+
+
+# --- schema v23 and single sign-on identities -------------------------------------------
+
+
+def test_sso_states_are_single_use_hashed_and_expire(store):
+    accounts = Accounts(store)
+    accounts.sso_put_state("raw-state", "oidc", {"a": 1}, ttl=timedelta(minutes=10))
+    with store._conn() as conn:
+        rows = conn.execute("SELECT id_hash FROM sso_states").fetchall()
+    assert [r["id_hash"] for r in rows] == [acc.token_hash("raw-state")]
+    assert accounts.sso_take_state("raw-state", "saml") is None  # another kind, and used up
+    assert accounts.sso_take_state("raw-state", "oidc") is None
+    accounts.sso_put_state("s2", "oidc", {"a": 2}, ttl=timedelta(minutes=10))
+    assert accounts.sso_take_state("s2", "oidc") == {"a": 2}
+    assert accounts.sso_take_state("s2", "oidc") is None
+    accounts.sso_put_state("s3", "oidc", {}, ttl=timedelta(seconds=-5))
+    assert accounts.sso_take_state("s3", "oidc") is None
+    assert accounts.sso_take_state("", "oidc") is None
+    assert accounts.sso_take_state("x" * 500, "oidc") is None
+
+
+def test_sso_identity_is_unique_and_never_silently_relinked(store):
+    accounts = Accounts(store)
+    a = accounts.create_user("a@example.com")
+    b = accounts.create_user("b@example.com")
+    accounts.link_sso(a.id, "https://idp", "sub-a")
+    assert accounts.by_sso("https://idp", "sub-a").id == a.id
+    assert accounts.by_sso("https://idp", "other") is None
+    assert accounts.by_sso("https://other-idp", "sub-a") is None
+    with pytest.raises(AccountError) as taken:
+        accounts.link_sso(b.id, "https://idp", "sub-a")
+    assert taken.value.code == "sso_identity_taken"
+    with pytest.raises(AccountError) as again:
+        accounts.link_sso(a.id, "https://idp", "sub-new")
+    assert again.value.code == "sso_already_linked"
+    assert accounts.by_sso("https://idp", "sub-a").id == a.id
+    with pytest.raises(AccountError) as created:
+        accounts.create_user("c@example.com", sso_identity=("https://idp", "sub-a"))
+    assert created.value.code == "sso_identity_taken"
+    assert accounts.by_email("c@example.com") is None

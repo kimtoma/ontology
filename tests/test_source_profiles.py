@@ -441,13 +441,13 @@ def test_store_roundtrip_overwrite_and_cascade(store, tmp_path):
 
 
 def test_v20_database_upgrades_and_keeps_data(store, tmp_path):
-    assert MIGRATIONS[-1][0] == 22
+    assert MIGRATIONS[-1][0] == 23
     src = store.add_source(name="a", kind="files", locator="{}")
     with sqlite3.connect(tmp_path / "ontology.db") as conn:
         conn.execute("DROP TABLE source_profiles")
         conn.execute("DELETE FROM schema_version WHERE version >= 21")
-    assert store.migrate() == 22
-    assert store.migrate() == 22
+    assert store.migrate() == 23
+    assert store.migrate() == 23
     assert store.get_source("a").id == src.id
     assert store.get_source_profile(src.id) is None
     store.set_source_profile(src.id, {"tables": {}}, None)

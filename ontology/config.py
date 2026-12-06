@@ -14,6 +14,7 @@ import stat
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
@@ -562,15 +563,9 @@ def _tailscale_hosts(raw: str) -> tuple[str, ...]:
 AUTH_MODES = ("off", "accounts")
 #: ONTOLOGY_ARCHIVED_PLAYGROUND values (the first is the default).
 ARCHIVED_PLAYGROUND_MODES = ("allow", "deny")
-#: Reserved for single sign-on (not read yet): ONTOLOGY_OIDC_ISSUER,
-#: ONTOLOGY_OIDC_CLIENT_ID, ONTOLOGY_OIDC_CLIENT_SECRET, ONTOLOGY_OIDC_SCOPES
-#: (see ``ontology/web/auth.py``, ``OIDCProvider``).
-OIDC_RESERVED_VARS = (
-    "ONTOLOGY_OIDC_ISSUER",
-    "ONTOLOGY_OIDC_CLIENT_ID",
-    "ONTOLOGY_OIDC_CLIENT_SECRET",
-    "ONTOLOGY_OIDC_SCOPES",
-)
+#: ONTOLOGY_SSO values (the first is the default).
+SSO_MODES = ("off", "oidc", "saml")
+DEFAULT_OIDC_SCOPES = "openid email profile"
 SESSION_HOURS_MAX = 24 * 30
 
 
@@ -598,6 +593,79 @@ def _public_url(raw: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
         raise ValueError(f"ONTOLOGY_PUBLIC_URL must be an http(s) base URL, got {raw!r}")
     return value
+
+
+def _local_http(url: str) -> bool:
+    """Whether *url* is plain http on the local host (allowed for tests and the demo)."""
+    parts = urlsplit(url)
+    return parts.scheme == "http" and (parts.hostname or "") in ("127.0.0.1", "localhost", "::1")
+
+
+def _sso_url(name: str, raw: str) -> str:
+    value = raw.strip()
+    parts = urlsplit(value)
+    if (
+        not parts.netloc
+        or parts.query
+        or parts.fragment
+        or not (parts.scheme == "https" or _local_http(value))
+    ):
+        raise ValueError(f"{name} must be an https URL (http only on localhost), got {raw!r}")
+    return value
+
+
+def _sso_settings(env: dict[str, str], auth_mode: str, public_url: str) -> dict[str, Any]:
+    """The single sign-on settings, validated: SSO needs accounts and a public URL; the
+    password-login switch ``off`` is accepted only with SSO on."""
+    mode = _choice_env(env, "ONTOLOGY_SSO", SSO_MODES)
+    password_login = _bool_env("ONTOLOGY_PASSWORD_LOGIN", True)
+    out: dict[str, Any] = {
+        "sso_mode": mode,
+        "password_login": password_login,
+        "sso_domains": tuple(d.lstrip("@") for d in _csv_env(env.get("ONTOLOGY_SSO_DOMAINS", ""))),
+        "sso_label": env.get("ONTOLOGY_SSO_LABEL", "").strip()[:60],
+        "oidc_scopes": " ".join(
+            env.get("ONTOLOGY_OIDC_SCOPES", "").split() or DEFAULT_OIDC_SCOPES.split()
+        ),
+        "saml_idp_metadata": env.get("ONTOLOGY_SAML_IDP_METADATA", "").strip(),
+        "saml_entity_id": env.get("ONTOLOGY_SAML_ENTITY_ID", "").strip(),
+    }
+    if mode == "off":
+        if not password_login:
+            raise ValueError("ONTOLOGY_PASSWORD_LOGIN=off needs ONTOLOGY_SSO=oidc or saml")
+        out["oidc_issuer"] = env.get("ONTOLOGY_OIDC_ISSUER", "").strip()
+        out["oidc_client_id"] = env.get("ONTOLOGY_OIDC_CLIENT_ID", "").strip()
+        out["oidc_client_secret"] = env.get("ONTOLOGY_OIDC_CLIENT_SECRET", "")
+        return out
+    if auth_mode != "accounts":
+        raise ValueError("ONTOLOGY_SSO needs ONTOLOGY_AUTH=accounts")
+    if not public_url:
+        raise ValueError("ONTOLOGY_SSO needs ONTOLOGY_PUBLIC_URL (https, or http on localhost)")
+    if not (public_url.startswith("https://") or _local_http(public_url)):
+        raise ValueError(
+            f"ONTOLOGY_PUBLIC_URL must be https for single sign-on (http only on localhost), "
+            f"got {public_url!r}"
+        )
+    issuer = env.get("ONTOLOGY_OIDC_ISSUER", "").strip()
+    client_id = env.get("ONTOLOGY_OIDC_CLIENT_ID", "").strip()
+    secret = env.get("ONTOLOGY_OIDC_CLIENT_SECRET", "")
+    if mode == "oidc":
+        if not issuer:
+            raise ValueError("ONTOLOGY_OIDC_ISSUER is required when ONTOLOGY_SSO=oidc")
+        issuer = _sso_url("ONTOLOGY_OIDC_ISSUER", issuer)  # exact: a trailing / is part of it
+        if not client_id:
+            raise ValueError("ONTOLOGY_OIDC_CLIENT_ID is required when ONTOLOGY_SSO=oidc")
+        if not secret:
+            raise ValueError("ONTOLOGY_OIDC_CLIENT_SECRET is required when ONTOLOGY_SSO=oidc")
+        if "openid" not in out["oidc_scopes"].split():
+            raise ValueError("ONTOLOGY_OIDC_SCOPES must include openid")
+    else:
+        if not out["saml_idp_metadata"]:
+            raise ValueError("ONTOLOGY_SAML_IDP_METADATA is required when ONTOLOGY_SSO=saml")
+        if not out["saml_entity_id"]:
+            out["saml_entity_id"] = f"{public_url}/api/auth/sso/metadata"
+    out.update(oidc_issuer=issuer, oidc_client_id=client_id, oidc_client_secret=secret)
+    return out
 
 
 @dataclass(frozen=True)
@@ -686,6 +754,19 @@ class Settings:
     #: The public base URL login links point at (ONTOLOGY_PUBLIC_URL; empty = the
     #: request's own base URL), e.g. ``https://ontology.example.com``.
     public_url: str = ""
+    #: Single sign-on (ONTOLOGY_SSO: off | oidc | saml; needs accounts and a public URL).
+    sso_mode: str = "off"
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = field(default="", repr=False)
+    oidc_scopes: str = DEFAULT_OIDC_SCOPES
+    saml_idp_metadata: str = ""
+    saml_entity_id: str = ""
+    #: E-mail domains (exact match) whose first SSO sign-in creates an account (empty = none).
+    sso_domains: tuple[str, ...] = ()
+    sso_label: str = ""
+    #: Password, magic-link and invitation sign-in (ONTOLOGY_PASSWORD_LOGIN); off only with SSO.
+    password_login: bool = True
     #: Outgoing mail for login links (ONTOLOGY_SMTP_*); empty host = no mail.
     smtp_host: str = ""
     smtp_port: int = 587
@@ -711,6 +792,9 @@ class Settings:
         home = Path(home_raw).expanduser() if home_raw else REPO_ROOT / "data"
         exports_raw = env.get("ONTOLOGY_EXPORTS_DIR", "").strip()
         selection, origin = resolve_selection(env_file)
+        auth_mode = _choice_env(env, "ONTOLOGY_AUTH", AUTH_MODES)
+        public_url = _public_url(env.get("ONTOLOGY_PUBLIC_URL", ""))
+        sso = _sso_settings(env, auth_mode, public_url)
         return cls(
             home=home,
             exports_dir=Path(exports_raw).expanduser() if exports_raw else REPO_ROOT / "exports",
@@ -767,9 +851,10 @@ class Settings:
             else REPO_ROOT / "samples",
             tailscale_hosts=_tailscale_hosts(env.get("ONTOLOGY_TAILSCALE_HOSTS", "")),
             tailscale_logins=_csv_env(env.get("ONTOLOGY_TAILSCALE_LOGINS", "")),
-            auth_mode=_choice_env(env, "ONTOLOGY_AUTH", AUTH_MODES),
+            auth_mode=auth_mode,
             session_hours=_session_hours(),
-            public_url=_public_url(env.get("ONTOLOGY_PUBLIC_URL", "")),
+            public_url=public_url,
+            **sso,
             smtp_host=env.get("ONTOLOGY_SMTP_HOST", "").strip(),
             smtp_port=_int_env("ONTOLOGY_SMTP_PORT", 587),
             smtp_user=env.get("ONTOLOGY_SMTP_USER", "").strip(),
@@ -810,6 +895,11 @@ class Settings:
     @property
     def accounts_enabled(self) -> bool:
         return self.auth_mode == "accounts"
+
+    @property
+    def sso_enabled(self) -> bool:
+        """Single sign-on is on: accounts and ``ONTOLOGY_SSO`` oidc or saml."""
+        return self.accounts_enabled and self.sso_mode in ("oidc", "saml")
 
     @property
     def clearance_enabled(self) -> bool:

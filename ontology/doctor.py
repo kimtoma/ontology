@@ -705,11 +705,46 @@ def check_public_url(settings: Settings) -> Check | None:
     return Check(name, "OK", url)
 
 
+SSO_REMEDY = (
+    "check ONTOLOGY_OIDC_ISSUER (the IdP's discovery document must be reachable from here "
+    "and name exactly this issuer) and the ONTOLOGY_SSO_* settings in .env"
+)
+
+
+def check_sso(settings: Settings) -> Check | None:
+    """Single sign-on only: the configuration and, for OIDC, the IdP's discovery document
+    (reachable, same issuer, https endpoints)."""
+    if not settings.sso_enabled:
+        return None
+    name = "sso"
+    mode = settings.sso_mode
+    note = "" if settings.password_login else "; password sign-in is off"
+    if mode == "saml":
+        return Check(name, "OK", f"saml (SAML sign-in is configured){note}")
+
+    from ontology.web.sso import OIDCProvider, SSOError
+
+    try:
+        OIDCProvider(settings).discovery()
+    except SSOError as exc:
+        return Check(
+            name,
+            "WARN",
+            f"oidc {settings.oidc_issuer}: discovery failed ({exc.reason})",
+            SSO_REMEDY,
+        )
+    domains = ", ".join(settings.sso_domains) or "none (accounts are not created automatically)"
+    return Check(name, "OK", f"oidc {settings.oidc_issuer}; account domains: {domains}{note}")
+
+
 def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
     checks = [check_env_file()]
     public = check_public_url(settings)
     if public is not None:
         checks.append(public)
+    sso = _guard("sso", lambda: check_sso(settings) or Check("sso", "SKIP"), SSO_REMEDY)
+    if settings.sso_enabled:
+        checks.append(sso)
     checks += check_postgres(settings)
     checks += check_ports(settings)
     checks.append(

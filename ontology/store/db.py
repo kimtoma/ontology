@@ -624,6 +624,21 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # they keep seeing what they saw; a new user starts at ``O``) and the SSO identity
     # columns (:func:`_migrate_v22`).
     (22, lambda conn: _migrate_v22(conn)),
+    # Schema v23: single sign-on flow state (``sso_states``): one row per started sign-in,
+    # SHA-256 of the state only, single use (``used_at``), 10 minutes, pruned on use.
+    (
+        23,
+        """
+        CREATE TABLE IF NOT EXISTS sso_states (
+            id_hash TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT
+        )
+        """,
+    ),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration

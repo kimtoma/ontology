@@ -140,6 +140,9 @@ class User:
     has_password: bool
     #: the highest data grade the user may read (``O``/``S``/``C``/``R``); unknown = ``O``
     clearance: str = "O"
+    #: the linked single sign-on identity (issuer, subject), both None when not linked
+    sso_issuer: str | None = None
+    sso_subject: str | None = None
 
     @property
     def active(self) -> bool:
@@ -172,7 +175,8 @@ class Session:
 
 _USER_COLUMNS = (
     "id, email, name, is_admin, created_at, disabled_at, last_login_at, "
-    "pw_hash IS NOT NULL AS has_password, clearance"
+    "pw_hash IS NOT NULL AS has_password, clearance, "
+    "sso_issuer, sso_subject"
 )
 
 
@@ -187,6 +191,8 @@ def _user(row: Any) -> User:
         last_login_at=row["last_login_at"],
         has_password=bool(row["has_password"]),
         clearance=row["clearance"] if grades.valid(row["clearance"]) else "O",
+        sso_issuer=row["sso_issuer"] if "sso_issuer" in row.keys() else None,
+        sso_subject=row["sso_subject"] if "sso_subject" in row.keys() else None,
     )
 
 
@@ -206,6 +212,7 @@ class Accounts:
         is_admin: bool = False,
         password: str | None = None,
         clearance: str = "O",
+        sso_identity: tuple[str, str] | None = None,
     ) -> User:
         email = normalize_email(email)
         if not grades.valid(clearance):
@@ -219,11 +226,24 @@ class Accounts:
         try:
             with self.store._conn() as conn:
                 conn.execute(
-                    "INSERT INTO users (id, email, name, pw_hash, is_admin, created_at, clearance) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (user_id, email, name, pw_hash, int(is_admin), now_iso(), clearance),
+                    "INSERT INTO users (id, email, name, pw_hash, is_admin, created_at, clearance, "
+                    "sso_issuer, sso_subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        user_id,
+                        email,
+                        name,
+                        pw_hash,
+                        int(is_admin),
+                        now_iso(),
+                        clearance,
+                        *(sso_identity or (None, None)),
+                    ),
                 )
         except sqlite3.IntegrityError as exc:
+            if sso_identity is not None and self.by_sso(*sso_identity) is not None:
+                raise AccountError(
+                    "sso_identity_taken", "that sign-on identity is linked to another user"
+                ) from exc
             raise AccountError("user_exists", f"a user with email {email!r} exists") from exc
         return self._require(user_id)
 
@@ -243,6 +263,38 @@ class Accounts:
                 f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?", (value,)
             ).fetchone()
         return _user(row) if row else None
+
+    def by_sso(self, issuer: str, subject: str) -> User | None:
+        """The user linked to the sign-on identity (*issuer*, *subject*), exact match."""
+        if not issuer or not subject:
+            return None
+        with self.store._conn() as conn:
+            row = conn.execute(
+                f"SELECT {_USER_COLUMNS} FROM users WHERE sso_issuer = ? AND sso_subject = ?",
+                (issuer, subject),
+            ).fetchone()
+        return _user(row) if row else None
+
+    def link_sso(self, user_id: str, issuer: str, subject: str) -> User:
+        """Link the identity to the user, only when the user has none yet and nobody else
+        holds it (AccountError ``sso_identity_taken`` / ``sso_already_linked``)."""
+        if not issuer or not subject:
+            raise AccountError("invalid_sso_identity", "an issuer and a subject are required")
+        try:
+            with self.store._immediate() as conn:
+                changed = conn.execute(
+                    "UPDATE users SET sso_issuer = ?, sso_subject = ? WHERE id = ? "
+                    "AND sso_issuer IS NULL AND sso_subject IS NULL",
+                    (issuer, subject, user_id),
+                ).rowcount
+        except sqlite3.IntegrityError as exc:
+            raise AccountError(
+                "sso_identity_taken", "that sign-on identity is linked to another user"
+            ) from exc
+        if not changed:
+            self._require(user_id)
+            raise AccountError("sso_already_linked", "the user is linked to a sign-on identity")
+        return self._require(user_id)
 
     def list_users(self) -> list[User]:
         with self.store._conn() as conn:
@@ -498,6 +550,52 @@ class Accounts:
                 conn.execute("UPDATE users SET pw_hash = ? WHERE id = ?", (pw_hash, row["user_id"]))
             user_id = row["user_id"]
         return self.get(user_id)
+
+    # --- single sign-on flow state ----------------------------------------------------
+
+    def sso_put_state(self, raw: str, kind: str, data: dict[str, Any], *, ttl: timedelta) -> None:
+        """Keep the flow state of a started sign-in under SHA-256 of *raw* (expired rows
+        are pruned first)."""
+        now = _now()
+        with self.store._immediate() as conn:
+            conn.execute(
+                "DELETE FROM sso_states WHERE expires_at <= ? OR used_at IS NOT NULL",
+                (_iso(now),),
+            )
+            conn.execute(
+                "INSERT INTO sso_states (id_hash, kind, data_json, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (token_hash(raw), kind, json.dumps(data), _iso(now), _iso(now + ttl)),
+            )
+
+    def sso_live_states(self) -> int:
+        with self.store._conn() as conn:
+            return conn.execute(
+                "SELECT count(*) FROM sso_states WHERE used_at IS NULL AND expires_at > ?",
+                (now_iso(),),
+            ).fetchone()[0]
+
+    def sso_take_state(self, raw: str, kind: str) -> dict[str, Any] | None:
+        """Use the state *raw* (single use, atomic): its data, or None when it is unknown,
+        used, expired or of another kind. The row is gone afterwards."""
+        if not raw or len(raw) > 200:
+            return None
+        with self.store._immediate() as conn:
+            row = conn.execute(
+                "SELECT kind, data_json, used_at, expires_at FROM sso_states WHERE id_hash = ?",
+                (token_hash(raw),),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute("DELETE FROM sso_states WHERE id_hash = ?", (token_hash(raw),))
+            conn.execute("DELETE FROM sso_states WHERE expires_at <= ?", (now_iso(),))
+            if row["used_at"] is not None or row["expires_at"] <= now_iso() or row["kind"] != kind:
+                return None
+        try:
+            data = json.loads(row["data_json"])
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
 
     # --- memberships ------------------------------------------------------------------
 

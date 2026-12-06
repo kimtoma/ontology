@@ -1206,7 +1206,31 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 `X-Forwarded-For`의 첫 항목을 씁니다. 다른 헤더는 믿지 않습니다.
 로그인 링크는 두 단계입니다. `/auth/magic/<token>`을 열면 "로그인 계속" 버튼만 보이고(링크를
 미리 여는 메일 검사기가 링크를 써 버리지 않음), 버튼이 토큰을 `POST /api/auth/magic`으로 보내야
-로그인됩니다. SSO(OIDC)는 예정이며 `ONTOLOGY_OIDC_*`는 예약되어 있습니다.
+로그인됩니다.
+
+#### 싱글 사인온(OpenID Connect)
+
+`ONTOLOGY_SSO=oidc`로 켭니다(`ONTOLOGY_AUTH=accounts`와 https `ONTOLOGY_PUBLIC_URL` 필요, http는
+localhost만). IdP에는 리디렉션 URI로 `<ONTOLOGY_PUBLIC_URL>/api/auth/sso/callback`을 등록합니다.
+`GET /api/auth/sso/start?next=`가 브라우저를 IdP로 보내고(authorization code + PKCE S256,
+`state`와 `nonce`는 서버에 저장, 1회용, 10분), 콜백이 ID 토큰(IdP JWKS의 RS256/ES256 서명, `iss`,
+`aud`, `exp`, `iat`, `nonce`, `email`과 `email_verified` true)을 검증한 뒤 로그인합니다. 실패하면
+일반 오류로 로그인 화면에 돌아가며, 이유는 감사 로그(`login_failed`, `method: oidc`)에만 남습니다.
+
+| 변수 | 의미 |
+| --- | --- |
+| `ONTOLOGY_SSO` | `off`(기본), `oidc`, `saml`(SAML은 이후 버전) |
+| `ONTOLOGY_OIDC_ISSUER` | 발급자 URL. `<issuer>/.well-known/openid-configuration`이 정확히 같은 issuer를 가져야 합니다 |
+| `ONTOLOGY_OIDC_CLIENT_ID`, `ONTOLOGY_OIDC_CLIENT_SECRET` | IdP에 등록한 클라이언트(시크릿은 설정·로그·응답에 나오지 않음) |
+| `ONTOLOGY_OIDC_SCOPES` | 기본 `openid email profile`(`openid` 필수) |
+| `ONTOLOGY_SSO_DOMAINS` | 첫 로그인 때 계정을 만들 이메일 도메인 목록(쉼표, 정확히 일치; 멤버십 없음, 열람 등급 `O`, 관리자 아님, 비밀번호 없음). 비면 자동 생성 없음 |
+| `ONTOLOGY_SSO_LABEL` | 로그인 화면 SSO 버튼 문구 |
+| `ONTOLOGY_PASSWORD_LOGIN` | `on`(기본) 또는 `off`(SSO가 켜진 경우만): 비밀번호·로그인 링크·초대 로그인이 409 `password_login_off`로 답하며 CLI는 영향 없음 |
+
+사용자는 (issuer, subject)가 연결된 계정으로 로그인합니다. 처음이면 같은 이메일의 계정에 신원이
+연결되고(다른 subject가 이미 연결된 계정은 거부하며 다시 연결하지 않음), 없으면 허용된 도메인에
+한해 계정을 만들고, 아니면 로그인이 거부됩니다. 비활성 사용자는 거부됩니다. `GET /api/auth/me`는
+SSO가 켜진 때만 `sso: {enabled, label}`과 `password_login`을 돌려줍니다.
 
 웹 UI에서는 로그인하지 않은 방문자가 `/ui/login`으로 가고, 로그인 후 원래 페이지로 돌아갑니다.
 초대·재설정 링크는 `/ui/invite#token=...`에서 비밀번호를 정합니다. 사이드바 아래쪽 계정 메뉴에서 비밀번호

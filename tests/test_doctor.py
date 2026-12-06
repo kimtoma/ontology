@@ -426,3 +426,67 @@ def test_run_checks_lists_the_public_url_row_with_accounts_on(isolated_env, monk
     checks = doctor.run_checks(Settings.from_env(), skip_models=True)
     row = next(c for c in checks if c.name == "public url")
     assert row.status == "WARN"
+
+
+def test_sso_check_is_absent_when_sso_is_off(isolated_env, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_AUTH", "accounts")
+    assert doctor.check_sso(Settings.from_env()) is None
+
+
+def _sso_settings(monkeypatch, **extra):
+    env = {
+        "ONTOLOGY_AUTH": "accounts",
+        "ONTOLOGY_SSO": "oidc",
+        "ONTOLOGY_PUBLIC_URL": "https://onto.example.com",
+        "ONTOLOGY_OIDC_ISSUER": "https://idp.example.com",
+        "ONTOLOGY_OIDC_CLIENT_ID": "cid",
+        "ONTOLOGY_OIDC_CLIENT_SECRET": "s3cret-value",
+        **extra,
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return Settings.from_env()
+
+
+@pytest.mark.parametrize(
+    ("issuer_in_doc", "status"),
+    [
+        ("https://idp.example.com", "OK"),
+        ("https://evil.example.com", "WARN"),
+    ],
+)
+def test_sso_check_reads_the_discovery_document(isolated_env, monkeypatch, issuer_in_doc, status):
+    import httpx
+
+    from ontology.web import sso as sso_mod
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "issuer": issuer_in_doc,
+                "authorization_endpoint": "https://idp.example.com/a",
+                "token_endpoint": "https://idp.example.com/t",
+                "jwks_uri": "https://idp.example.com/k",
+            },
+        )
+
+    monkeypatch.setattr(sso_mod, "HTTP_TRANSPORT", httpx.MockTransport(handler))
+    check = doctor.check_sso(_sso_settings(monkeypatch))
+    assert check is not None and check.status == status
+    assert "s3cret-value" not in check.detail
+    if status == "WARN":
+        assert "ONTOLOGY_OIDC_ISSUER" in check.remedy
+
+
+def test_sso_check_warns_when_the_idp_is_unreachable(isolated_env, monkeypatch):
+    import httpx
+
+    from ontology.web import sso as sso_mod
+
+    def handler(request):
+        raise httpx.ConnectError("boom")
+
+    monkeypatch.setattr(sso_mod, "HTTP_TRANSPORT", httpx.MockTransport(handler))
+    check = doctor.check_sso(_sso_settings(monkeypatch))
+    assert check is not None and check.status == "WARN" and "discovery" in check.detail

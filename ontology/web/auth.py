@@ -62,6 +62,17 @@ cross-origin checks (``web/api.py``), which is what stops login CSRF.
     passwords count towards the caller's IP and (email, IP) limits (429), never another
     IP's failures.
 
+``GET /api/auth/sso/start?next=``, ``GET /api/auth/sso/callback`` (``ONTOLOGY_SSO=oidc``)
+    single sign-on (``web/sso.py``): ``start`` -> 303 to the IdP (the flow state is kept
+    server-side, SHA-256 only, single use, 10 minutes, and bound to the browser by a
+    short-lived ``SameSite=Lax`` cookie so a victim cannot be signed in with an attacker's
+    code); ``callback`` verifies everything, signs in and answers 200 with a tiny page that
+    navigates to the target (a ``SameSite=Strict`` cookie is not sent on a redirect chain
+    that began cross-site). Every failure -> 303 ``/ui/login?error=sso`` (reason only in
+    the audit row and one log line). With SSO off both answer 404 ``sso_off``. With
+    ``ONTOLOGY_PASSWORD_LOGIN=off`` the password, magic-link, invitation and password-change
+    routes answer 409 ``password_login_off``.
+
 ``GET /api/auth/me`` also lists ``permissions`` (``{slug: [permission, ...]}``, admins:
 every project) and ``installation_permissions`` (see ``web/projects.py``).
 
@@ -81,13 +92,15 @@ import hmac
 import ipaddress
 import logging
 import re
+import secrets
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
@@ -100,7 +113,8 @@ from ontology.config import (
     engine_api_key,
     host_name,
 )
-from ontology.store.accounts import PASSWORD_MAX, AccountError, Accounts, User
+from ontology.store.accounts import PASSWORD_MAX, AccountError, Accounts, User, token_hash
+from ontology.web import sso as sso_mod
 from ontology.web.mailer import Mailer
 
 if TYPE_CHECKING:  # pragma: no cover - api imports this module
@@ -131,10 +145,20 @@ EMAIL_FIELD_MAX = 320
 #: Where the browser goes after a magic link (and after a bad one).
 UI_HOME = "/ui/"
 UI_LOGIN_ERROR = "/ui/login?error=link"
+#: Where a refused single sign-on goes (a generic code: no detail leaks).
+UI_SSO_ERROR = "/ui/login?error=sso"
+#: The cookie binding a started single sign-on to the browser that started it (``Lax``: it
+#: must come back on the IdP's top-level redirect; it carries no session).
+SSO_COOKIE = "onto_sso"
+SSO_HOST_COOKIE = "__Host-onto_sso"
+#: ``start`` requests allowed per client IP within :data:`LOGIN_WINDOW_S`.
+SSO_START_LIMIT = 30
 #: The UI page an invitation / password-reset link opens; the token is in the fragment
 #: (never sent to a server, never in a Referer): ``/ui/invite#token=...&purpose=invite``.
 UI_INVITE = "/ui/invite"
 MAGIC_PATH_RE = re.compile(r"(/auth/magic/|/internal/)[^\s?\"/]+")
+#: ``/api/auth/sso/callback?code=...&state=...``: the query is dropped from access logs.
+SSO_CALLBACK_RE = re.compile(r"(/api/auth/sso/callback)\?[^\s\"]*")
 #: ``/internal/<ingest key>/ingest[/delete]``: the engine's ingestion callbacks.
 INTERNAL_INGEST_RE = re.compile(r"^/internal/([A-Za-z0-9_-]{1,128})(/ingest(?:/delete)?)$")
 #: Paths anyone may reach with accounts on (each checks what it needs itself): sign-in,
@@ -388,29 +412,6 @@ class MagicLinkProvider:
         return accounts.consume_token(raw, ("magic",))
 
 
-class OIDCProvider:
-    """Single sign-on (OpenID Connect) -- reserved, not implemented.
-
-    The planned flow: ``GET /auth/oidc/start`` redirects to the issuer's authorization
-    endpoint (``ONTOLOGY_OIDC_ISSUER`` discovery document, ``ONTOLOGY_OIDC_CLIENT_ID``,
-    ``ONTOLOGY_OIDC_SCOPES`` default ``openid email profile``) with ``state`` and a PKCE
-    challenge kept in a short-lived signed cookie; ``GET /auth/oidc/callback`` exchanges the
-    code (``ONTOLOGY_OIDC_CLIENT_SECRET``), verifies the ID token (issuer, audience,
-    nonce, signature from the JWKS), takes its verified ``email`` and signs in the active
-    user with that email exactly like :class:`PasswordProvider` does (same session cookie,
-    same audit entry with ``method: oidc``). No automatic account creation: an admin adds
-    the user first, as for passwords.
-    """
-
-    name = "oidc"
-
-    def authorization_url(self, *args: Any, **kwargs: Any) -> str:
-        raise NotImplementedError("single sign-on (OIDC) is not available yet")
-
-    def callback(self, *args: Any, **kwargs: Any) -> User | None:
-        raise NotImplementedError("single sign-on (OIDC) is not available yet")
-
-
 # --- service state ----------------------------------------------------------------------
 
 
@@ -438,6 +439,11 @@ class AuthService:
     magic_email: RateLimiter = field(
         default_factory=lambda: RateLimiter(MAGIC_EMAIL_LIMIT, MAGIC_EMAIL_WINDOW_S)
     )
+    sso_start: RateLimiter = field(
+        default_factory=lambda: RateLimiter(SSO_START_LIMIT, LOGIN_WINDOW_S)
+    )
+    #: the single sign-on provider (None: SSO off, or a mode not available in this build)
+    sso_provider: sso_mod.SSOProvider | None = None
     password: PasswordProvider = field(default_factory=PasswordProvider)
     magic: MagicLinkProvider = field(default_factory=MagicLinkProvider)
 
@@ -455,7 +461,7 @@ class AuthService:
 
     @property
     def magic_link_enabled(self) -> bool:
-        return self.enabled and self.mailer.enabled
+        return self.enabled and self.mailer.enabled and self.api.settings.password_login
 
     def base_url(self, request: Request | None = None) -> str:
         """Where links point: ``ONTOLOGY_PUBLIC_URL``, else the request's base URL,
@@ -483,6 +489,40 @@ class AuthService:
         if self.secure_cookie(request):
             return None
         return request.cookies.get(COOKIE) or None
+
+    def sso_cookie(self, request: Request) -> str | None:
+        """The binding cookie of a started single sign-on (the same naming rule as the
+        session cookie: a Secure request reads only the ``__Host-`` name)."""
+        raw = request.cookies.get(SSO_HOST_COOKIE)
+        if raw:
+            return raw
+        if self.secure_cookie(request):
+            return None
+        return request.cookies.get(SSO_COOKIE) or None
+
+    def set_sso_cookie(self, response: Response, request: Request, raw: str) -> None:
+        secure = self.secure_cookie(request)
+        response.set_cookie(
+            SSO_HOST_COOKIE if secure else SSO_COOKIE,
+            raw,
+            max_age=sso_mod.STATE_TTL_S,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=secure,
+        )
+
+    def clear_sso_cookie(self, response: Response, request: Request) -> None:
+        response.delete_cookie(
+            SSO_HOST_COOKIE, path="/", httponly=True, samesite="lax", secure=True
+        )
+        response.delete_cookie(
+            SSO_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=self.secure_cookie(request),
+        )
 
     def set_cookie(self, response: Response, request: Request, raw: str) -> None:
         secure = self.secure_cookie(request)
@@ -572,6 +612,9 @@ class AuthService:
             "magic_link_enabled": self.magic_link_enabled,
             "session_expires_at": actor.session_expires_at if actor else None,
         }
+        if settings.sso_enabled:  # absent otherwise: SSO off answers as it always did
+            body["sso"] = {"enabled": self.sso_provider is not None, "label": settings.sso_label}
+            body["password_login"] = settings.password_login
         from ontology.web.projects import (
             INSTALLATION_PERMISSIONS,
             PROJECT_PERMISSIONS,
@@ -671,6 +714,58 @@ def _accounts_on(auth: AuthService) -> None:
         raise ApiError(409, "accounts_off", "accounts are off (ONTOLOGY_AUTH=off)")
 
 
+def _password_login_on(auth: AuthService) -> None:
+    from ontology.web.api import ApiError
+
+    if not auth.api.settings.password_login:
+        raise ApiError(
+            409, "password_login_off", "password sign-in is off (ONTOLOGY_PASSWORD_LOGIN=off)"
+        )
+
+
+def _sso_provider(auth: AuthService) -> sso_mod.SSOProvider:
+    from ontology.web.api import ApiError
+
+    if not auth.api.settings.sso_enabled:
+        raise ApiError(404, "sso_off", "single sign-on is off")
+    if auth.sso_provider is None:
+        raise ApiError(503, "sso_unavailable", "single sign-on is not available")
+    return auth.sso_provider
+
+
+_SSO_TEXT = {
+    "en": ("Signing you in", "Continue"),
+    "ko": ("로그인 중", "계속"),
+}
+SSO_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+}
+
+
+def sso_done_page(target: str, lang: str) -> str:
+    """The 200 page the single sign-on callback serves: it navigates to *target* itself
+    (a meta refresh, no script: a same-site navigation sends the ``SameSite=Strict``
+    session cookie, a redirect that began at the IdP does not)."""
+    import html
+
+    title, button = _SSO_TEXT.get(lang, _SSO_TEXT["en"])
+    url = html.escape(target, quote=True)
+    return (
+        '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8">'
+        f'<meta http-equiv="refresh" content="0;url={url}">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{title}</title><style>body{{font-family:system-ui,sans-serif;display:grid;"
+        "place-items:center;min-height:90vh;margin:0 16px}</style></head><body><main>"
+        f'<p>{title}&hellip;</p><p><a href="{url}">{button}</a></p>'
+        "</main></body></html>"
+    )
+
+
 def _too_many(retry: int) -> JSONResponse:
     return JSONResponse(
         {"error": "too_many_attempts", "detail": "too many attempts: try again later"},
@@ -696,6 +791,7 @@ def build_router(api: Api) -> APIRouter:
     async def login(body: dict[str, Any], request: Request) -> Response:
         auth = service(request)
         _accounts_on(auth)
+        _password_login_on(auth)
         email = _str_field(body, "email", EMAIL_FIELD_MAX).strip().lower()
         password = _str_field(body, "password", PASSWORD_MAX)
         ip = client_ip(request)
@@ -760,6 +856,7 @@ def build_router(api: Api) -> APIRouter:
     ) -> dict[str, Any]:
         auth = service(request)
         _accounts_on(auth)
+        _password_login_on(auth)
         email = _str_field(body, "email", EMAIL_FIELD_MAX).strip().lower()
         answer = {
             "ok": True,
@@ -795,6 +892,7 @@ def build_router(api: Api) -> APIRouter:
         auth = service(request)
         if not auth.enabled:
             return RedirectResponse(UI_HOME, status_code=303)
+        _password_login_on(auth)
         if auth.accounts.peek_token(token, ("magic",)) is None:
             return RedirectResponse(UI_LOGIN_ERROR, status_code=303)
         return HTMLResponse(
@@ -814,6 +912,7 @@ def build_router(api: Api) -> APIRouter:
     async def redeem_magic(request: Request) -> Response:
         auth = service(request)
         _accounts_on(auth)
+        _password_login_on(auth)
         form = (request.headers.get("content-type") or "").startswith(
             "application/x-www-form-urlencoded"
         )
@@ -870,6 +969,7 @@ def build_router(api: Api) -> APIRouter:
 
         auth = service(request)
         _accounts_on(auth)
+        _password_login_on(auth)
         token = _str_field(body, "token", 200)
         password = _str_field(body, "password", PASSWORD_MAX)
         accounts = auth.accounts
@@ -904,6 +1004,7 @@ def build_router(api: Api) -> APIRouter:
 
         auth = service(request)
         _accounts_on(auth)
+        _password_login_on(auth)
         actor = require_user(request)
         assert actor.user is not None  # accounts mode: a signed-in actor is a user
         current = _str_field(body, "current", PASSWORD_MAX) if "current" in body else ""
@@ -934,22 +1035,113 @@ def build_router(api: Api) -> APIRouter:
         )
         return {"ok": True, "revoked_sessions": revoked}
 
+    def sso_refused(
+        auth: AuthService, request: Request, provider: sso_mod.SSOProvider, exc: sso_mod.SSOError
+    ) -> Response:
+        """Audit and log a refused sign-in (a short reason code, nothing from the IdP) and
+        send the browser to the login page with a generic code."""
+        ip = client_ip(request)
+        auth.accounts.record(
+            "login_failed",
+            user_id=exc.user_id,
+            target=exc.email[:200],
+            detail={"method": provider.kind, "reason": exc.reason},
+            ip=ip,
+        )
+        log.warning("sso sign-in refused (%s): %s", provider.kind, exc.reason)
+        response = RedirectResponse(UI_SSO_ERROR, status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        auth.clear_sso_cookie(response, request)
+        return response
+
+    @router.get("/api/auth/sso/start", include_in_schema=False)
+    def sso_start(request: Request, next: str | None = Query(None, max_length=2000)) -> Response:
+        auth = service(request)
+        provider = _sso_provider(auth)
+        retry, _ = reserve([(auth.sso_start, f"ip:{client_ip(request)}")])
+        if retry:
+            return _too_many(retry)
+        accounts = auth.accounts
+        if accounts.sso_live_states() >= sso_mod.STATE_LIVE_MAX:
+            return _too_many(30)
+        state, binding = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        data: dict[str, Any] = {"next": sso_mod.safe_next(next), "bind": token_hash(binding)}
+        try:
+            url = provider.begin(state, data)
+        except sso_mod.SSOError as exc:
+            return sso_refused(auth, request, provider, exc)
+        accounts.sso_put_state(
+            state, provider.kind, data, ttl=timedelta(seconds=sso_mod.STATE_TTL_S)
+        )
+        response = RedirectResponse(url, status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        auth.set_sso_cookie(response, request, binding)
+        return response
+
+    @router.get("/api/auth/sso/callback", include_in_schema=False)
+    def sso_callback(request: Request) -> Response:
+        auth = service(request)
+        provider = _sso_provider(auth)
+        ip = client_ip(request)
+        slots = [(auth.login_ip, f"ip:{ip}")]
+        retry, stamp = reserve(slots)
+        if retry:
+            return _too_many(retry)
+        params = {k: request.query_params[k] for k in request.query_params}
+        accounts = auth.accounts
+        try:
+            # the state is used up first: whatever follows, it cannot be replayed
+            data = accounts.sso_take_state(params.get("state", ""), provider.kind)
+            if data is None:
+                raise sso_mod.SSOError("state")
+            sent = auth.sso_cookie(request)
+            bound = data.get("bind")
+            if (
+                not sent
+                or not isinstance(bound, str)
+                or not hmac.compare_digest(token_hash(sent), bound)
+            ):
+                raise sso_mod.SSOError("binding")
+            identity = provider.complete(params, data)
+            user, how = sso_mod.finish(accounts, auth.api.settings, identity, ip=ip)
+            raw = auth.start_session(request, user)
+            if raw is None:  # disabled since the check above
+                raise sso_mod.SSOError("disabled", user_id=user.id, email=user.email)
+        except sso_mod.SSOError as exc:
+            return sso_refused(auth, request, provider, exc)
+        except Exception as exc:  # fail closed; the class only: messages may echo input
+            log.warning("sso sign-in failed unexpectedly: %s", type(exc).__name__)
+            return sso_refused(auth, request, provider, sso_mod.SSOError("internal"))
+        release(slots, stamp)
+        accounts.record(
+            "login_ok", user_id=user.id, detail={"method": provider.kind, "how": how}, ip=ip
+        )
+        accounts.purge_expired()
+        target = sso_mod.safe_next(str(data.get("next") or ""))
+        response = HTMLResponse(sso_done_page(target, _lang(request)), headers=SSO_PAGE_HEADERS)
+        auth.set_cookie(response, request, raw)
+        auth.clear_sso_cookie(response, request)
+        return response
+
     return router
 
 
 # --- logging ----------------------------------------------------------------------------
 
 
+def _redact(text: str) -> str:
+    return SSO_CALLBACK_RE.sub(r"\1?***", MAGIC_PATH_RE.sub(r"\1***", text))
+
+
 class RedactMagicLinks(logging.Filter):
-    """Drop the token from ``/auth/magic/<token>`` in uvicorn's access log lines."""
+    """Drop the token from ``/auth/magic/<token>`` and the code and state from the single
+    sign-on callback's query in uvicorn's access log lines."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
-            record.args = tuple(
-                MAGIC_PATH_RE.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
-            )
-        if isinstance(record.msg, str) and "/auth/magic/" in record.msg:
-            record.msg = MAGIC_PATH_RE.sub(r"\1***", record.msg)
+            record.args = tuple(_redact(a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = _redact(record.msg)
         return True
 
 
@@ -958,7 +1150,11 @@ _FILTER = RedactMagicLinks()
 
 def install(app: Any, api: Api) -> AuthService:
     """Mount the routes and put the :class:`AuthService` on ``app.state.auth``."""
-    auth = AuthService(api, mailer=Mailer.from_settings(api.settings))
+    auth = AuthService(
+        api,
+        mailer=Mailer.from_settings(api.settings),
+        sso_provider=sso_mod.make_provider(api.settings),
+    )
     app.state.auth = auth
     app.include_router(build_router(api))
     access = logging.getLogger("uvicorn.access")
