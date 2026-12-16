@@ -10,7 +10,7 @@ export const familyOf = (kind: string) => (kind === "documents" ? "documents" : 
 
 export const RUN_LABEL = labelTable({ build: "run.build", export: "run.export", apply: "run.apply" })
 export const STATUS_LABEL = labelTable({
-  pending: "status.pending", running: "status.running", succeeded: "status.succeeded",
+  pending: "status.pending", queued: "status.queued", running: "status.running", succeeded: "status.succeeded",
   failed: "status.failed", cancelled: "status.cancelled", skipped: "status.skipped",
 })
 export const STEP_LABEL = labelTable({

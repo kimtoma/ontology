@@ -424,18 +424,58 @@ def _up_containers(settings) -> None:
 
 
 @app.command()
-def up() -> None:
+def up(
+    role: str = typer.Option(
+        "all",
+        "--role",
+        help="all (default: service + backend, plus the worker in queue mode), api (service + "
+        "backend) or worker (service on 127.0.0.1 + backend + the worker loop).",
+    ),
+) -> None:
     """Start the upstream backend and the Ontology service in the background (and first
     the containers `onto init` started, from ONTOLOGY_COMPOSE_SERVICES)."""
-    from ontology.engine.supervisor import Supervisor, SupervisorError
+    from ontology.engine.supervisor import ROLES, Supervisor, SupervisorError
 
     settings = _settings()
+    if role not in ROLES:
+        _fail(f"--role must be one of {', '.join(ROLES)}, got {role!r}", code=2)
+    if role == "worker" and settings.run_mode != "queue":
+        _fail("the worker role needs ONTOLOGY_RUN_MODE=queue (and ONTOLOGY_STORE=postgres)", code=2)
     if settings.compose_services:
         _up_containers(settings)
     try:
-        Supervisor.from_settings(settings, echo=typer.echo).up()
+        Supervisor.from_settings(settings, echo=typer.echo, role=role).up()
     except SupervisorError as exc:
         _fail(str(exc))
+
+
+@app.command()
+def worker(
+    once: bool = typer.Option(
+        False,
+        "--once",
+        help="Run at most one queued run, then exit (also when the queue is empty or the "
+        "engine busy).",
+    ),
+    poll: float = typer.Option(2.0, "--poll", min=0.1, help="Seconds between looks at the queue."),
+) -> None:
+    """Run the queued builds, exports and applies of this installation (queue mode:
+    ONTOLOGY_STORE=postgres and ONTOLOGY_RUN_MODE=queue). SIGTERM finishes the current step,
+    marks the run failed (worker_stopped, resumable with `onto build --resume`) and exits 0."""
+    import threading
+
+    from ontology.engine import worker as worker_mod
+
+    settings = _settings()
+    try:
+        worker_mod.check_settings(settings)
+    except worker_mod.WorkerError as exc:
+        _fail(str(exc), code=2)
+    stop = threading.Event()
+    worker_mod.install_signal_handlers(stop)
+    typer.echo(f"worker started (poll {poll:g}s{', once' if once else ''})")
+    count = worker_mod.work(settings, once=once, poll=poll, stop=stop, echo=typer.echo)
+    typer.echo(f"worker stopped after {count} run(s)")
 
 
 @app.command(help=msg("help.down"))
@@ -712,6 +752,64 @@ def source_rm(
     _audit_to(store)("source.delete", target=src.name, detail={"drop_db": drop_db})
 
 
+def _build_queued(settings, store, source, resume: bool, no_cache: bool, started: float) -> None:
+    """``onto build`` in queue mode: queue the build, then follow it (status and log lines)
+    until a worker has run it."""
+    import time
+
+    from ontology.engine import runner
+    from ontology.store.shared import QueueBusy
+    from ontology.web import runlog
+
+    if no_cache:
+        _fail("--no-cache needs --local in queue mode: the worker's cache is not switched here")
+    root = _root_store(settings)
+    creator = _creator(store)
+    request = runner.request_of(
+        "build",
+        sources=list(source) if source else None,
+        resume=resume,
+        requester={
+            "actor": creator["created_by"],
+            "user_id": creator["created_by_user_id"],
+            "via": "cli",
+            "internal": True,
+        },
+        **creator,
+    )
+    try:
+        run = runner.enqueue(root, "build", request, project=store.id)
+    except QueueBusy as exc:
+        _fail(f"build not queued: {exc}", code=1)
+    _audit_to(store)(
+        "run.start", target=run.id, detail=_run_detail("build", sources=source, resume=resume)
+    )
+    typer.echo(f"build {run.id}: queued for a worker (onto worker); following it")
+    reader = runlog.open_reader(settings, root, run.id, 0)
+    last = ""
+    while True:
+        now = root.get_run(run.id)
+        if now is None:
+            _fail(f"build {run.id}: the run row is gone")
+        if now.status != last:
+            last = now.status
+            typer.echo(f"  status: {last}")
+        done = now.status not in ("pending", "queued", "running")
+        for _pos, raw in reader.read(done):
+            typer.echo(f"  {raw.decode('utf-8', errors='replace')}")
+        if done:
+            break
+        time.sleep(1.0)
+    elapsed = time.monotonic() - started
+    if now.status != "succeeded":
+        _fail(
+            f"build {run.id}: {now.status} in {elapsed:.1f}s"
+            + (f": {now.error}" if now.error else "")
+            + "\nretry: uv run onto build --resume"
+        )
+    typer.echo(f"build {run.id}: succeeded in {elapsed:.1f}s; next: uv run onto export")
+
+
 @app.command()
 def build(
     source: list[str] = typer.Option(
@@ -729,10 +827,17 @@ def build(
         help="Ask the model again for every call of this build: the service's LLM response "
         "cache is neither read nor written while it runs (also for the engine's calls).",
     ),
+    local: bool = typer.Option(
+        False,
+        "--local",
+        help="With ONTOLOGY_RUN_MODE=queue: run the build in this process instead of queueing "
+        "it for `onto worker`.",
+    ),
 ) -> None:
     """Build every registered source into one ontology snapshot: structured (load ->
     register -> ingest -> compile), documents (read -> extract -> consolidate), align to
-    the structured Terms, merge, snapshot."""
+    the structured Terms, merge, snapshot. With ONTOLOGY_RUN_MODE=queue the build is queued
+    for `onto worker` and followed until it ends (--local: run it here)."""
     import contextlib
     import time
 
@@ -744,6 +849,9 @@ def build(
     settings = _settings()
     store = _store(settings, write=True)
     started = time.monotonic()
+    if settings.run_mode == "queue" and not local:
+        _build_queued(settings, store, source, resume, no_cache, started)
+        return
     log_path = jobs.jobs_log_path(settings)
     jobs.setup_job_logging(settings, console=True)
     scope = no_cache_scope(settings.home) if no_cache else contextlib.nullcontext()

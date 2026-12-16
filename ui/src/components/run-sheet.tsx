@@ -256,7 +256,7 @@ export function RunSheet({ runId, onClose }: { runId: string | null; onClose: ()
 }
 
 function RunTimes({ live }: { live: Live }) {
-  const running = !live.ended && ["pending", "running"].includes(live.status)
+  const running = !live.ended && ["pending", "queued", "running"].includes(live.status)
   const now = useNow(running)
   const total = runSeconds(live.run, live.steps, running ? now : undefined)
   const t = useT()
@@ -326,7 +326,7 @@ function RunSheetBody({ runId }: { runId: string }) {
         {!live && !error && <Skeleton className="h-6 w-2/3" />}
         {live && (
           <>
-            <StepList steps={live.steps} ended={live.ended || !["pending", "running"].includes(live.status)} />
+            <StepList steps={live.steps} ended={live.ended || !["pending", "queued", "running"].includes(live.status)} />
             <p id="live-progress" className="text-xs text-muted-foreground tabular-nums" role="status" aria-live="polite">
               {progressText(live.progress)}
             </p>

@@ -79,6 +79,7 @@ const enCore = {
   "run.build": "Build",
   "run.export": "Export",
   "status.pending": "Pending",
+  "status.queued": "Queued",
   "status.running": "Running",
   "status.succeeded": "Succeeded",
   "status.failed": "Failed",

@@ -75,6 +75,7 @@ const koCore = {
   "run.build": "빌드",
   "run.export": "내보내기",
   "status.pending": "대기",
+  "status.queued": "대기 중",
   "status.running": "실행 중",
   "status.succeeded": "성공",
   "status.failed": "실패",

@@ -31,7 +31,7 @@ export function modelsReady(status: ServiceStatus): boolean {
   return up && chatOk && ollamaOk
 }
 
-export const isActiveRun = (r: Run) => r.status === "running" || r.status === "pending"
+export const isActiveRun = (r: Run) => r.status === "running" || r.status === "pending" || r.status === "queued"
 
 /** The latest build run (runs come newest first). */
 export function latestRun(runs: Run[] | undefined, kind: "build" | "export"): Run | undefined {

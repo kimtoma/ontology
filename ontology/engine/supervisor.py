@@ -128,7 +128,15 @@ def child_env(settings: Settings, base: dict[str, str] | None = None) -> dict[st
     return env
 
 
-def build_specs(settings: Settings) -> list[ProcessSpec]:
+#: ``onto up --role``: ``all`` (service + backend, and the worker in queue mode), ``api``
+#: (service + backend) or ``worker`` (service on 127.0.0.1 + backend + the worker loop).
+ROLES: tuple[str, ...] = ("all", "api", "worker")
+WORKER_NAME = "worker"
+
+
+def build_specs(settings: Settings, role: str | None = "all") -> list[ProcessSpec]:
+    """The processes of *role*. ``None`` is "whatever may be running" (``down``,
+    ``status``): the worker is included in queue mode, or when its pid file exists."""
     env = child_env(settings)
     backend_app = "auto_ontology.server.__main__:create_app"
     service_app = "ontology.web.app:app"
@@ -174,7 +182,31 @@ def build_specs(settings: Settings) -> list[ProcessSpec]:
     )
     # The service starts first: it serves /v1/* (the ollama profile's chat endpoint) and
     # /health/live without needing the backend; `down` stops in reverse order.
-    return [service, backend]
+    specs = [service, backend]
+    with_worker = (
+        role == "worker"
+        or (role == "all" and settings.run_mode == "queue")
+        or (role is None and (settings.run_mode == "queue" or _worker_pid_file(settings).exists()))
+    )
+    if with_worker:
+        # no port and no health URL: it is healthy while it runs (it records a heartbeat in
+        # the store that `onto doctor` reads)
+        specs.append(
+            ProcessSpec(
+                name=WORKER_NAME,
+                argv=[sys.executable, "-m", "ontology", "worker"],
+                cwd=REPO_ROOT,
+                port=0,
+                health_urls=(),
+                match="ontology worker",
+                env=env,
+            )
+        )
+    return specs
+
+
+def _worker_pid_file(settings: Settings) -> Path:
+    return settings.run_dir / f"{WORKER_NAME}.pid"
 
 
 # --- process helpers -------------------------------------------------------------
@@ -345,8 +377,10 @@ class Supervisor:
         self._procs: dict[int, subprocess.Popen] = {}
 
     @classmethod
-    def from_settings(cls, settings: Settings, **kwargs) -> Supervisor:
-        return cls(settings.run_dir, settings.logs_dir, build_specs(settings), **kwargs)
+    def from_settings(cls, settings: Settings, *, role: str | None = None, **kwargs) -> Supervisor:
+        """The supervisor of *role* (``up`` passes it); None = every process that may run
+        (``down``, ``status``)."""
+        return cls(settings.run_dir, settings.logs_dir, build_specs(settings, role), **kwargs)
 
     def spec(self, name: str) -> ProcessSpec:
         for spec in self.specs:
@@ -400,7 +434,7 @@ class Supervisor:
 
     # start / wait / stop
     def _spawn(self, spec: ProcessSpec) -> subprocess.Popen:
-        if port_in_use(spec.port):
+        if spec.port and port_in_use(spec.port):
             holders = listening_pids(spec.port)
             raise SupervisorError(
                 f"{spec.name}: port {spec.port} is already in use by another process "
@@ -468,6 +502,14 @@ class Supervisor:
         should_abort: Callable[[], bool] = lambda: False,
     ) -> None:
         deadline = deadline or time.monotonic() + self.ready_timeout
+        if not spec.health_urls:
+            # no endpoint to probe (the worker): healthy when it is still alive after a moment
+            time.sleep(min(self.ready_timeout, 2.0))
+            if not self._alive(pid):
+                raise SupervisorError(
+                    f"{spec.name} (pid {pid}) exited right after it started. "
+                    f"Last log lines from {self.log_path(spec)}:\n{tail(self.log_path(spec))}"
+                )
         for url in spec.health_urls:
             while not self.probe(url):
                 if should_abort():
@@ -577,7 +619,7 @@ def format_status(rows: Iterable[ProcessStatus]) -> str:
         (
             r.name,
             str(r.pid) if r.pid else "-",
-            str(r.port),
+            str(r.port) if r.port else "-",
             "yes" if r.healthy else "no",
             str(r.log_path),
         )

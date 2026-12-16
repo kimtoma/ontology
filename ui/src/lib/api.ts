@@ -88,7 +88,7 @@ export const NETWORK_HINT = "Cannot reach the Ontology service (uv run onto up)"
 /** files / database = structured sources; documents = unstructured. */
 export type SourceKind = "files" | "database" | "documents"
 export type RunKind = "build" | "export" | "apply"
-export type RunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled" | "skipped"
+export type RunStatus = "pending" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped"
 
 export interface RunRef {
   id: string

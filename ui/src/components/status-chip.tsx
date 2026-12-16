@@ -11,6 +11,7 @@ const TONE: Record<string, string> = {
   running: "border-blue-400 bg-blue-100 text-blue-900",
   cancelled: "border-amber-400 bg-amber-100 text-amber-900",
   pending: "border-border bg-muted text-muted-foreground",
+  queued: "border-border bg-muted text-muted-foreground",
   skipped: "border-border bg-muted text-muted-foreground",
 }
 
@@ -20,6 +21,7 @@ const ICON: Record<string, typeof CheckCircle2> = {
   running: Loader2,
   cancelled: MinusCircle,
   pending: CircleDashed,
+  queued: CircleDashed,
   skipped: MinusCircle,
 }
 

@@ -727,6 +727,28 @@ def check_store(settings: Settings) -> Check:
     )
 
 
+def check_worker(settings: Settings) -> Check:
+    """Queue mode (``ONTOLOGY_RUN_MODE=queue``): a worker beat in the last two minutes. A
+    worker records one in ``store_meta`` every 30 s; without any, queued runs stay queued."""
+    from ontology.store.db import Store
+    from ontology.store.shared import WORKER_SEEN_TTL_S
+
+    remedy = "uv run onto up --role worker (or `uv run onto worker` on a worker node)"
+    store = Store.for_settings(settings)
+    age = store.worker_seen_age()
+    queued = len(store.queued_runs())
+    if age is None or age > WORKER_SEEN_TTL_S:
+        seen = "no worker has ever reported" if age is None else f"last seen {age:.0f}s ago"
+        waiting = f"; {queued} queued run(s) wait" if queued else ""
+        return Check(
+            "worker",
+            "WARN",
+            f"{seen}: runs will stay queued{waiting}",
+            remedy,
+        )
+    return Check("worker", "OK", f"last seen {age:.0f}s ago; {queued} queued run(s)")
+
+
 def check_shared_dir(settings: Settings) -> Check | None:
     """Shared mode only (``ONTOLOGY_STORE=postgres``): the directory for uploads, exports and
     reports exists and is writable, and ``<home>/run`` (grade, cache-bypass and replay
@@ -920,6 +942,10 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
                 lambda: check_shared_dir(settings) or Check("shared dir", "SKIP"),
                 "uv run onto doctor",
             )
+        )
+    if settings.run_mode == "queue":
+        checks.append(
+            _guard("worker", lambda: check_worker(settings), "uv run onto up --role worker")
         )
     checks.append(_guard("projects", lambda: check_projects(settings), "uv run onto doctor"))
     checks.append(
