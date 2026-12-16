@@ -287,9 +287,7 @@ class Api:
     @property
     def store(self) -> Store:
         if self._store is None:
-            self._store = Store.for_home(
-                self.settings.home, default_project_slug=self.settings.workspace
-            )
+            self._store = Store.for_settings(self.settings)
         return self._store
 
     def project(self, ref: str | None = None) -> ProjectStore:

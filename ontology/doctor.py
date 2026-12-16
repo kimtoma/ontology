@@ -183,7 +183,7 @@ def check_upstream_connections(settings: Settings) -> Check:
     """Upstream connections to a dropped ``ontology_src_*`` database (or that no
     registered source owns): one dead connection makes every ingest time out."""
     from ontology.engine.client import BackendClient
-    from ontology.store.db import Store, home_db_path
+    from ontology.store.db import Store
     from ontology.structured.remove import (
         PRUNE_COMMAND,
         backend_is_ours,
@@ -195,12 +195,7 @@ def check_upstream_connections(settings: Settings) -> Check:
         return Check(name, "SKIP", "services not running (`uv run onto up`)")
     import psycopg
 
-    db = home_db_path(settings.home)
-    store = (
-        Store.for_home(settings.home, default_project_slug=settings.workspace)
-        if db.is_file()
-        else None
-    )
+    store = Store.for_settings(settings) if Store.exists_for_settings(settings) else None
     try:
         with BackendClient(settings.backend_url, timeout=10.0) as client:
             orphans = find_orphan_connections(settings, store, client)
@@ -662,17 +657,80 @@ def check_embed(settings: Settings) -> Check:
 def project_summary(settings: Settings) -> str | None:
     """``N project(s): default (default), beta, ... (+M archived)`` from the store, or None
     when there is no store yet (never creates one)."""
-    from ontology.store.db import Store, home_db_path
+    from ontology.store.db import Store
 
-    if not home_db_path(settings.home).is_file():
+    if not Store.exists_for_settings(settings):
         return None
-    store = Store.for_home(settings.home, default_project_slug=settings.workspace)
+    store = Store.for_settings(settings)
     projects = store.list_projects(include_archived=True)
     live = [p for p in projects if not p.archived]
     names = [f"{p.slug} (default)" if p.id == store.default_project_id else p.slug for p in live]
     archived = len(projects) - len(live)
     text = f"{len(live)} project(s): {', '.join(names)}"
     return text + (f" (+{archived} archived)" if archived else "")
+
+
+#: The SQLite library version the store's SQL needs (``INSERT ... RETURNING``).
+SQLITE_MIN_VERSION = (3, 35, 0)
+
+
+def check_store(settings: Settings) -> Check:
+    """Which store this installation uses (``ONTOLOGY_STORE``), whether it is reachable and
+    its schema version; for SQLite also that the library is new enough for ``RETURNING``."""
+    import sqlite3
+
+    from ontology.store.backend import PostgresBackend, backend_for
+    from ontology.store.db import home_db_path
+
+    path = home_db_path(settings.home)
+    backend = backend_for(settings, path)
+    if isinstance(backend, PostgresBackend):
+        target = (
+            f"postgres {settings.postgres_user}@{settings.postgres_host}:"
+            f"{settings.postgres_port}/{settings.postgres_database} schema {backend.schema}"
+        )
+        try:
+            if not backend.exists(timeout=5.0):
+                return Check(
+                    "store", "WARN", f"{target}: no schema yet", "uv run onto setup (creates it)"
+                )
+            with backend.pool.connection(timeout=5.0) as raw:
+                version = raw.execute("SELECT max(version) FROM schema_version").fetchone()[0]  # type: ignore[index]
+        except Exception as exc:  # noqa: BLE001
+            first = (str(exc).splitlines() or [type(exc).__name__])[0][:120]
+            return Check(
+                "store",
+                "FAIL",
+                f"{target}: not reachable ({first})",
+                "start Postgres, e.g. `docker compose up -d`, or unset ONTOLOGY_STORE",
+            )
+        return Check("store", "OK", f"{target}, schema v{version}")
+    have = tuple(int(p) for p in sqlite3.sqlite_version.split(".")[:3])
+    if have < SQLITE_MIN_VERSION:
+        need = ".".join(map(str, SQLITE_MIN_VERSION))
+        return Check(
+            "store",
+            "FAIL",
+            f"sqlite {sqlite3.sqlite_version} is older than {need} (INSERT ... RETURNING)",
+            "use a Python build linked against SQLite 3.35 or newer (e.g. `uv python install`)",
+        )
+    if not path.is_file():
+        return Check("store", "SKIP", f"sqlite {path}: no store yet (`uv run onto setup`)")
+    try:
+        version = _store_schema_version(settings)
+    except Exception as exc:  # noqa: BLE001
+        return Check(
+            "store", "FAIL", f"sqlite {path}: {type(exc).__name__}: {exc}", "check the file"
+        )
+    return Check(
+        "store", "OK", f"sqlite {path} (library {sqlite3.sqlite_version}), schema v{version}"
+    )
+
+
+def _store_schema_version(settings: Settings) -> int:
+    from ontology.store.db import Store
+
+    return Store.for_settings(settings).schema_version()
 
 
 def check_projects(settings: Settings) -> Check:
@@ -804,6 +862,7 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
             "uv run onto tools prune-connections",
         )
     )
+    checks.append(_guard("store", lambda: check_store(settings), "uv run onto doctor"))
     checks.append(_guard("projects", lambda: check_projects(settings), "uv run onto doctor"))
     checks.append(
         _guard(

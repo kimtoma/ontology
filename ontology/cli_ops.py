@@ -2148,7 +2148,7 @@ def _accounts(settings: Any) -> Any:
     from ontology.store.accounts import Accounts
     from ontology.store.db import Store
 
-    return Accounts(Store.for_home(settings.home, default_project_slug=settings.workspace))
+    return Accounts(Store.for_settings(settings))
 
 
 def _cli_record(accounts: Any, action: str, **kw: Any) -> None:

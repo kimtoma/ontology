@@ -419,6 +419,7 @@ class PostgresBackend:
             password=settings.postgres_password,
             database=settings.postgres_database,
             schema=schema,
+            pool_size=settings.store_pool,
         )
 
     @contextmanager
@@ -485,6 +486,11 @@ class PostgresBackend:
             )
         return int(version)
 
+    def exists(self, *, timeout: float = 30.0) -> bool:
+        """Has the baseline been created (reads only; never creates the schema)?"""
+        with self.pool.connection(timeout=timeout) as raw:
+            return raw.execute("SELECT to_regclass('schema_version')").fetchone()[0] is not None  # type: ignore[index]
+
     def drop_schema(self) -> None:
         """Test helper: drop this backend's schema (refuses anything but ``onto_store_*``)."""
         if self.schema == PG_SCHEMA:
@@ -509,5 +515,7 @@ Backend = SqliteBackend | PostgresBackend
 def backend_for(settings: Settings, path: Path) -> Backend:
     """The backend ``ONTOLOGY_STORE`` selects (*path*: the SQLite file)."""
     if settings.store_backend == "postgres":
-        return PostgresBackend.from_settings(settings)
+        # ONTOLOGY_STORE_SCHEMA: tests only (any onto_store* name); the product uses onto_store
+        schema = os.environ.get("ONTOLOGY_STORE_SCHEMA", "").strip() or PG_SCHEMA
+        return PostgresBackend.from_settings(settings, schema=schema)
     return SqliteBackend(path)

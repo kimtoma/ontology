@@ -1751,6 +1751,16 @@ class Store:
             backend=backend_for(settings, path),
         )
 
+    @staticmethod
+    def exists_for_settings(settings: Settings) -> bool:
+        """Is there a store to open (never creates one): the SQLite file, or the Postgres
+        store schema with its baseline."""
+        path = home_db_path(settings.home)
+        backend = backend_for(settings, path)
+        if isinstance(backend, PostgresBackend):
+            return backend.exists()
+        return path.is_file()
+
     def _read_default_project_id(self) -> str:
         try:
             with self._conn() as conn:

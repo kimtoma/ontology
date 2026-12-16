@@ -1028,6 +1028,8 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `ONTOLOGY_DEBUG` | `0` | `1`이면 예상하지 못한 CLI 오류의 전체 트레이스백을 출력합니다. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | 벡터 테이블 설정을 감싸는 Postgres 권고 잠금(advisory lock)의 최대 대기 시간. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | SQLite 저장소 잠금의 최대 총 대기 시간. |
+| `ONTOLOGY_STORE` | `sqlite` | `sqlite`는 저장소를 `<home>/ontology.db`에 두고, `postgres`는 카탈로그 데이터베이스의 `onto_store` 스키마에 둡니다(기존 저장소는 `onto store migrate --to postgres`로 옮깁니다). |
+| `ONTOLOGY_STORE_POOL` | `10` | 프로세스 하나가 저장소용으로 유지하는 Postgres 연결의 최대 수(`ONTOLOGY_STORE=postgres`일 때만). |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres 서버. 다른 서버 옆에 동봉된 Postgres를 띄울 때 `init`이 포트(55432 또는 그다음 빈 포트)를 씁니다. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres 자격 증명. 이 사용자에게 데이터베이스 생성 권한이 있어야 합니다. |
 | `POSTGRES_DATABASE` | `ontology` | 카탈로그 데이터베이스. 소스 데이터베이스 이름은 `ontology_src_<source>`이며, Ontology는 다른 이름을 모두 거부합니다. 카탈로그 이름은 `ontology_src_`로 시작할 수 없으며(소스 데이터베이스용으로 예약), 그런 값은 설정을 읽을 때 거부됩니다. |

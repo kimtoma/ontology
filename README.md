@@ -1103,6 +1103,8 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_DEBUG` | `0` | `1` prints full tracebacks for unexpected CLI errors. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | Maximum wait for the Postgres advisory lock around vector-table setup. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | Maximum total wait for a SQLite store lock. |
+| `ONTOLOGY_STORE` | `sqlite` | `sqlite` keeps the store in `<home>/ontology.db`; `postgres` keeps it in the `onto_store` schema of the catalog database (move an existing store with `onto store migrate --to postgres`). |
+| `ONTOLOGY_STORE_POOL` | `10` | Most Postgres connections one process keeps for the store (only with `ONTOLOGY_STORE=postgres`). |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres server. `init` sets the port (55432 or the next free one) when it starts the bundled Postgres beside another server. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres credentials; this user needs permission to create databases. |
 | `POSTGRES_DATABASE` | `ontology` | Catalog database. Source databases are `ontology_src_<source>`; Ontology refuses any other name. The catalog name may not start with `ontology_src_` (reserved for source databases); such a value is refused when settings load. |

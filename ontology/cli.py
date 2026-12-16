@@ -955,6 +955,7 @@ def _tracked(view, detail: dict):
         lambda run_id: audit("run.start", target=run_id, detail=detail),
         lambda: False,
         is_top_step,
+        backend=root_store(view)._backend,
     )
 
 

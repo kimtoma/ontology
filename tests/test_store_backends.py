@@ -626,3 +626,80 @@ if __name__ == "__main__":
     _, _, locations = inventory()
     for name, sites in sorted(locations.items()):
         print(f"\n{name}: " + ", ".join(sites[:40]))
+
+
+# --- selection and doctor ---------------------------------------------------------
+
+
+def _pg_env(monkeypatch, tmp_path, schema):
+    monkeypatch.setenv("ONTOLOGY_STORE", "postgres")
+    monkeypatch.setenv("ONTOLOGY_STORE_SCHEMA", schema)
+    monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("POSTGRES_HOST", PG_HOST)
+    monkeypatch.setenv("POSTGRES_PORT", str(PG_PORT))
+    monkeypatch.setenv("POSTGRES_USER", "ontology")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "")
+    monkeypatch.setenv("POSTGRES_DATABASE", "ontology")
+
+
+def test_pool_size_setting(monkeypatch):
+    from ontology.config import Settings
+
+    assert Settings.from_env().store_pool == 10
+    monkeypatch.setenv("ONTOLOGY_STORE_POOL", "3")
+    assert Settings.from_env().store_pool == 3
+
+
+def test_doctor_store_check_sqlite(tmp_path, monkeypatch):
+    from ontology.config import Settings
+    from ontology.doctor import check_store
+
+    monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "home"))
+    settings = Settings.from_env()
+    assert check_store(settings).status == "SKIP"
+    assert not Store.exists_for_settings(settings)
+    Store.for_settings(settings)
+    check = check_store(settings)
+    assert check.status == "OK" and "sqlite" in check.detail and "schema v24" in check.detail
+    assert Store.exists_for_settings(settings)
+
+
+def test_doctor_store_check_flags_an_old_sqlite_library(tmp_path, monkeypatch):
+    import sqlite3
+
+    from ontology.config import Settings
+    from ontology.doctor import check_store
+
+    monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(sqlite3, "sqlite_version", "3.34.1")
+    check = check_store(Settings.from_env())
+    assert check.status == "FAIL" and "3.35" in check.detail
+
+
+def test_store_selection_follows_the_setting(tmp_path, monkeypatch, pg_store):
+    _, backend = pg_store
+    from ontology.config import Settings
+    from ontology.doctor import check_store
+
+    _pg_env(monkeypatch, tmp_path, backend.schema)
+    monkeypatch.setenv("ONTOLOGY_STORE_POOL", "2")
+    settings = Settings.from_env()
+    store = Store.for_settings(settings)
+    assert isinstance(store._backend, PostgresBackend) and store._backend._size == 2
+    assert Store.exists_for_settings(settings)
+    assert not (tmp_path / "home" / "ontology.db").exists()  # no SQLite file was made
+    check = check_store(settings)
+    assert check.status == "OK" and "schema v24" in check.detail
+    from ontology.doctor import project_summary
+
+    assert project_summary(settings).startswith("1 project(s)")
+
+
+def test_doctor_store_check_reports_an_unreachable_postgres(tmp_path, monkeypatch):
+    from ontology.config import Settings
+    from ontology.doctor import check_store
+
+    _pg_env(monkeypatch, tmp_path, "onto_store_test_nothere")
+    monkeypatch.setenv("POSTGRES_PORT", "1")
+    check = check_store(Settings.from_env())
+    assert check.status == "FAIL" and "not reachable" in check.detail

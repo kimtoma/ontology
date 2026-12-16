@@ -754,6 +754,8 @@ class Settings:
     #: Store backend (ONTOLOGY_STORE): ``sqlite`` (``<home>/ontology.db``, the default) or
     #: ``postgres`` (schema ``onto_store`` of the catalog database, ``POSTGRES_*``).
     store_backend: str = "sqlite"
+    #: Connections the Postgres store pool may hold per process (ONTOLOGY_STORE_POOL).
+    store_pool: int = 10
     #: Session lifetime in hours (ONTOLOGY_SESSION_HOURS).
     session_hours: int = 12
     #: The public base URL login links point at (ONTOLOGY_PUBLIC_URL; empty = the
@@ -858,6 +860,7 @@ class Settings:
             tailscale_logins=_csv_env(env.get("ONTOLOGY_TAILSCALE_LOGINS", "")),
             auth_mode=auth_mode,
             store_backend=_choice_env(env, "ONTOLOGY_STORE", STORE_BACKENDS),
+            store_pool=max(1, _int_env("ONTOLOGY_STORE_POOL", 10)),
             session_hours=_session_hours(),
             public_url=public_url,
             **sso,

@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from ontology.config import Settings
+from ontology.store.backend import Backend, backend_for
 from ontology.store.db import DEFAULT_PROJECT_ID, Run, Store, home_db_path
 
 logger = logging.getLogger("ontology.web.runs")
@@ -79,8 +80,10 @@ class TrackingStore(Store):
         on_run: Callable[[str], None],
         cancelled: Callable[[], bool],
         is_top: Callable[[str], bool],
+        *,
+        backend: Backend | None = None,
     ) -> None:
-        super().__init__(path)
+        super().__init__(path, backend=backend)
         self._on_run = on_run
         self._cancelled = cancelled
         self._is_top = is_top
@@ -342,6 +345,7 @@ class RunManager:
             on_run,
             active.cancel.is_set,
             is_top_step,
+            backend=backend_for(self.settings, home_db_path(self.settings.home)),
         )
 
         def body() -> None:
