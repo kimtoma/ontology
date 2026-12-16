@@ -1656,7 +1656,7 @@ def validate_new_slug(slug: str) -> str:
 
 
 def _project(row: sqlite3.Row) -> Project:
-    return Project(**{k: row[k] for k in row.keys()})
+    return Project(**{k: row[k] for k in row.keys() if k != "rowid"})
 
 
 def _snapshot(row: sqlite3.Row, model: dict[str, Any] | None) -> Snapshot:

@@ -9,9 +9,7 @@ nothing listens there. Also: the dialect scanner over every SQL string in the st
 from __future__ import annotations
 
 import ast
-import os
 import re
-import socket
 import threading
 import time
 import uuid
@@ -20,6 +18,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from conftest import BACKENDS, PG_HOST, PG_PORT, PG_UP, make_pg_backend  # noqa: F401
 
 from ontology.store.backend import (
     PostgresBackend,
@@ -29,62 +28,9 @@ from ontology.store.backend import (
 )
 from ontology.store.db import SourceBusy, Store
 
-PG_HOST = "127.0.0.1"
-PG_PORT = int(os.environ.get("ONTOLOGY_TEST_PG_PORT", "55440"))
-
-
-def _pg_up() -> bool:
-    try:
-        with socket.create_connection((PG_HOST, PG_PORT), timeout=0.5):
-            return True
-    except OSError:
-        return False
-
-
-PG_UP = _pg_up()
-BACKENDS = [
-    "sqlite",
-    pytest.param(
-        "postgres", marks=pytest.mark.skipif(not PG_UP, reason=f"no Postgres on :{PG_PORT}")
-    ),
-]
-
 
 def _pg_backend(schema: str | None = None) -> PostgresBackend:
-    return PostgresBackend(
-        host=PG_HOST,
-        port=PG_PORT,
-        user="ontology",
-        password="",
-        database="ontology",
-        schema=schema or f"onto_store_test_{uuid.uuid4().hex[:10]}",
-        pool_size=8,
-    )
-
-
-@pytest.fixture(params=BACKENDS)
-def store(request, tmp_path):
-    if request.param == "sqlite":
-        yield Store(tmp_path / "s.db")
-        return
-    backend = _pg_backend()
-    try:
-        yield Store(tmp_path / "unused.db", backend=backend)
-    finally:
-        backend.drop_schema()
-        backend.close()
-
-
-@pytest.fixture
-def pg_store(tmp_path):
-    if not PG_UP:
-        pytest.skip(f"no Postgres on :{PG_PORT}")
-    backend = _pg_backend()
-    try:
-        yield Store(tmp_path / "unused.db", backend=backend), backend
-    finally:
-        backend.drop_schema()
-        backend.close()
+    return make_pg_backend(schema)
 
 
 def _insert_run(store, run_id, *, started_at, status="running", source_id=None):

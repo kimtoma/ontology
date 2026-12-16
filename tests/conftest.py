@@ -108,3 +108,78 @@ def isolated_env(tmp_path, monkeypatch):
     for key in set(os.environ) - set(saved):
         del os.environ[key]
     os.environ.update(saved)
+
+
+# --- the store backend matrix ------------------------------------------------------
+# A throwaway Postgres (127.0.0.1:55440; ONTOLOGY_TEST_PG_PORT overrides the port) gives
+# every test that takes the ``store`` fixture a second run on the Postgres store, in a
+# private ``onto_store_test_<random>`` schema dropped afterwards. Skipped when nothing
+# listens there.
+PG_HOST = "127.0.0.1"
+PG_PORT = int(os.environ.get("ONTOLOGY_TEST_PG_PORT", "55440"))
+
+
+def _pg_up() -> bool:
+    import socket
+
+    try:
+        with socket.create_connection((PG_HOST, PG_PORT), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+PG_UP = _pg_up()
+BACKENDS = [
+    "sqlite",
+    pytest.param(
+        "postgres", marks=pytest.mark.skipif(not PG_UP, reason=f"no Postgres on :{PG_PORT}")
+    ),
+]
+
+
+def make_pg_backend(schema: str | None = None, **kwargs):
+    import uuid
+
+    from ontology.store.backend import PostgresBackend
+
+    return PostgresBackend(
+        host=PG_HOST,
+        port=PG_PORT,
+        user="ontology",
+        password="",
+        database="ontology",
+        schema=schema or f"onto_store_test_{uuid.uuid4().hex[:10]}",
+        pool_size=kwargs.pop("pool_size", 8),
+        **kwargs,
+    )
+
+
+@pytest.fixture(params=BACKENDS)
+def store(request, tmp_path):
+    """A fresh :class:`Store` on SQLite, then on Postgres (own schema, dropped after)."""
+    from ontology.store.db import Store
+
+    if request.param == "sqlite":
+        yield Store(tmp_path / "s.db")
+        return
+    backend = make_pg_backend()
+    try:
+        yield Store(tmp_path / "unused.db", backend=backend)
+    finally:
+        backend.drop_schema()
+        backend.close()
+
+
+@pytest.fixture
+def pg_store(tmp_path):
+    from ontology.store.db import Store
+
+    if not PG_UP:
+        pytest.skip(f"no Postgres on :{PG_PORT}")
+    backend = make_pg_backend()
+    try:
+        yield Store(tmp_path / "unused.db", backend=backend), backend
+    finally:
+        backend.drop_schema()
+        backend.close()
