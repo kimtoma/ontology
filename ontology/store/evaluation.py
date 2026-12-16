@@ -18,6 +18,7 @@ import sqlite3
 from typing import Any
 
 from ontology.store.db import Store, now_iso
+from ontology.store.shared import DB_NOW_ISO
 
 STATUSES = ("running", "succeeded", "failed", "cancelled")
 #: At most this many items per project: a run makes one sequential model call per item.
@@ -185,7 +186,12 @@ class EvalStore:
 
     def sweep(self, live: set[str] | frozenset[str] = frozenset()) -> int:
         """Close every ``running`` run of the project that is not in *live* (the ids a
-        job of this process still works on) as failed: ``interrupted``."""
+        job of this process still works on) as failed: ``interrupted``. With the shared
+        store (several processes) *live* means nothing: a run is closed only when its owner
+        stopped heartbeating for :data:`~ontology.store.shared.RUN_HEARTBEAT_TTL_S` by the
+        database clock, so another process's live run is never failed."""
+        if self.store.shared:
+            return self._sweep_by_heartbeat()
         with self.store._immediate() as conn:
             rows = conn.execute(
                 "SELECT id FROM eval_runs WHERE project_id = ? AND status = 'running'",
@@ -200,6 +206,39 @@ class EvalStore:
                 )
         return len(dead)
 
+    def _sweep_by_heartbeat(self) -> int:
+        from ontology.store.shared import DB_NOW_ISO, HEARTBEAT_AGE, RUN_HEARTBEAT_TTL_S
+
+        with self.store._conn() as conn:
+            return int(
+                conn.execute(
+                    f"UPDATE eval_runs SET status = 'failed', finished_at = {DB_NOW_ISO}, "
+                    "error = 'interrupted' WHERE project_id = ? AND status = 'running' "
+                    f"AND {HEARTBEAT_AGE} > ?",
+                    (self.project_id, RUN_HEARTBEAT_TTL_S),
+                ).rowcount
+            )
+
+    def request_cancel(self, run_id: str) -> bool:
+        """Ask the process that works on the running run to stop it (shared mode: it may be
+        another process); False when the run is not running."""
+        with self.store._conn() as conn:
+            return bool(
+                conn.execute(
+                    "UPDATE eval_runs SET cancel_requested = 1 "
+                    "WHERE id = ? AND project_id = ? AND status = 'running'",
+                    (run_id, self.project_id),
+                ).rowcount
+            )
+
+    def cancel_requested(self, run_id: str) -> bool:
+        with self.store._conn() as conn:
+            row = conn.execute(
+                "SELECT cancel_requested FROM eval_runs WHERE id = ? AND project_id = ?",
+                (run_id, self.project_id),
+            ).fetchone()
+        return bool(row and row[0])
+
     def start_run(
         self, revision: int, total: int, started_by: str = "", run_id: str | None = None
     ) -> dict[str, Any]:
@@ -213,10 +252,22 @@ class EvalStore:
             ).fetchone()
             if busy is not None:
                 raise RunInProgress(busy["id"])
+            shared = self.store.shared
             conn.execute(
                 "INSERT INTO eval_runs (id, project_id, revision, status, started_by, "
-                "started_at, total) VALUES (?, ?, ?, 'running', ?, ?, ?)",
-                (run_id, self.project_id, revision, started_by, now_iso(), total),
+                "started_at, total" + (", owner, heartbeat_at" if shared else "") + ") "
+                "VALUES (?, ?, ?, 'running', ?, ?, ?"
+                + (f", ?, {DB_NOW_ISO}" if shared else "")
+                + ")",
+                (
+                    run_id,
+                    self.project_id,
+                    revision,
+                    started_by,
+                    now_iso(),
+                    total,
+                    *((self.store.owner_id,) if shared else ()),
+                ),
             )
         run = self.get_run(run_id)
         assert run is not None

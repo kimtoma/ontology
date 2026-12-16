@@ -137,6 +137,10 @@ def test_run_lifecycle_one_running_and_sweep(store):
     assert e.get_run(run["id"])["done"] == 1
     assert e.results(run["id"])[0]["citations"] == [{"id": "E1"}]
     assert e.sweep({run["id"]}) == 0 and e.running()["id"] == run["id"]  # a live job stays
+    if store.shared:  # the owner's heartbeat decides, never "not in my set"
+        assert e.sweep() == 0
+        with store._conn() as conn:
+            conn.execute("UPDATE eval_runs SET heartbeat_at = '2000-01-01T00:00:00.000+00:00'")
     assert e.sweep() == 1
     swept = e.get_run(run["id"])
     assert swept["status"] == "failed" and swept["error"] == "interrupted"

@@ -37,6 +37,8 @@ from pathlib import Path
 from typing import Any
 
 from ontology.config import Settings
+from ontology.engine.build import WORKSPACE_LEASE
+from ontology.engine.jobs import ENGINE_LEASE
 from ontology.store.backend import Backend, backend_for
 from ontology.store.db import DEFAULT_PROJECT_ID, Run, Store, home_db_path
 
@@ -82,8 +84,11 @@ class TrackingStore(Store):
         is_top: Callable[[str], bool],
         *,
         backend: Backend | None = None,
+        owner_id: str | None = None,
     ) -> None:
         super().__init__(path, backend=backend)
+        if owner_id:
+            self.owner_id = owner_id
         self._on_run = on_run
         self._cancelled = cancelled
         self._is_top = is_top
@@ -217,8 +222,14 @@ class RunManager:
         jobs: Callable[[], dict[str, JobFn]] = default_jobs,
         *,
         default_project: str = DEFAULT_PROJECT_ID,
+        owner_id: str | None = None,
     ) -> None:
+        from ontology.store import db as store_db
+
         self.settings = settings
+        #: who holds this manager's runs and claims in the store (shared mode):
+        #: ``<host>:<pid>:<process start uuid>``
+        self.owner_id = owner_id or store_db.PROCESS_OWNER
         self._jobs = jobs
         #: the project a call without ``project=`` means
         self.default_project = default_project
@@ -228,6 +239,20 @@ class RunManager:
         self._by_run: dict[str, _Active] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._seq = 0
+        self._shared_store: Store | None = None
+        self._claims = _SharedClaims(self)
+
+    @property
+    def shared(self) -> bool:
+        """Is the store shared with other service processes (``ONTOLOGY_STORE=postgres``)?"""
+        return self.settings.store_backend == "postgres"
+
+    def claim_store(self) -> Store:
+        """The store claims and leases of this manager live in (shared mode)."""
+        if self._shared_store is None:
+            self._shared_store = Store.for_settings(self.settings)
+            self._shared_store.owner_id = self.owner_id
+        return self._shared_store
 
     def _pid(self, project: str | None) -> str:
         return project or self.default_project
@@ -262,18 +287,26 @@ class RunManager:
         """The run holding *source* of *project* (None = the default project): its own,
         or a project-wide build/export/apply, or an installation-wide claim."""
         with self._lock:
-            return self._holder(self._pid(project), source)
+            held = self._holder(self._pid(project), source)
+        if held is None and self.shared:
+            held = self._claims.holder_of(self._pid(project), source)
+        return held
 
     def busy(self, *, project: str | None = None) -> _Active | None:
         """Any run or claim this service holds (None when idle); with *project*, only
-        that project's (and installation-wide claims)."""
+        that project's (and installation-wide claims). In shared mode also what another
+        process holds (the store's lease rows)."""
         with self._lock:
             if project is None:
-                return next(iter(self._by_source.values()), None)
-            return next(
-                (a for (p, _), a in self._by_source.items() if p in (project, ALL_PROJECTS)),
-                None,
-            )
+                found = next(iter(self._by_source.values()), None)
+            else:
+                found = next(
+                    (a for (p, _), a in self._by_source.items() if p in (project, ALL_PROJECTS)),
+                    None,
+                )
+        if found is None and self.shared:
+            found = self._claims.busy(project)
+        return found
 
     def is_managed(self, run_id: str) -> bool:
         with self._lock:
@@ -340,12 +373,19 @@ class RunManager:
                 self._threads[run_id] = threading.current_thread()
             active.started.set()
 
+        def cancelled() -> bool:
+            if active.cancel.is_set():
+                return True
+            # shared mode: the cancel may have been requested by another process
+            return bool(self.shared and store.run_id and store.run_cancel_requested(store.run_id))
+
         store = TrackingStore(
             home_db_path(self.settings.home),
             on_run,
-            active.cancel.is_set,
+            cancelled,
             is_top_step,
             backend=backend_for(self.settings, home_db_path(self.settings.home)),
+            owner_id=self.owner_id,
         )
 
         def body() -> None:
@@ -429,6 +469,16 @@ class RunManager:
             self._by_source[(pid, source)] = _Active(
                 source=source, kind=kind, thread_name="", project=pid
             )
+        if self.shared:
+            try:
+                self._claims.claim(pid, source, kind)
+            except BaseException:
+                self._drop_local((pid, source))
+                raise
+
+    def _drop_local(self, key: tuple[str, str]) -> None:
+        with self._lock:
+            self._by_source.pop(key, None)
 
     def claim_idle(self, source: str, kind: str) -> None:
         """Like :meth:`claim`, but only when nothing at all (no run, no other claim, in
@@ -440,12 +490,21 @@ class RunManager:
             self._by_source[(ALL_PROJECTS, source)] = _Active(
                 source=source, kind=kind, thread_name="", project=ALL_PROJECTS
             )
+        if self.shared:
+            try:
+                self._claims.claim_idle(source, kind)
+            except BaseException:
+                self._drop_local((ALL_PROJECTS, source))
+                raise
 
     def _release_key(self, key: tuple[str, str]) -> None:
         with self._lock:
             active = self._by_source.get(key)
-            if active is not None and active.run_id is None and not active.thread_name:
+            released = active is not None and active.run_id is None and not active.thread_name
+            if released:
                 self._by_source.pop(key, None)
+        if released and self.shared:
+            self._claims.release(key)
 
     def release(self, source: str, *, project: str | None = None) -> None:
         """Release a :meth:`claim` on *source* of *project* (None = the default project).
@@ -457,11 +516,143 @@ class RunManager:
         project's claim of the same name (a rename) stays held."""
         self._release_key((ALL_PROJECTS, source))
 
-    def cancel(self, run_id: str) -> bool:
-        """Flag a managed run for cancellation; False when it is not running here."""
+    def cancel(self, run_id: str, *, project: str | None = None) -> bool:
+        """Cancel a run: flag a run this service manages; in shared mode any other active
+        run of *project* gets its ``cancel_requested`` set in the store (its owner stops at
+        the next step, exactly like an in-memory cancel). False when there is no such run."""
         with self._lock:
             active = self._by_run.get(run_id)
-        if active is None:
-            return False
-        active.cancel.set()
-        return True
+        if active is not None:
+            active.cancel.set()
+            return True
+        if self.shared:
+            return self.claim_store().request_run_cancel(run_id, project_id=project)
+        return False
+
+
+#: The lease name behind a project-wide :meth:`RunManager.claim` (shared mode).
+CLAIM_WORKSPACE_LEASE = "*claim:workspace*"
+#: Seconds between the heartbeats of the claims this process holds (a third of the TTL).
+CLAIM_BEAT_S = 40.0
+
+
+class _SharedClaims:
+    """:meth:`RunManager.claim` / ``claim_idle`` in shared mode: lease rows (owner, expiry by
+    the database clock, a heartbeat while held), so another process sees them. The
+    in-process dictionary stays the first check; this adds the cross-process one."""
+
+    def __init__(self, manager: RunManager) -> None:
+        self.m = manager
+        self._tokens: dict[tuple[str, str], str] = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # --- what others hold -----------------------------------------------------------
+
+    def holder_of(self, project: str, source: str) -> _Active | None:
+        store = self.m.claim_store()
+        for name in (source, WORKSPACE_LEASE):
+            row = store.lease_holder(name, project_id=project)
+            if row is not None:
+                return self._active(row, project, source)
+        return self.busy(None, idle_only=True)
+
+    def busy(self, project: str | None, *, idle_only: bool = False) -> _Active | None:
+        for row in self.m.claim_store().live_leases():
+            if row["source_name"] == ENGINE_LEASE and not idle_only:
+                return self._active(row, row["project_id"], row["source_name"])
+            if idle_only:
+                if row["source_name"] == ENGINE_LEASE and str(row["operation"]).startswith(
+                    "claim:"
+                ):
+                    return self._active(row, row["project_id"], row["source_name"])
+                continue
+            if project is None or row["project_id"] in (project, ALL_PROJECTS):
+                return self._active(row, row["project_id"], row["source_name"])
+        return None
+
+    def _active(self, row: Any, project: str, source: str) -> _Active:
+        kind = str(row["operation"]).removeprefix("claim:").split(" ")[0]
+        run_id = None
+        for run in self.m.claim_store().active_runs(project_id=project):
+            run_id = run.id
+            break
+        return _Active(
+            source=source, kind=kind, thread_name="remote", project=project, run_id=run_id
+        )
+
+    # --- taking and giving back -------------------------------------------------------
+
+    def claim(self, project: str, source: str, kind: str) -> None:
+        """Hold *source* of *project*. Refused while a run holds the workspace lease. A
+        project-wide claim (rename, delete, unarchive) is a lease of its own name: those
+        operations take ``*workspace*`` themselves afterwards."""
+        from ontology.store.db import SourceBusy
+
+        store = self.m.claim_store()
+        row = store.lease_holder(WORKSPACE_LEASE, project_id=project)
+        if row is not None:
+            raise RunStartError(
+                f"source {source!r} is busy ({self._active(row, project, source).kind})",
+                status=409,
+            )
+        idle = self.busy(None, idle_only=True)  # an installation-wide claim of another node
+        if idle is not None:
+            raise RunStartError(f"source {source!r} is busy ({idle.kind})", status=409)
+        name = CLAIM_WORKSPACE_LEASE if source == WORKSPACE else source
+        try:
+            token = store.acquire_leases([name], f"claim:{kind}", project_id=project)
+        except SourceBusy as exc:
+            raise RunStartError(
+                f"source {source!r} is busy ({exc.operation.removeprefix('claim:')})", status=409
+            ) from exc
+        self._hold((project, source), token)
+
+    def claim_idle(self, source: str, kind: str) -> None:
+        from ontology.store.db import SourceBusy
+
+        try:
+            token = self.m.claim_store().claim_idle_lease(f"claim:{kind}")
+        except SourceBusy as exc:
+            raise RunStartError(
+                f"the workspace is busy ({exc.operation.removeprefix('claim:')})", status=409
+            ) from exc
+        self._hold((ALL_PROJECTS, source), token)
+
+    def release(self, key: tuple[str, str]) -> None:
+        with self._lock:
+            token = self._tokens.pop(key, None)
+        if token is not None:
+            try:
+                self.m.claim_store().release_lease(token)
+            except Exception:  # noqa: BLE001 - the lease expires by itself
+                logger.warning("releasing the claim lease of %s failed", key, exc_info=True)
+
+    def _hold(self, key: tuple[str, str], token: str) -> None:
+        with self._lock:
+            self._tokens[key] = token
+            if self._thread is None or not self._thread.is_alive():
+                self._stop.clear()
+                self._thread = threading.Thread(
+                    target=self._beat, name="ontology-claim-beat", daemon=True
+                )
+                self._thread.start()
+
+    def _beat(self) -> None:
+        failures = 0
+        while not self._stop.wait(CLAIM_BEAT_S):
+            with self._lock:
+                held = dict(self._tokens)
+                if not held:
+                    self._thread = None
+                    return
+            try:
+                store = self.m.claim_store()
+                for key, token in held.items():
+                    if not store.heartbeat_lease(token):
+                        logger.error("the claim lease of %s was lost", key)
+                failures = 0
+            except Exception as exc:  # noqa: BLE001 - logged, retried at the next beat
+                failures += 1
+                logger.warning("claim heartbeat failed (%d in a row): %s", failures, exc)

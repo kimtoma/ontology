@@ -1111,7 +1111,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     def cancel_run(run_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         run = _run(run_id, ctx.store)
         ctx.require(run_permission(run.kind))
-        if run.status not in ACTIVE_RUN_STATUSES or not api.runs.cancel(run_id):
+        # shared mode: a run another process works on gets its cancel flag set in the store
+        if run.status not in ACTIVE_RUN_STATUSES or not api.runs.cancel(run_id, project=ctx.id):
             raise ApiError(
                 409,
                 "not_cancellable",
@@ -1950,18 +1951,21 @@ async def _add_upload(api: Api, form: Any, view: ProjectStore) -> dict[str, Any]
         api.runs.claim(name, "upload", project=view.id)
     except RunStartError as exc:
         raise ApiError(409, "source_busy", str(exc)) from exc
-    try:
-        # the store lease also excludes CLI runs / removals of the same name
-        token = await anyio.to_thread.run_sync(
-            lambda: view.acquire_leases([name], "upload", ttl=3600.0)
-        )
-    except SourceBusy as exc:
-        api.runs.release(name, project=view.id)
-        raise ApiError(409, "source_busy", str(exc)) from exc
+    token: str | None = None
+    if not api.runs.shared:  # shared mode: the claim is itself a lease row (other processes see it)
+        try:
+            # the store lease also excludes CLI runs / removals of the same name
+            token = await anyio.to_thread.run_sync(
+                lambda: view.acquire_leases([name], "upload", ttl=3600.0)
+            )
+        except SourceBusy as exc:
+            api.runs.release(name, project=view.id)
+            raise ApiError(409, "source_busy", str(exc)) from exc
     try:
         return await _add_upload_claimed(api, form, name, kind, view)
     finally:
-        await anyio.to_thread.run_sync(view.release_lease, token)
+        if token is not None:
+            await anyio.to_thread.run_sync(view.release_lease, token)
         api.runs.release(name, project=view.id)
 
 

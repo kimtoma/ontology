@@ -42,6 +42,23 @@ class _Jobs:
             return set(self.live)
 
 
+#: How often a run of the shared store refreshes its heartbeat (the TTL is 120 s).
+EVAL_BEAT_S = 30.0
+
+
+def _beat(view: Any, stop: threading.Event) -> None:
+    """Refresh the heartbeat of this process's running evaluation runs until *stop*; a
+    failure is logged, never swallowed silently."""
+    failures = 0
+    while not stop.wait(EVAL_BEAT_S):
+        try:
+            view.heartbeat_runs()
+            failures = 0
+        except Exception as exc:  # noqa: BLE001 - the store may be unreachable for a moment
+            failures += 1
+            logger.warning("evaluation heartbeat failed (%d in a row): %s", failures, exc)
+
+
 def jobs_of(api: Any) -> _Jobs:
     found = getattr(api, "_eval_jobs", None)
     if found is None:
@@ -191,6 +208,12 @@ def execute(
     jobs = jobs_of(api)
     rows: list[dict[str, Any]] = []
     held = False
+    shared = bool(view.shared)  # several processes: heartbeat, and a cancel set elsewhere
+    stop_beat = threading.Event()
+    if shared:
+        threading.Thread(
+            target=_beat, args=(view, stop_beat), name=f"eval-beat-{run_id}", daemon=True
+        ).start()
 
     def finish(*args: Any, **kwargs: Any) -> None:
         # From the moment the row ends until the follow-up run is registered, the jobs lock
@@ -212,7 +235,7 @@ def execute(
         streak = 0
         refused = False
         for item in items:
-            if cancel.is_set():
+            if cancel.is_set() or (shared and store.cancel_requested(run_id)):
                 finish(run_id, "cancelled", metrics=core.score(rows))
                 return
             started = time.monotonic()
@@ -250,6 +273,7 @@ def execute(
         logger.exception("evaluation run failed")
         finish(run_id, "failed", metrics=core.score(rows), error=type(exc).__name__)
     finally:
+        stop_beat.set()
         try:
             if not held:
                 jobs.lock.acquire()
@@ -473,5 +497,7 @@ def add_eval_routes(router: Any, api: Any, ctx_dep: Any) -> None:
             live = jobs.live.get(run_id)
         if live is not None:
             live[0].set()
+        elif ctx.store.shared:  # another process works on it: it sees the flag at its next item
+            store.request_cancel(run_id)
         ctx.audit("eval.run.cancel", target=run_id)
         return {"run": store.get_run(run_id)}

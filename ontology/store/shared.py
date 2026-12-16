@@ -165,6 +165,43 @@ class SharedState:
             ).rowcount
         return bool(done)
 
+    # --- leases others hold ------------------------------------------------------------
+
+    def live_leases(self) -> list[Any]:
+        """Every lease row that has not expired (database clock), oldest first."""
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            return conn.execute(  # type: ignore[no-any-return]
+                "SELECT project_id, source_name, operation, pid, owner FROM source_leases "
+                "WHERE expires_at > extract(epoch FROM clock_timestamp()) "
+                "ORDER BY acquired_at, source_name"
+            ).fetchall()
+
+    def claim_idle_lease(self, operation: str, *, ttl: float = 120.0) -> str:
+        """Hold the whole installation for *operation* (a restart, a sample load): only when
+        no lease of any project is live and no run is active; the held lease is the global
+        build gate (``*engine*``), so builds, exports and applies on every node wait. Raises
+        :class:`~ontology.store.db.SourceBusy` otherwise."""
+        from ontology.store.db import SourceBusy
+
+        with self._immediate() as conn:  # type: ignore[attr-defined]
+            row = conn.execute(
+                "SELECT source_name, operation, pid FROM source_leases WHERE expires_at > "
+                "extract(epoch FROM clock_timestamp()) ORDER BY acquired_at LIMIT 1"
+            ).fetchone()
+            if row is not None:
+                raise SourceBusy(row["source_name"], row["operation"], row["pid"])
+            active = conn.execute(
+                f"SELECT kind FROM runs WHERE status IN {ACTIVE} LIMIT 1"
+            ).fetchone()
+            if active is not None:
+                raise SourceBusy("*runs*", active["kind"], 0)
+            return self.acquire_leases(  # type: ignore[attr-defined,no-any-return]
+                ["*engine*"],
+                operation,
+                ttl=ttl,
+                project_id=self.default_project_id,  # type: ignore[attr-defined]
+            )
+
     # --- run logs -------------------------------------------------------------------
 
     def last_log_seq(self, run_id: str) -> int:

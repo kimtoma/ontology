@@ -71,3 +71,57 @@ def make_node(monkeypatch, tmp_path, schema: str, name: str, *, jobs=None, auth=
     runs = RunManager(settings, jobs=jobs if jobs is not None else dict)
     app = web.create_app(settings, runs=runs)
     return Node(name, settings, owner, app, TestClient(app))
+
+
+class SlowJobs:
+    """Job functions that hold the same leases as the real build (the engine gate and the
+    workspace plus the sources), create a real run row, and run three steps; each step waits
+    for ``gate`` (``started`` is set once the first one is running)."""
+
+    def __init__(self, steps: tuple[str, ...] = ("one", "two", "three")) -> None:
+        import threading
+
+        self.steps = steps
+        self.gate = threading.Event()
+        self.started = threading.Event()
+        self.ran: list[str] = []
+
+    def build(self, store, settings, **kw):
+        import os
+        from types import SimpleNamespace
+
+        from ontology.engine import jobs
+        from ontology.engine.build import WORKSPACE_LEASE
+
+        names = [WORKSPACE_LEASE, *(s.name for s in store.list_sources())]
+        with jobs.hold_engine(store, "build"), jobs.hold_sources(store, names, "build"):
+            run = store.create_run(kind="build", source_id=None, params={"pid": os.getpid()})
+            ctx = SimpleNamespace(settings=settings, store=store, run=run)
+
+            def step(name):
+                def fn(_ctx):
+                    self.ran.append(name)
+                    self.started.set()
+                    self.gate.wait(30)
+                    return {}
+
+                return fn
+
+            return jobs._execute(
+                ctx,
+                list(self.steps),
+                skip={},
+                already=set(),
+                steps={n: step(n) for n in self.steps},
+            )
+
+    def table(self):
+        return {"build": self.build}
+
+
+def add_files_source(client, tmp_path: Path, name: str = "shop") -> None:
+    folder = tmp_path / "csv"
+    folder.mkdir(exist_ok=True)
+    (folder / "a.csv").write_text("x\n1\n")
+    resp = client.post("/api/sources", json={"name": name, "kind": "files", "locator": str(folder)})
+    assert resp.status_code == 201, resp.text
