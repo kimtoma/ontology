@@ -338,8 +338,8 @@ def test_for_home_passes_the_workspace_slug(tmp_path):
 
 
 @pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "ontology.db", default_project_slug="ops-ui")
+def store(store_for):
+    return store_for(default_project_slug="ops-ui")
 
 
 @pytest.mark.parametrize("slug", ["", "a", "A-b", "1ab", "ab_c", "a" * 25, "ab c", "-ab"])

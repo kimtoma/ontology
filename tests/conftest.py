@@ -72,7 +72,7 @@ def pytest_collection_modifyitems(config, items):
         item
         for item in items
         if item.get_closest_marker("sqlite_only")
-        and getattr(getattr(item, "callspec", None), "params", {}).get("store") == "postgres"
+        and getattr(getattr(item, "callspec", None), "params", {}).get("store_for") == "postgres"
     ]
     if dropped:
         config.hook.pytest_deselected(items=dropped)
@@ -166,19 +166,32 @@ def make_pg_backend(schema: str | None = None, **kwargs):
 
 
 @pytest.fixture(params=BACKENDS)
-def store(request, tmp_path):
-    """A fresh :class:`Store` on SQLite, then on Postgres (own schema, dropped after)."""
+def store_for(request, tmp_path):
+    """A factory of fresh stores on the backend of this parameter (SQLite, then Postgres:
+    own schema per test, dropped after): ``store_for(default_project_slug=...)``."""
     from ontology.store.db import Store
 
-    if request.param == "sqlite":
-        yield Store(tmp_path / "ontology.db")
-        return
-    backend = make_pg_backend()
+    made = []
+
+    def make(**kwargs):
+        if request.param == "sqlite":
+            return Store(tmp_path / "ontology.db", **kwargs)
+        backend = make_pg_backend()
+        made.append(backend)
+        return Store(tmp_path / "unused.db", backend=backend, **kwargs)
+
     try:
-        yield Store(tmp_path / "unused.db", backend=backend)
+        yield make
     finally:
-        backend.drop_schema()
-        backend.close()
+        for backend in made:
+            backend.drop_schema()
+            backend.close()
+
+
+@pytest.fixture
+def store(store_for):
+    """A fresh :class:`Store` on SQLite, then on Postgres."""
+    return store_for()
 
 
 @pytest.fixture
