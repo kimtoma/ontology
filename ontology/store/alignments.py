@@ -127,12 +127,12 @@ class AlignmentStore:
         ts = now_iso()
         with self._conn() as conn:
             conn.execute(f"DELETE FROM {table} WHERE concept_id = ?", (record.concept_id,))
-            cur = conn.execute(
+            new_id = conn.execute(
                 f"INSERT INTO {table} (source_id, concept_id, concept_name, "
                 "structured_source, term_id, term_name, relation, similarity, confidence, "
                 "rationale, accepted, dry_run, judge_key, candidates_json, applied_json, "
                 "proposal_json, run_id, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
                 (
                     record.source_id,
                     record.concept_id,
@@ -153,13 +153,13 @@ class AlignmentStore:
                     record.run_id,
                     ts,
                 ),
-            )
+            ).fetchall()[0][0]
             if record.judged and not record.dry_run:
                 conn.execute(
                     "UPDATE alignments SET judged_json = ? WHERE id = ?",
-                    (_dumps(record.judged), cur.lastrowid),
+                    (_dumps(record.judged), new_id),
                 )
-            row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (cur.lastrowid,)).fetchone()
+            row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (new_id,)).fetchone()
         return _record(row)
 
     def delete(self, concept_id: str) -> None:

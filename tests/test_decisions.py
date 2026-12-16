@@ -52,8 +52,7 @@ def test_migration_v6_upgrades_older_stores(tmp_path, version):
     assert d.id and d.decided_by == "local" and d.applied_revision is None
 
 
-def test_decisions_upsert_delete_and_applied(tmp_path):
-    store = Store(tmp_path / "s.db")
+def test_decisions_upsert_delete_and_applied(store):
     decisions = DecisionStore(store)
     first = decisions.put(
         Decision("alignment", "c1", "accept", {"relation": "related", "term_id": "t1"}, note="확인")
@@ -77,8 +76,7 @@ def test_decisions_upsert_delete_and_applied(tmp_path):
         decisions.put(Decision("alignment", "c2", "accept", {"relation": "same"}))
 
 
-def test_alignment_row_keeps_the_judged_verdict(tmp_path):
-    store = Store(tmp_path / "s.db")
+def test_alignment_row_keeps_the_judged_verdict(store):
     src = store.add_source(name="docs", kind="documents", locator="{}")
     with store._conn() as conn:
         conn.execute(
@@ -539,8 +537,7 @@ def test_accepting_a_candidate_term_runs_through_apply(ops):
     assert ("청구서", "term-t-customer") in {(m.concept_name, m.term_local) for m in model.merges}
 
 
-def test_one_decision_per_concept_across_kinds(tmp_path):
-    store = Store(tmp_path / "s.db")
+def test_one_decision_per_concept_across_kinds(store):
     decisions = DecisionStore(store)
     decisions.put(Decision("concept", "c1", "acknowledge"))
     decisions.put(Decision("alignment", "c1", "accept", {"relation": "related", "term_id": "t"}))

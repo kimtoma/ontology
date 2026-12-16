@@ -27,11 +27,6 @@ def _fast_hashes(monkeypatch):
 
 
 @pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "s.db")
-
-
-@pytest.fixture
 def accounts(store):
     return Accounts(store)
 
@@ -83,6 +78,7 @@ def test_v9_is_idempotent_when_rerun(tmp_path, monkeypatch):
     assert [u.email for u in Accounts(store).list_users()] == ["a@example.com"]
 
 
+@pytest.mark.sqlite_only
 def test_check_constraints(store, accounts):
     user = accounts.create_user("a@example.com")
     with sqlite3.connect(store.path) as conn, pytest.raises(sqlite3.IntegrityError):
@@ -259,6 +255,7 @@ def test_verify_password_spends_a_hash_on_every_path(accounts, monkeypatch):
 # --- sessions -------------------------------------------------------------------------
 
 
+@pytest.mark.sqlite_only
 def test_sessions_store_only_a_hash(store, accounts):
     user = accounts.create_user("a@example.com")
     raw, session = accounts.create_session(user.id, hours=12, ip="1.2.3.4", user_agent="ua")
@@ -275,6 +272,7 @@ def test_sessions_store_only_a_hash(store, accounts):
     assert accounts.lookup_session("") is None
 
 
+@pytest.mark.sqlite_only
 def test_session_expiry_and_purge(store, accounts):
     user = accounts.create_user("a@example.com")
     raw, _ = accounts.create_session(user.id, hours=12)
@@ -320,6 +318,7 @@ def test_revoke_sessions(accounts):
 # --- login tokens ---------------------------------------------------------------------
 
 
+@pytest.mark.sqlite_only
 def test_login_token_is_single_use(store, accounts):
     user = accounts.create_user("a@example.com")
     raw, expires = accounts.issue_token(user.id, "magic")
@@ -331,6 +330,7 @@ def test_login_token_is_single_use(store, accounts):
     assert accounts.consume_token(raw, ("magic",)) is None
 
 
+@pytest.mark.sqlite_only
 def test_login_token_ttls_and_expiry(store, accounts):
     user = accounts.create_user("a@example.com")
     now = datetime.now(timezone.utc)

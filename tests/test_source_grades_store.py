@@ -8,12 +8,7 @@ import sqlite3
 import pytest
 
 from ontology.config import Settings
-from ontology.store.db import MIGRATIONS, Store
-
-
-@pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "ontology.db")
+from ontology.store.db import MIGRATIONS
 
 
 def _src(store, name="a"):
@@ -31,6 +26,7 @@ def test_setting_defaults_off_and_reads_env(monkeypatch, tmp_path):
     assert Settings.from_env().data_grades is False
 
 
+@pytest.mark.sqlite_only
 def test_fresh_store_has_the_grades_table(store, tmp_path):
     assert MIGRATIONS[-1][0] >= 19 and store.schema_version() == MIGRATIONS[-1][0]
     with sqlite3.connect(tmp_path / "ontology.db") as conn:
@@ -46,6 +42,7 @@ def test_fresh_store_has_the_grades_table(store, tmp_path):
     }
 
 
+@pytest.mark.sqlite_only
 def test_v18_database_upgrades_and_keeps_data(store, tmp_path):
     src = _src(store)
     with sqlite3.connect(tmp_path / "ontology.db") as conn:
@@ -118,6 +115,7 @@ def test_invalid_detected_grade_raises(store):
     assert store.get_source_grade(src.id) is None
 
 
+@pytest.mark.sqlite_only
 def test_delete_source_removes_its_grade(store, tmp_path):
     src = _src(store)
     store.set_detected_grade(src.id, "C", {})

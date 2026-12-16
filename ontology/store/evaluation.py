@@ -145,8 +145,9 @@ class EvalStore:
                 item_id = "evi_" + secrets.token_hex(6)
                 created = now_iso()
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO eval_items (id, project_id, claim, expected, note, "
-                    "created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO eval_items (id, project_id, claim, expected, note, "
+                    "created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT DO NOTHING",
                     (
                         item_id,
                         self.project_id,
@@ -224,8 +225,13 @@ class EvalStore:
     def record_result(self, run_id: str, result: dict[str, Any]) -> None:
         """Store one result and advance the run's ``done`` counter (one transaction)."""
         with self.store._immediate() as conn:
+            # a replaced result gets a new ``seq`` (as INSERT OR REPLACE did): delete, insert
             conn.execute(
-                "INSERT OR REPLACE INTO eval_results (run_id, item_id, claim, expected, verdict, "
+                "DELETE FROM eval_results WHERE run_id = ? AND item_id = ?",
+                (run_id, result["item_id"]),
+            )
+            conn.execute(
+                "INSERT INTO eval_results (run_id, item_id, claim, expected, verdict, "
                 "reason, citations_json, fabricated, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,

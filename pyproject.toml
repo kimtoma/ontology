@@ -65,6 +65,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs a real Postgres/Ollama; runs only with ONTOLOGY_INTEGRATION=1",
+    "sqlite_only: opens the SQLite file directly (sqlite3, PRAGMA, migrations); not run on the Postgres store",
 ]
 filterwarnings = [
     # langchain_nvidia_ai_endpoints DeprecationWarning "The 'max_tokens' parameter is

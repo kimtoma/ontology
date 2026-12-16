@@ -24,8 +24,7 @@ class C:
 
 
 @pytest.fixture
-def stores(tmp_path):
-    store = Store(tmp_path / "ontology.db")
+def stores(store):
     src = store.add_source(name="docs", kind="documents", locator="{}")
     return store, DocumentStore(store), src
 
@@ -74,6 +73,7 @@ def test_migration_2_is_additive_and_idempotent(tmp_path):
     } <= tables
 
 
+@pytest.mark.sqlite_only
 def test_upsert_by_sha_and_replace_by_path(stores):
     _, docs, src = stores
     doc, replaced = _add(docs, src)

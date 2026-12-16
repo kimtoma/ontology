@@ -7,8 +7,7 @@ text on a pooled psycopg 3 connection inside the schema ``onto_store``: a thin
 :class:`PgConn` turns ``?`` into ``%s`` (and a literal ``%`` into ``%%``) and returns rows
 usable by index and by name like ``sqlite3.Row``.
 
-SPIKE: only the tables in :data:`PG_TABLES` exist on Postgres; any other table raises
-``NotImplementedError("postgres store: <table>")``.
+The Postgres schema is the v24 baseline in :mod:`ontology.store.pg_schema`.
 """
 
 from __future__ import annotations
@@ -46,6 +45,21 @@ DEFAULT_LOCK_TIMEOUT_S = 120.0
 
 class StoreLocked(sqlite3.OperationalError):
     """The store stayed locked past ``ONTOLOGY_STORE_LOCK_TIMEOUT_S``."""
+
+
+#: Backend-neutral exception classes for ``except`` clauses in store code: each is a tuple
+#: of the sqlite3 and the psycopg class, so ``except IntegrityError`` catches a constraint
+#: violation from either driver (:class:`StoreLocked` is an ``OperationalError``).
+IntegrityError = (sqlite3.IntegrityError, pg_errors.IntegrityError)
+OperationalError = (sqlite3.OperationalError, pg_errors.OperationalError)
+DatabaseError = (sqlite3.Error, psycopg.Error)
+
+
+def is_unique_violation(exc: BaseException) -> bool:
+    """Is *exc* a UNIQUE / PRIMARY KEY violation (either driver)?"""
+    if isinstance(exc, pg_errors.UniqueViolation):
+        return True
+    return isinstance(exc, sqlite3.IntegrityError) and "UNIQUE" in str(exc)
 
 
 def store_lock_timeout_s() -> float:
@@ -229,10 +243,6 @@ class SqliteBackend:
 
 # --- Postgres ---------------------------------------------------------------------
 
-#: The tables that exist on Postgres so far (the spike's slice).
-PG_TABLES = frozenset(
-    {"schema_version", "store_meta", "projects", "runs", "steps", "source_leases"}
-)
 PG_SCHEMA = "onto_store"
 _SCHEMA_RE = re.compile(r"onto_store[a-z0-9_]{0,40}")
 #: ``pg_advisory_xact_lock`` keys: the store-wide write lock, and the baseline creation.
@@ -294,17 +304,6 @@ def translate_sql(sql: str) -> str:
     return "".join(out)
 
 
-_LITERAL_RE = re.compile(r"'(?:[^']|'')*'")
-_TABLE_RE = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+([A-Za-z_]\w*)\b(?!\s*\()", re.IGNORECASE)
-
-
-def _check_tables(sql: str) -> None:
-    text = re.sub(r"\bDO\s+UPDATE\b", "DO", _LITERAL_RE.sub("''", sql), flags=re.IGNORECASE)
-    for table in _TABLE_RE.findall(text):
-        if table.lower() not in PG_TABLES:
-            raise NotImplementedError(f"postgres store: {table}")
-
-
 class PgConn:
     """A psycopg connection (autocommit, inside a transaction opened by the backend) with
     the ``sqlite3`` calling convention the store code uses."""
@@ -315,13 +314,11 @@ class PgConn:
         self._raw = raw
 
     def execute(self, sql: str, params: Any = ()) -> Any:
-        _check_tables(sql)
         # params is always a sequence: psycopg does not parse a query without params, so a
         # literal ``%%`` would stay doubled
         return self._raw.execute(translate_sql(sql).encode(), tuple(params))  # type: ignore[arg-type]
 
     def executemany(self, sql: str, seq: Any) -> Any:
-        _check_tables(sql)
         cur = self._raw.cursor()
         cur.executemany(translate_sql(sql).encode(), [tuple(p) for p in seq])  # type: ignore[arg-type]
         return cur

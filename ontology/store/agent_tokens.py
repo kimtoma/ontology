@@ -291,25 +291,29 @@ class AgentTokens:
             params += (since.isoformat(timespec="milliseconds"),)
         with self.store._conn() as conn:
             total = conn.execute(
-                f"SELECT count(*) n, coalesce(sum(ok), 0) ok FROM agent_calls c {where}", params
+                "SELECT count(*) AS n, CAST(coalesce(sum(ok), 0) AS BIGINT) AS ok "
+                f"FROM agent_calls c {where}",
+                params,
             ).fetchone()
             by_tool = conn.execute(
-                "SELECT tool, count(*) calls, coalesce(sum(ok), 0) ok, "
-                f"cast(round(avg(ms)) AS INTEGER) avg_ms FROM agent_calls c {where} "
+                "SELECT tool, count(*) AS calls, CAST(coalesce(sum(ok), 0) AS BIGINT) AS ok, "
+                f"CAST(round(avg(ms)) AS INTEGER) AS avg_ms FROM agent_calls c {where} "
                 "GROUP BY tool ORDER BY calls DESC, tool",
                 params,
             ).fetchall()
             by_day = conn.execute(
-                f"SELECT substr(ts, 1, 10) day, count(*) calls FROM agent_calls c {where} "
-                "GROUP BY day ORDER BY day",
+                f"SELECT substr(ts, 1, 10) AS day, count(*) AS calls FROM agent_calls c {where} "
+                "GROUP BY substr(ts, 1, 10) ORDER BY substr(ts, 1, 10)",
                 params,
             ).fetchall()
             by_token = conn.execute(
-                "SELECT c.token_id, t.name, count(*) calls, coalesce(sum(c.ok), 0) ok, "
-                "sum(c.surface = 'mcp') mcp, sum(c.surface = 'rest') rest, "
-                "max(c.ts) last_call_at "
+                "SELECT c.token_id, t.name, count(*) AS calls, "
+                "CAST(coalesce(sum(c.ok), 0) AS BIGINT) AS ok, "
+                "CAST(sum(CASE WHEN c.surface = 'mcp' THEN 1 ELSE 0 END) AS BIGINT) AS mcp, "
+                "CAST(sum(CASE WHEN c.surface = 'rest' THEN 1 ELSE 0 END) AS BIGINT) AS rest, "
+                "max(c.ts) AS last_call_at "
                 f"FROM agent_calls c LEFT JOIN agent_tokens t ON t.id = c.token_id {where} "
-                "GROUP BY c.token_id ORDER BY calls DESC, c.token_id",
+                "GROUP BY c.token_id, t.name ORDER BY calls DESC, c.token_id",
                 params,
             ).fetchall()
         return {

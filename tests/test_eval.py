@@ -78,13 +78,7 @@ def test_clean_item_and_sample_file():
 # --- store -------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def store(tmp_path):
-    s = Store(tmp_path / "ontology.db")
-    s.migrate()
-    return s
-
-
+@pytest.mark.sqlite_only
 def test_migration_v18_is_idempotent(store):
     last = db.MIGRATIONS[-1][0]
     assert last >= 18 and store.schema_version() == last
@@ -97,6 +91,7 @@ def test_migration_v18_is_idempotent(store):
     assert {"revision", "status", "metrics_json", "done", "total", "error"} <= cols
 
 
+@pytest.mark.sqlite_only
 def test_items_are_per_project_and_unique(store):
     a = store.project().evaluation()
     first = a.add_item("claim one", "supported", "n", "me")

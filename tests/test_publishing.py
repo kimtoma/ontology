@@ -12,7 +12,7 @@ import pytest
 
 from ontology import publishing as pub
 from ontology.store.accounts import Accounts
-from ontology.store.db import BASE_FROM_PROJECT, MIGRATIONS, Store
+from ontology.store.db import BASE_FROM_PROJECT, MIGRATIONS
 from tests.test_build import env  # noqa: F401 - the build fixture
 from tests.test_decisions import _apply, _no_models, ops  # noqa: F401
 from tests.test_projects_api import web_env  # noqa: F401
@@ -30,11 +30,6 @@ class FakeModel:
 
     def counts(self):
         return {"concepts": 1}
-
-
-@pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "ontology.db")
 
 
 @pytest.fixture
@@ -71,6 +66,7 @@ def project(store, people):
 # --- migration and plain columns -------------------------------------------------------
 
 
+@pytest.mark.sqlite_only
 def test_migration_v20_keeps_data_and_is_safe_to_rerun(store, tmp_path):
     view = store.project()
     _save(view)

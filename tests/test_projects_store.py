@@ -304,12 +304,11 @@ def test_project_slug_from_workspace(workspace, slug):
 
 
 @pytest.mark.parametrize("slug", ["r0001", "r2026", "r123456"])
-def test_legacy_export_folder_names_are_reserved_slugs(tmp_path, slug):
+def test_legacy_export_folder_names_are_reserved_slugs(store, slug):
     from ontology.store.db import validate_slug
 
     with pytest.raises(ValueError, match="reserved"):
         validate_slug(slug)
-    store = Store(tmp_path / "ontology.db")
     with pytest.raises(ValueError, match="reserved"):
         store.create_project(slug)
     beta = store.create_project("beta")
@@ -504,8 +503,7 @@ def test_compat_wrappers_use_the_default_project(two):
 
 
 @pytest.mark.parametrize("slug", ["ab-", "ab--cd"])
-def test_new_and_changed_slugs_refuse_double_and_trailing_dashes(tmp_path, slug):
-    store = Store(tmp_path / "ontology.db")
+def test_new_and_changed_slugs_refuse_double_and_trailing_dashes(store, slug):
     with pytest.raises(ValueError, match="'--'|end with '-'"):
         store.create_project(slug)
     beta = store.create_project("beta")
@@ -514,10 +512,9 @@ def test_new_and_changed_slugs_refuse_double_and_trailing_dashes(tmp_path, slug)
     assert store.get_project(beta.id).slug == "beta"
 
 
-def test_an_existing_ambiguous_slug_keeps_working(tmp_path):
+def test_an_existing_ambiguous_slug_keeps_working(store):
     """Rows written before the creation rule load without validation, and resending the
     unchanged slug (a rename form that posts every field) is not a change."""
-    store = Store(tmp_path / "ontology.db")
     beta = store.create_project("beta")
     with store._conn() as conn:
         conn.execute("UPDATE projects SET slug = 'ab-' WHERE id = ?", (beta.id,))

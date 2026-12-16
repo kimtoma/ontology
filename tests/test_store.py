@@ -6,11 +6,7 @@ import pytest
 from ontology.store.db import MIGRATIONS, Store
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "ontology.db")
-
-
+@pytest.mark.sqlite_only
 def test_schema_created_versioned_and_wal(store, tmp_path):
     assert store.schema_version() == MIGRATIONS[-1][0]
     assert store.migrate() == MIGRATIONS[-1][0]  # idempotent
@@ -39,6 +35,7 @@ def test_source_crud(store):
     assert store.get_run(run.id) is None and store.get_steps(run.id) == []
 
 
+@pytest.mark.sqlite_only
 def test_kind_check_constraint(store):
     with pytest.raises(sqlite3.IntegrityError):
         store.add_source(name="x", kind="bogus", locator="{}")  # type: ignore[arg-type]
@@ -132,6 +129,7 @@ def test_concurrent_migrators_apply_each_migration_once(tmp_path):
     assert Store(path).schema_version() == MIGRATIONS[-1][0]
 
 
+@pytest.mark.sqlite_only
 def test_schema_has_every_table_and_no_playground_tests(store):
     with store._conn() as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -278,6 +276,7 @@ def _count_connects(monkeypatch):
     return calls
 
 
+@pytest.mark.sqlite_only
 def test_session_reuses_one_connection_per_mode(store, monkeypatch):
     src = store.add_source(name="a", kind="files", locator="{}", pg_database="ontology_src_a")
     calls = _count_connects(monkeypatch)
@@ -291,6 +290,7 @@ def test_session_reuses_one_connection_per_mode(store, monkeypatch):
     assert len(calls) == 1  # outside a session: a connection per call, as before
 
 
+@pytest.mark.sqlite_only
 def test_session_commits_every_call_and_keeps_no_transaction_open(store, tmp_path):
     """Each call is still its own transaction: another connection sees a write at once
     and can take the write lock between calls (the web service and scheduler share it)."""
@@ -329,6 +329,7 @@ def test_session_rolls_back_a_failed_call_and_goes_on(store):
     assert store.get_source("a") is not None
 
 
+@pytest.mark.sqlite_only  # the per-thread connection reuse is SQLite-only
 def test_session_nested_calls_get_their_own_connection(store, monkeypatch):
     """A store call made while another call's connection is open (nesting) never shares
     that connection's transaction: it opens its own, as outside a session."""
@@ -345,6 +346,7 @@ def test_session_nested_calls_get_their_own_connection(store, monkeypatch):
             assert imm2 is imm
 
 
+@pytest.mark.sqlite_only  # the per-thread connection reuse is SQLite-only
 def test_session_is_per_thread(store):
     import threading
 

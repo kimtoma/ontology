@@ -8,7 +8,8 @@ their SHA-256 (hex). The raw session id / token is returned once, by the call th
 it. :meth:`Accounts.verify_password` spends one PBKDF2 on every path (unknown account, no
 password, disabled, wrong password) so its timing does not tell whether an account exists.
 
-Emails are stored lower-cased (and the column is ``COLLATE NOCASE``). Roles in a project:
+Emails are stored lower-cased (SQLite: the column is ``COLLATE NOCASE``; Postgres: a unique
+index on ``lower(email)``; lookups compare ``lower(email) = lower(?)`` on both). Roles in a project:
 ``owner`` > ``editor`` > ``reviewer`` > ``viewer``; a project's last owner cannot be
 demoted or removed. The audit log has no foreign keys: it outlives what it names. An
 entry made by something that is not a user (the CLI: ``actor="cli"``) keeps ``user_id``
@@ -22,12 +23,12 @@ import hmac
 import json
 import re
 import secrets
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ontology import grades
+from ontology.store.backend import IntegrityError
 from ontology.store.db import Store, now_iso
 
 PBKDF2_ROUNDS = 240_000
@@ -177,7 +178,7 @@ class Session:
 
 _USER_COLUMNS = (
     "id, email, name, is_admin, created_at, disabled_at, last_login_at, "
-    "pw_hash IS NOT NULL AS has_password, clearance, "
+    "CASE WHEN pw_hash IS NOT NULL THEN 1 ELSE 0 END AS has_password, clearance, "
     "sso_issuer, sso_subject, sso_link_allowed"
 )
 
@@ -244,7 +245,7 @@ class Accounts:
                         *(sso_identity or (None, None)),
                     ),
                 )
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             if sso_identity is not None and self.by_sso(*sso_identity) is not None:
                 raise AccountError(
                     "sso_identity_taken", "that sign-on identity is linked to another user"
@@ -265,7 +266,7 @@ class Accounts:
             return None
         with self.store._conn() as conn:
             row = conn.execute(
-                f"SELECT {_USER_COLUMNS} FROM users WHERE email = ?", (value,)
+                f"SELECT {_USER_COLUMNS} FROM users WHERE lower(email) = lower(?)", (value,)
             ).fetchone()
         return _user(row) if row else None
 
@@ -293,7 +294,7 @@ class Accounts:
                     "AND sso_issuer IS NULL AND sso_subject IS NULL",
                     (issuer, subject, user_id),
                 ).rowcount
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             raise AccountError(
                 "sso_identity_taken", "that sign-on identity is linked to another user"
             ) from exc
@@ -381,7 +382,8 @@ class Accounts:
         if value and len(value) <= EMAIL_MAX:
             with self.store._conn() as conn:
                 row = conn.execute(
-                    f"SELECT {_USER_COLUMNS}, pw_hash FROM users WHERE email = ?", (value,)
+                    f"SELECT {_USER_COLUMNS}, pw_hash FROM users WHERE lower(email) = lower(?)",
+                    (value,),
                 ).fetchone()
         stored = row["pw_hash"] if row is not None else None
         ok = check_password(password, stored)
@@ -448,7 +450,8 @@ class Accounts:
             row = conn.execute(
                 "SELECT s.user_id, s.created_at AS s_created, s.expires_at, s.last_seen_at, "
                 "s.ip, s.user_agent, u.id, u.email, u.name, u.is_admin, u.created_at, "
-                "u.disabled_at, u.last_login_at, u.pw_hash IS NOT NULL AS has_password, u.clearance "
+                "u.disabled_at, u.last_login_at, "
+                "CASE WHEN u.pw_hash IS NOT NULL THEN 1 ELSE 0 END AS has_password, u.clearance "
                 "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ?",
                 (key,),
             ).fetchone()
@@ -641,7 +644,7 @@ class Accounts:
                     "VALUES (?, ?, ?, ?)",
                     (project_id, user_id, role, now_iso()),
                 )
-            except sqlite3.IntegrityError as exc:
+            except IntegrityError as exc:
                 raise AccountError("member_exists", "already a member of the project") from exc
 
     @staticmethod
@@ -694,7 +697,8 @@ class Accounts:
         with self.store._conn() as conn:
             rows = conn.execute(
                 "SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.disabled_at, "
-                "u.last_login_at, u.pw_hash IS NOT NULL AS has_password, u.clearance, m.role, "
+                "u.last_login_at, CASE WHEN u.pw_hash IS NOT NULL THEN 1 ELSE 0 END AS has_password, "
+                "u.clearance, m.role, "
                 "m.created_at AS member_since "
                 "FROM memberships m JOIN users u ON u.id = m.user_id "
                 "WHERE m.project_id = ? ORDER BY u.email",

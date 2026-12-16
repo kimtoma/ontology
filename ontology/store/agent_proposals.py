@@ -21,6 +21,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
+from ontology.store.backend import IntegrityError, savepoint
 from ontology.store.db import Store, now_iso
 
 KINDS: tuple[str, ...] = ("synonym", "definition", "conflict")
@@ -205,26 +206,27 @@ class AgentProposals:
                 if held >= quota:
                     return proposal, "quota"
             try:
-                conn.execute(
-                    "INSERT INTO agent_proposals (id, project_id, kind, concept_id, "
-                    "payload_json, evidence_json, token_id, requested_for, status, note, "
-                    "created_at, revision, fingerprint) "
-                    "VALUES (?,?,?,?,?,?,?,?, 'pending', '', ?, ?, ?)",
-                    (
-                        pid,
-                        self.project_id,
-                        proposal.kind,
-                        proposal.concept_id,
-                        _dumps(proposal.payload),
-                        _dumps(proposal.evidence),
-                        proposal.token_id,
-                        proposal.requested_for,
-                        proposal.created_at or now_iso(),
-                        proposal.revision,
-                        proposal.fingerprint,
-                    ),
-                )
-            except sqlite3.IntegrityError:  # a concurrent identical proposal won
+                with savepoint(conn):  # Postgres aborts the transaction on the error
+                    conn.execute(
+                        "INSERT INTO agent_proposals (id, project_id, kind, concept_id, "
+                        "payload_json, evidence_json, token_id, requested_for, status, note, "
+                        "created_at, revision, fingerprint) "
+                        "VALUES (?,?,?,?,?,?,?,?, 'pending', '', ?, ?, ?)",
+                        (
+                            pid,
+                            self.project_id,
+                            proposal.kind,
+                            proposal.concept_id,
+                            _dumps(proposal.payload),
+                            _dumps(proposal.evidence),
+                            proposal.token_id,
+                            proposal.requested_for,
+                            proposal.created_at or now_iso(),
+                            proposal.revision,
+                            proposal.fingerprint,
+                        ),
+                    )
+            except IntegrityError:  # a concurrent identical proposal won
                 row = conn.execute(
                     "SELECT * FROM agent_proposals WHERE project_id = ? AND fingerprint = ? "
                     "AND status = 'pending'",
@@ -253,12 +255,13 @@ class AgentProposals:
         identical one is pending meanwhile)."""
         with self.store._conn() as conn:
             try:
-                cur = conn.execute(
-                    "UPDATE agent_proposals SET status = 'pending', decided_by = NULL, "
-                    "decided_at = NULL, note = '' WHERE id = ? AND project_id = ? "
-                    "AND status != 'pending'",
-                    (proposal_id, self.project_id),
-                )
-            except sqlite3.IntegrityError:
+                with savepoint(conn):
+                    cur = conn.execute(
+                        "UPDATE agent_proposals SET status = 'pending', decided_by = NULL, "
+                        "decided_at = NULL, note = '' WHERE id = ? AND project_id = ? "
+                        "AND status != 'pending'",
+                        (proposal_id, self.project_id),
+                    )
+            except IntegrityError:
                 return False
         return cur.rowcount > 0

@@ -25,13 +25,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import psycopg
-
 from ontology import grades
 from ontology.store.backend import (  # noqa: F401  (re-exported: tests import StoreLocked from here)
     BUSY_TIMEOUT_MS,
     PROCESS_OWNER,
     Backend,
+    DatabaseError,
+    IntegrityError,
+    OperationalError,
     PostgresBackend,
     SqliteBackend,
     StoreLocked,
@@ -39,6 +40,7 @@ from ontology.store.backend import (  # noqa: F401  (re-exported: tests import S
     _retry_locked,
     _SessionState,
     backend_for,
+    is_unique_violation,
     store_lock_timeout_s,
 )
 
@@ -1755,7 +1757,7 @@ class Store:
                 row = conn.execute(
                     "SELECT value FROM store_meta WHERE key = ?", (META_DEFAULT_PROJECT,)
                 ).fetchone()
-        except sqlite3.OperationalError:  # a store held below v8 (tests)
+        except OperationalError:  # a store held below v8 (tests)
             return DEFAULT_PROJECT_ID
         return str(row[0]) if row else DEFAULT_PROJECT_ID
 
@@ -1839,7 +1841,7 @@ class Store:
                     "VALUES (?, ?, ?, ?, ?)",
                     (project_id, slug, (name or slug).strip() or slug, description, now_iso()),
                 )
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             raise ValueError(f"project {slug!r} already exists") from exc
         return self.project(project_id)
 
@@ -1877,7 +1879,7 @@ class Store:
                 )
                 if slug is not None and current.id == self.default_project_id:
                     conn.execute("DELETE FROM store_meta WHERE key = ?", (META_SLUG_PENDING,))
-        except sqlite3.IntegrityError as exc:
+        except IntegrityError as exc:
             raise ValueError(f"project {slug!r} already exists") from exc
         return self._require_project(current.id)
 
@@ -2099,8 +2101,8 @@ class Store:
                     "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)",
                     (source_id, name, kind, locator, pg_database, ts, ts, pid),
                 )
-        except sqlite3.IntegrityError as exc:
-            if "UNIQUE" not in str(exc):
+        except IntegrityError as exc:
+            if not is_unique_violation(exc):
                 raise
             raise ValueError(f"source {name!r} already exists") from exc
         return self.get_source(name, project_id=pid)  # type: ignore[return-value]
@@ -2738,16 +2740,24 @@ class Store:
         project's newest run of *run_kind* that has one (the newest finished of that run's
         steps). No run-count cutoff: unrelated runs never hide it."""
         with self._conn() as conn:
-            row = conn.execute(
+            cur = conn.execute(
                 "SELECT s.* FROM steps s JOIN runs r ON r.id = s.run_id "
                 "WHERE r.project_id = ? AND r.kind = ? AND s.status = 'succeeded' "
                 "AND substr(s.name, 1, ?) = ? "
-                "AND json_extract(s.detail_json, '$.' || ?) IS NOT NULL "
-                "ORDER BY r.started_at DESC, r.rowid DESC, s.finished_at DESC, s.id DESC "
-                "LIMIT 1",
-                (self._pid(project_id), run_kind, len(prefix), prefix, detail_key),
-            ).fetchone()
-        return _step(row) if row is not None else None
+                "ORDER BY r.started_at DESC NULLS LAST, r.rowid DESC, "
+                "s.finished_at DESC NULLS LAST, s.id DESC",
+                (self._pid(project_id), run_kind, len(prefix), prefix),
+            )
+            # the detail key is checked here, not with json_extract: one SQL text for
+            # both dialects and the same "present and not null" rule
+            for row in cur:
+                try:
+                    detail = json.loads(row["detail_json"] or "{}")
+                except ValueError:
+                    continue
+                if isinstance(detail, dict) and detail.get(detail_key) is not None:
+                    return _step(row)
+        return None
 
     def succeeded_steps(self, run_id: str) -> set[str]:
         return {s.name for s in self.get_steps(run_id) if s.status == "succeeded"}
@@ -2897,7 +2907,7 @@ class Store:
                 try:
                     if not self.heartbeat_lease(token, ttl=ttl):
                         held.lost.set()
-                except (sqlite3.Error, psycopg.Error):  # busy store: the next beat retries
+                except DatabaseError:  # busy store: the next beat retries
                     pass
 
         thread = threading.Thread(target=beat, name=f"ontology-lease-{operation}", daemon=True)

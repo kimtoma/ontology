@@ -49,6 +49,11 @@ class IndexRow:
     model: str
 
 
+def _plain(row: Any) -> dict[str, Any]:
+    """A row as a dict without the Postgres-only ``rowid`` tie-break column."""
+    return {k: row[k] for k in row.keys() if k != "rowid"}
+
+
 class PlaygroundStore:
     """The playground tables of one project (*project_id* None = the default project;
     deprecated, prefer ``store.project(...).playground()``)."""
@@ -114,8 +119,11 @@ class PlaygroundStore:
                 ],
             )
             conn.execute(
-                "INSERT OR REPLACE INTO playground_index_meta (project_id, scope, revision, "
-                "model, elements, built_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO playground_index_meta (project_id, scope, revision, "
+                "model, elements, built_at) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (project_id, scope) DO UPDATE SET revision = excluded.revision, "
+                "model = excluded.model, elements = excluded.elements, "
+                "built_at = excluded.built_at",
                 (self.project_id, scope, revision, model, len(rows), now_iso()),
             )
 
@@ -187,15 +195,19 @@ class PlaygroundStore:
             )
             conn.execute(
                 "DELETE FROM playground_conversations WHERE project_id = ? AND scope = ? "
-                "AND owner_id IS ? AND id NOT IN (SELECT id FROM playground_conversations "
-                "WHERE project_id = ? AND scope = ? AND owner_id IS ? "
+                "AND (owner_id = ? OR (owner_id IS NULL AND CAST(? AS TEXT) IS NULL)) "
+                "AND id NOT IN (SELECT id FROM playground_conversations "
+                "WHERE project_id = ? AND scope = ? "
+                "AND (owner_id = ? OR (owner_id IS NULL AND CAST(? AS TEXT) IS NULL)) "
                 "ORDER BY updated_at DESC, rowid DESC LIMIT ?)",
                 (
                     self.project_id,
                     scope,
                     owner_id,
+                    owner_id,
                     self.project_id,
                     scope,
+                    owner_id,
                     owner_id,
                     MAX_CONVERSATIONS,
                 ),
@@ -243,7 +255,7 @@ class PlaygroundStore:
                 "SELECT * FROM playground_conversations WHERE id = ? AND project_id = ?",
                 (conversation_id, self.project_id),
             ).fetchone()
-        return dict(row) if row else None
+        return _plain(row) if row else None
 
     def list_conversations(
         self, scope: str, limit: int = MAX_CONVERSATIONS, *, viewer: str | None = None
@@ -257,17 +269,23 @@ class PlaygroundStore:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT c.*, (SELECT count(*) FROM playground_messages m WHERE "
-                "m.conversation_id = c.id) AS messages, (SELECT group_concat(DISTINCT m.mode) "
-                "FROM playground_messages m WHERE m.conversation_id = c.id) AS modes "
+                "m.conversation_id = c.id) AS messages "
                 "FROM playground_conversations c "
                 f"WHERE c.project_id = ? AND c.scope = ? {where}"  # noqa: S608
                 "ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?",
                 (*args, limit),
             ).fetchall()
-        return [
-            {**dict(r), "modes": sorted((r["modes"] or "").split(",")) if r["modes"] else []}
-            for r in rows
-        ]
+            modes: dict[str, set[str]] = {}
+            if rows:
+                marks = ", ".join("?" * len(rows))
+                for conv_id, mode in conn.execute(
+                    "SELECT DISTINCT conversation_id, mode FROM playground_messages "
+                    f"WHERE conversation_id IN ({marks})",  # noqa: S608
+                    [r["id"] for r in rows],
+                ).fetchall():
+                    if mode:
+                        modes.setdefault(conv_id, set()).add(mode)
+        return [{**_plain(r), "modes": sorted(modes.get(r["id"], ()))} for r in rows]
 
     def add_message(
         self,
@@ -290,10 +308,10 @@ class PlaygroundStore:
                 (conversation_id, self.project_id),
             ).fetchone():
                 raise KeyError(f"no conversation {conversation_id!r} in this project")
-            cur = conn.execute(
+            new_id = conn.execute(
                 "INSERT INTO playground_messages (conversation_id, role, content, "
                 "retrieved_json, citations_json, provider, model, incomplete, created_at, "
-                "mode, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "mode, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (
                     conversation_id,
                     role,
@@ -307,12 +325,12 @@ class PlaygroundStore:
                     mode,
                     _dumps(payload or {}),
                 ),
-            )
+            ).fetchall()[0][0]
             conn.execute(
                 "UPDATE playground_conversations SET updated_at = ? WHERE id = ?",
                 (stamp, conversation_id),
             )
-            return int(cur.lastrowid)
+            return int(new_id)
 
     def messages(self, conversation_id: str) -> list[dict[str, Any]]:
         with self._conn() as conn:

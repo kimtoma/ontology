@@ -67,6 +67,16 @@ def _scrub_env(monkeypatch) -> None:
 
 
 def pytest_collection_modifyitems(config, items):
+    # ``sqlite_only`` tests (they open the SQLite file) do not run on the Postgres store
+    dropped = [
+        item
+        for item in items
+        if item.get_closest_marker("sqlite_only")
+        and getattr(getattr(item, "callspec", None), "params", {}).get("store") == "postgres"
+    ]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [i for i in items if i not in dropped]
     if os.environ.get("ONTOLOGY_INTEGRATION") == "1":
         return
     skip = pytest.mark.skip(reason="set ONTOLOGY_INTEGRATION=1 to run integration tests")
@@ -161,7 +171,7 @@ def store(request, tmp_path):
     from ontology.store.db import Store
 
     if request.param == "sqlite":
-        yield Store(tmp_path / "s.db")
+        yield Store(tmp_path / "ontology.db")
         return
     backend = make_pg_backend()
     try:

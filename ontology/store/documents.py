@@ -438,7 +438,7 @@ class DocumentStore:
     def list_concepts(self, source_id: str) -> list[ConceptRow]:
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT c.*, count(e.id) AS n, coalesce(sum(e.verified), 0) AS v "
+                "SELECT c.*, count(e.id) AS n, CAST(coalesce(sum(e.verified), 0) AS BIGINT) AS v "
                 "FROM concepts c LEFT JOIN evidence e ON e.concept_id = c.id "
                 "WHERE c.source_id = ? GROUP BY c.id ORDER BY n DESC, c.name",
                 (source_id,),
@@ -448,7 +448,7 @@ class DocumentStore:
     def get_concept(self, concept_id: str) -> ConceptRow | None:
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT c.*, count(e.id) AS n, coalesce(sum(e.verified), 0) AS v "
+                "SELECT c.*, count(e.id) AS n, CAST(coalesce(sum(e.verified), 0) AS BIGINT) AS v "
                 "FROM concepts c LEFT JOIN evidence e ON e.concept_id = c.id "
                 "WHERE c.id = ? GROUP BY c.id",
                 (concept_id,),
@@ -475,7 +475,8 @@ class DocumentStore:
                 "JOIN concepts s ON s.id = r.subject_concept_id "
                 "JOIN concepts o ON o.id = r.object_concept_id "
                 "LEFT JOIN evidence e ON e.relation_id = r.id "
-                "WHERE r.source_id = ? GROUP BY r.id ORDER BY s.name, r.predicate, o.name",
+                "WHERE r.source_id = ? GROUP BY r.id, s.name, o.name "
+                "ORDER BY s.name, r.predicate, o.name",
                 (source_id,),
             ).fetchall()
         return [
@@ -495,7 +496,7 @@ class DocumentStore:
         """Evidence rows of the source's concepts and relations: total and verified."""
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT count(*), coalesce(sum(e.verified), 0) FROM evidence e "
+                "SELECT count(*), CAST(coalesce(sum(e.verified), 0) AS BIGINT) FROM evidence e "
                 "LEFT JOIN concepts c ON c.id = e.concept_id "
                 "LEFT JOIN relations r ON r.id = e.relation_id "
                 "WHERE c.source_id = ? OR r.source_id = ?",

@@ -2,7 +2,6 @@
 import pytest
 
 from ontology.store.alignments import AlignmentRecord, AlignmentStore
-from ontology.store.db import Store
 from ontology.store.documents import (
     ConceptRecord,
     DocumentStore,
@@ -14,8 +13,7 @@ from tests.test_documents_store import _add
 
 
 @pytest.fixture
-def stores(tmp_path):
-    store = Store(tmp_path / "ontology.db")
+def stores(store):
     src = store.add_source(name="docs", kind="documents", locator="{}")
     return store, DocumentStore(store), AlignmentStore(store), src
 

@@ -293,14 +293,6 @@ def test_row_type_outside_a_database():
 # --- Postgres only ---------------------------------------------------------------------
 
 
-def test_postgres_unported_tables_say_so(pg_store):
-    store, _ = pg_store
-    with pytest.raises(NotImplementedError, match="postgres store: sources"):
-        store.list_sources()
-    with pytest.raises(NotImplementedError, match="postgres store: ontology_snapshots"):
-        store.latest_revision()
-
-
 def test_postgres_baseline_is_created_once_by_concurrent_starters(tmp_path):
     if not PG_UP:
         pytest.skip(f"no Postgres on :{PG_PORT}")
@@ -592,13 +584,41 @@ def format_inventory() -> str:
     return "\n".join(lines)
 
 
-def test_sql_inventory_reports_dialect_constructs(capsys):
-    """Not a gate: prints the table the port is estimated from (run with ``-s``)."""
+#: Constructs that only SQLite accepts: none may be left in the runtime statements of the
+#: store (the migrations are SQLite-only by design and are not scanned here).
+SQLITE_ONLY = (
+    "INSERT OR (IGNORE/REPLACE)",
+    "REPLACE INTO",
+    "lastrowid usage sites",
+    "json_*",
+    "group_concat",
+    "COLLATE NOCASE",
+    "GLOB",
+    "LIMIT -1",
+    "datetime(/strftime(/date(",
+    "random()/changes()",
+    "total(/typeof(/instr(",
+    "IS [NOT] <param/value> (not NULL)",
+    "? inside a string literal",
+)
+
+
+def test_no_sqlite_only_construct_is_left_in_the_runtime_sql(capsys):
+    """The port's gate (prints the construct table with ``-s``)."""
     total, counts, where = inventory()
     print("\n" + format_inventory())
     assert total > 200
-    assert counts["INSERT OR (IGNORE/REPLACE)"] > 0 and counts["rowid"] > 0
-    assert counts["lastrowid usage sites"] > 0 and counts["PRAGMA"] > 0
+    left = {name: where.get(name) for name in SQLITE_ONLY if counts.get(name)}
+    runtime = {
+        name: [
+            w
+            for w in sites
+            if not w.startswith("ontology/store/db.py:")  # migrations
+            or int(w.rsplit(":", 1)[1]) > 1460
+        ]
+        for name, sites in left.items()
+    }
+    assert {k: v for k, v in runtime.items() if v} == {}
 
 
 if __name__ == "__main__":
