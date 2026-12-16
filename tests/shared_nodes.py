@@ -28,7 +28,15 @@ class Node:
     client: Any = None
 
 
-def shared_env(monkeypatch, tmp_path: Path, schema: str, name: str, *, auth: str = "off") -> None:
+def shared_env(
+    monkeypatch,
+    tmp_path: Path,
+    schema: str,
+    name: str,
+    *,
+    auth: str = "off",
+    run_mode: str = "inline",
+) -> None:
     """Environment of node *name*: its own home (run/, logs/, cache/), the same schema, the
     same shared directory."""
     monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / name / "home"))
@@ -36,6 +44,7 @@ def shared_env(monkeypatch, tmp_path: Path, schema: str, name: str, *, auth: str
     monkeypatch.setenv("ONTOLOGY_SHARED_DIR", str(tmp_path / "shared"))
     monkeypatch.setenv("ONTOLOGY_AUTH", auth)
     monkeypatch.setenv("ONTOLOGY_STORE", "postgres")
+    monkeypatch.setenv("ONTOLOGY_RUN_MODE", run_mode)
     monkeypatch.setenv("ONTOLOGY_STORE_SCHEMA", schema)
     monkeypatch.setenv("POSTGRES_HOST", PG_HOST)
     monkeypatch.setenv("POSTGRES_PORT", str(PG_PORT))
@@ -55,7 +64,9 @@ def drop(schema: str) -> None:
     close_pools()
 
 
-def make_node(monkeypatch, tmp_path, schema: str, name: str, *, jobs=None, auth="off") -> Node:
+def make_node(
+    monkeypatch, tmp_path, schema: str, name: str, *, jobs=None, auth="off", run_mode="inline"
+) -> Node:
     """A whole app (``create_app``) for node *name*: its Store and RunManager carry the
     node's owner id."""
     from fastapi.testclient import TestClient
@@ -64,7 +75,7 @@ def make_node(monkeypatch, tmp_path, schema: str, name: str, *, jobs=None, auth=
     from ontology.web import app as web
     from ontology.web.runs import RunManager
 
-    shared_env(monkeypatch, tmp_path, schema, name, auth=auth)
+    shared_env(monkeypatch, tmp_path, schema, name, auth=auth, run_mode=run_mode)
     settings = Settings.from_env()
     owner = node_owner(name)
     monkeypatch.setattr(store_db, "PROCESS_OWNER", owner)  # read when a Store is created
