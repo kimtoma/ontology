@@ -2846,6 +2846,76 @@ def eval_show(
         typer.echo(base._table(("", "EXPECTED", "VERDICT", "CHANGE", "CLAIM"), rows))
 
 
+# --- the store (server-side admin) ----------------------------------------------------
+
+store_app = typer.Typer(help=msg("help.store"), no_args_is_help=True)
+
+
+@store_app.command("migrate", help=msg("help.store.migrate"))
+def store_migrate(
+    to: str = typer.Option(..., "--to", help=msg("help.store.to")),
+    yes: bool = typer.Option(False, "--yes", help=msg("help.store.yes")),
+    as_json: bool = _JSON,
+) -> None:
+    """Copy the SQLite store into the (empty) Postgres store, in one transaction."""
+    import os
+
+    from ontology.store.backend import PG_SCHEMA, PostgresBackend
+    from ontology.store.db import home_db_path
+    from ontology.store.migrate import MigrateError, copy_store
+    from ontology.web.providers.probe import service_up
+
+    if to != "postgres":
+        _error("invalid_target", msg("ops.store_migrate_target", target=to), 2)
+    settings = base._settings()
+    path = home_db_path(settings.home)
+    if not path.is_file():
+        _error("no_store", msg("ops.store_migrate_no_sqlite", path=path), 1)
+    if service_up(settings):
+        _error("service_running", msg("ops.store_migrate_service_up"), 1)
+    schema = os.environ.get("ONTOLOGY_STORE_SCHEMA", "").strip() or PG_SCHEMA
+    target = (
+        f"{settings.postgres_user}@{settings.postgres_host}:{settings.postgres_port}/"
+        f"{settings.postgres_database} schema {schema}"
+    )
+    if not yes:
+        question = msg("ops.store_migrate_confirm", path=path, target=target)
+        try:
+            ok = typer.confirm(question, default=False)
+        except typer.Abort:  # no terminal: a script
+            _error("confirmation_required", msg("ops.store_migrate_needs_yes"), 2)
+        if not ok:
+            _error("aborted", msg("ops.store_migrate_aborted"), 1)
+    backend = PostgresBackend.from_settings(settings, schema=schema)
+    try:
+        reports = copy_store(path, backend)
+    except MigrateError as exc:
+        _error("migrate_refused", str(exc), 1)
+    except Exception as exc:  # noqa: BLE001 - a connection or data error: nothing was committed
+        _error("migrate_failed", f"{type(exc).__name__}: {exc}", 1)
+    finally:
+        backend.close()
+    rows = [
+        {
+            "table": r.table,
+            "sqlite": r.source_rows,
+            "postgres": r.target_rows,
+            "check": "OK" if r.source_rows == r.target_rows and r.sample_ok else "MISMATCH",
+        }
+        for r in reports
+    ]
+    if as_json:
+        _json({"tables": rows, "rows": sum(r["sqlite"] for r in rows), "target": target})
+        return
+    typer.echo(
+        base._table(
+            ("TABLE", "SQLITE", "POSTGRES", "CHECK"),
+            [(r["table"], str(r["sqlite"]), str(r["postgres"]), r["check"]) for r in rows],
+        )
+    )
+    typer.echo(msg("ops.store_migrate_done", rows=sum(r["sqlite"] for r in rows), target=target))
+
+
 def register(app: typer.Typer, source_app: typer.Typer) -> None:
     """Add the parity commands to the CLI (called at the end of :mod:`ontology.cli`)."""
     app.add_typer(ontology_app, name="ontology")
@@ -2859,6 +2929,7 @@ def register(app: typer.Typer, source_app: typer.Typer) -> None:
     app.add_typer(user_app, name="user")
     app.add_typer(member_app, name="member")
     app.add_typer(eval_app, name="eval")
+    app.add_typer(store_app, name="store")
     app.command("audit", help=msg("help.audit"))(audit_cmd)
     source_app.command("freshness", help=msg("help.sources.freshness"))(sources_freshness)
     source_app.command("grade", help=msg("help.sources.grade"))(sources_grade)
