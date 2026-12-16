@@ -2001,6 +2001,11 @@ class Store(SharedState):
                 "(SELECT id FROM agent_tokens WHERE project_id = ?)",
                 (pid,),
             )
+            # run_logs.run_id has no foreign key either: the logs of the project's runs
+            conn.execute(
+                "DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)",
+                (pid,),
+            )
             # steps.run_id has no foreign key: the steps of every run of the project
             conn.execute(
                 "DELETE FROM steps WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)",

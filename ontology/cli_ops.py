@@ -766,21 +766,32 @@ def runs_logs(
             raise typer.Exit(code=1)
         return
     settings = base._settings()
-    if base._store(settings).get_run(run_id) is None:
+    store = base._store(settings)
+    if store.get_run(run_id) is None:
         _error("unknown_run", f"unknown run {run_id!r}", 1)
     path = run_log_path(settings, run_id)
-    if not path.is_file():
+    if store.shared:  # the log lives in the store (any node's run)
+        from ontology.web.runlog import StoreRunLogReader
+
+        found = [
+            raw.decode("utf-8", "replace") for _, raw in StoreRunLogReader(store, run_id).read()
+        ]
+    elif path.is_file():
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            found = [line.rstrip("\n") for line in fh]
+    else:
+        found = None
+    if found is None or (store.shared and not found):
         from ontology.engine.jobs import jobs_log_path
 
         text = msg("ops.no_run_log", run=run_id, log=jobs_log_path(settings))
         _error("no_run_log", text, 1, text=text)
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            text = mask(line.rstrip("\n"))
-            if as_json:
-                typer.echo(json.dumps({"event": "log", "data": text}, ensure_ascii=False))
-            else:
-                typer.echo(text)
+    for line in found:
+        text = mask(line)
+        if as_json:
+            typer.echo(json.dumps({"event": "log", "data": text}, ensure_ascii=False))
+        else:
+            typer.echo(text)
 
 
 def list_or_stream(run_id: str) -> Iterator[tuple[str, Any, str | None]]:

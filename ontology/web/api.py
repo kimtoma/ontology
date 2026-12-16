@@ -53,7 +53,6 @@ from ontology.web.runs import (
     WORKSPACE,
     RunManager,
     RunStartError,
-    run_log_path,
 )
 
 PREFIX = "/api"
@@ -2115,12 +2114,13 @@ async def _events(
 ):
     """SSE (*redact*: no ``log`` events, no step details, a fixed error code): ``log`` (one line; its id is the byte offset after it, so a reconnect with
     ``Last-Event-ID`` resumes there), ``step`` / ``progress`` / ``status`` on change, ``end``."""
-    path = run_log_path(api.settings, run_id)
     try:
         offset = max(0, int(request.headers.get("last-event-id") or 0))
     except ValueError:
         offset = 0
-    partial = b""
+    from ontology.web import runlog
+
+    log_reader = runlog.open_reader(api.settings, api.store, run_id, offset)
     last_steps: dict[str, str] = {}
     last_progress: Any = None
     last_status: str | None = None
@@ -2152,29 +2152,7 @@ async def _events(
 
     def read_lines(final: bool = False):
         """New complete lines (all of them, and the trailing partial one, when *final*)."""
-        nonlocal offset, partial
-        if not path.is_file():
-            return []
-        out = []
-        with path.open("rb") as fh:
-            fh.seek(offset)
-            while True:
-                data = fh.read(256 * 1024)
-                if not data:
-                    break
-                pos = offset - len(partial)  # file offset where `partial` starts
-                offset += len(data)
-                lines = (partial + data).split(b"\n")
-                partial = lines.pop()
-                for raw in lines:  # id = file offset just after the line's newline
-                    pos += len(raw) + 1
-                    out.append((pos, raw))
-                if not final:
-                    break
-        if final and partial:
-            out.append((offset, partial))
-            partial = b""
-        return out
+        return log_reader.read(final)
 
     def log_event(pos: int, raw: bytes) -> dict[str, str]:
         return {"event": "log", "id": str(pos), "data": mask(raw.decode("utf-8", errors="replace"))}

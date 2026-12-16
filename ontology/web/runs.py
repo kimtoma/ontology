@@ -22,7 +22,8 @@ like CLI runs (``runs``/``steps`` rows, ``<home>/logs/jobs.log``).
   (or for the job failing its pre-checks, which is returned as an error).
 - Per-run log: a root logging handler that keeps the records emitted by the run's thread
   (and the extraction pool threads it starts) and writes them to
-  ``<home>/logs/runs/<run_id>.log``, which the SSE endpoint tails.
+  ``<home>/logs/runs/<run_id>.log``, which the SSE endpoint tails (shared mode: rows of
+  ``run_logs`` in the store instead, any node can read them; :mod:`ontology.web.runlog`).
 - Cancel is best effort: a flag checked when the next top-level step starts.
 """
 
@@ -124,7 +125,7 @@ class _RunLogHandler(logging.Handler):
         self.thread_name = thread_name
         self.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
         self._buffer: list[str] = []
-        self._fh: Any = None
+        self._sink: Any = None
 
     def owns(self, record: logging.LogRecord) -> bool:
         name = record.threadName or ""
@@ -140,24 +141,23 @@ class _RunLogHandler(logging.Handler):
                 line = line.split("\n", 1)[0]
             self.acquire()
             try:
-                if self._fh is None:
+                if self._sink is None:
                     self._buffer.append(line)
                 else:
-                    self._fh.write(line + "\n")
-                    self._fh.flush()
+                    self._sink.write(line)
             finally:
                 self.release()
         except Exception:  # noqa: BLE001 - logging must never break the job
             self.handleError(record)
 
-    def open(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def open(self, sink: Any) -> None:
+        """Send the lines kept so far, and every later one, to *sink* (a run-log writer:
+        a file or the store, see :mod:`ontology.web.runlog`)."""
         self.acquire()
         try:
-            self._fh = path.open("a", encoding="utf-8")
+            self._sink = sink
             for line in self._buffer:
-                self._fh.write(line + "\n")
-            self._fh.flush()
+                sink.write(line)
             self._buffer.clear()
         finally:
             self.release()
@@ -165,11 +165,11 @@ class _RunLogHandler(logging.Handler):
     def close(self) -> None:
         self.acquire()
         try:
-            if self._fh is not None:
-                self._fh.close()
-                self._fh = None
+            sink, self._sink = self._sink, None
         finally:
             self.release()
+        if sink is not None:
+            sink.close()  # flushes what is still batched
         super().close()
 
 
@@ -366,7 +366,9 @@ class RunManager:
         logging.getLogger().addHandler(handler)
 
         def on_run(run_id: str) -> None:
-            handler.open(run_log_path(self.settings, run_id))
+            from ontology.web import runlog
+
+            handler.open(runlog.open_writer(self.settings, store, run_id, pid))
             with self._lock:
                 active.run_id = run_id
                 self._by_run[run_id] = active

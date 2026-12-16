@@ -923,6 +923,8 @@ def _delete_project_files(
             for entry in cache.iterdir():
                 if entry.name.startswith(prefix) and entry.name.endswith(".ttl"):
                     _rm(entry, cache)
+        if api.store.shared:  # the logs are rows of the store
+            api.store.delete_run_logs([run_id for _, run_id in runs if RUN_ID_RE.fullmatch(run_id)])
         for source_name, run_id in runs:
             if not RUN_ID_RE.fullmatch(run_id):
                 continue
