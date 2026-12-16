@@ -9,6 +9,18 @@ behaviour).
 
 ### Added
 
+- **Scale-out** (schema v25 and v26, all off by default): `ONTOLOGY_STORE=postgres` keeps the
+  store in the `onto_store` schema of the catalog database (`onto store migrate --to postgres`
+  copies a SQLite store over and leaves it untouched). In that mode several service processes
+  share state through the store: run owners and database-clock heartbeats with fencing (a
+  paused or dead process's run is failed after two minutes and it writes nothing more), cancel
+  requests, claims, run logs, the sign-in limiter and SAML replay, the internal key, and a shared
+  directory (`ONTOLOGY_SHARED_DIR`) for uploads, exports and reports; the Settings page is
+  read-only. `ONTOLOGY_RUN_MODE=queue` queues builds, exports and applies (status `queued`, one
+  waiting run per project) for `onto worker`, which takes the engine gate and runs them through
+  the same runner the inline mode uses; `onto build` queues and follows the run (`--local` runs
+  it in place), `onto up --role api|worker|all` starts the right processes, and `onto doctor`
+  warns when no worker has reported. See "Running on several nodes" in the README.
 - **Data grades** (schema v19): `ONTOLOGY_DATA_GRADES=1` labels every source Public, Internal,
   Confidential or Restricted (`O`, `S`, `C`, `R`; 공개, 내부, 대외비, 극비). Each build checks
   files (column names and a sample of values), databases (column names only, no rows) and

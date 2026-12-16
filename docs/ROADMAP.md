@@ -27,7 +27,7 @@ progress.
 | 3. Publish approval and restore | A new revision stays a candidate until an owner publishes it; an earlier one can be restored | Ontology page, project dialog | per project, `onto project approval` | shipped 2026-12-05 |
 | 4. Column summaries and lineage | Per-column summaries and the origin of each table in the source panel | Sources side panel, `onto source profile` | `ONTOLOGY_DATA_GRADES=1` | shipped 2026-12-06 |
 | 5. Single sign-on, clearance and offline install | OpenID Connect or SAML 2.0 sign-in; each user may read up to a grade; an install bundle for servers with no internet | Login page, Users and Members pages, `install.sh` | `ONTOLOGY_SSO`, `ONTOLOGY_SSO_DOMAINS`, `ONTOLOGY_PASSWORD_LOGIN`; clearance is active when `ONTOLOGY_DATA_GRADES=1` with `ONTOLOGY_AUTH=accounts` | shipped 2026-12-06 |
-| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page; `onto store migrate`, `onto worker` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | in progress |
+| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page (a run can read "Queued"); `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | in progress |
 
 ### Phase 1: data grades
 
@@ -105,7 +105,7 @@ See [Single sign-on](../README.md#single-sign-on), [Clearance](../README.md#clea
   move into the store; a dead build is detected by a heartbeat instead of a process id; uploads
   and exports live in a shared directory. The markers that decide model routing by grade stay on
   the node that runs the build, so an expired heartbeat can never lower a grade.
-- Worker: with `ONTOLOGY_RUN_MODE=queue` a build is queued and a worker process runs it.
+- Worker: with `ONTOLOGY_RUN_MODE=queue` a build, export or apply is queued (`onto worker` runs it; `onto up --role api|worker|all` starts the right processes).
 - What it gives and what it does not: several API nodes (one can fail) and builds that cannot
   slow the API down. The engine still allows one build at a time per installation, so build
   throughput does not grow.

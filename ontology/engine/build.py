@@ -65,6 +65,7 @@ from ontology.store.db import (
     scoped,
 )
 from ontology.store.documents import DocumentStore
+from ontology.store.shared import RunFenced
 from ontology.structured import pipeline
 
 logger = logging.getLogger("ontology.jobs")
@@ -926,12 +927,21 @@ def _execute(
                 step=step.name,
                 log_path=log_path,
             ) from exc
+        jobs._fence(build, label, log_path)  # shared mode: a reaped run stops here, writing nothing
         logger.info("%s ...", label)
         store.start_step(run.id, step.name)
         started = time.monotonic()
         try:
             detail = step.fn()
         except BaseException as exc:
+            if isinstance(exc, RunFenced) or not jobs._still_mine(build):
+                logger.error("%s: the run no longer belongs to this process: stopped", label)
+                raise JobError(
+                    f"step {step.name} stopped: run {run.id} no longer belongs to this process",
+                    run_id=run.id,
+                    step=step.name,
+                    log_path=log_path,
+                ) from exc
             seconds = round(time.monotonic() - started, 1)
             interrupted = not isinstance(exc, Exception)
             message = "interrupted" if interrupted else short_error(exc)
@@ -1026,6 +1036,7 @@ def _finish(build: _Build, result: BuildResult) -> BuildResult:
     planned = set(step_names(build.sources))
     result.problems = _problems(store, run.id, planned)
     result.warnings = _warnings(store, run.id, planned)  # the CLI prints them after the run
+    jobs._fence(build, "finish", None)  # a reaped or taken-over run leaves its row alone
     if result.problems:
         error = "partial: " + " | ".join(result.problems)
         store.update_run(

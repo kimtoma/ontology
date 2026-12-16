@@ -568,6 +568,106 @@ the `onto` launcher sets `KORDOC_OFFLINE=1`. Ontology looks for the tokenizer ta
 `<home>/tiktoken` before it would download it. The install location is fixed once made (the
 Python environment records it): to move it, install again with the new `--prefix`.
 
+## Running on several nodes
+
+One installation can run on several machines: several **API nodes** behind a load balancer
+(so one can fail or be upgraded alone) and a separate **worker** that runs builds, so a
+build cannot slow the API down. It is off by default; nothing below applies to a normal
+single-machine install.
+
+What it is **not**: more builds at once. The engine allows one build, export or apply per
+installation (the `*engine*` lease), and the worker keeps that rule: queued runs wait their
+turn, across all projects.
+
+```
+                  load balancer  (forwards the local Host, SSE unbuffered)
+                  /            \
+        API node 1              API node N              worker node
+   [service + engine       [service + engine      [onto worker + local service
+        backend]                backend]            (127.0.0.1) + engine backend]
+                  \            |            /
+                   +-----  one PostgreSQL  -----+     (the store: schema onto_store;
+                   |                                    the engine's own databases)
+                   +-----  one shared directory  ---+   (uploads, exports, reports;
+                                                         every node mounts it)
+```
+
+Each node keeps its own home (`ONTOLOGY_HOME`) for what must stay local: `run/` (pid files and
+the markers that decide model routing by data grade), `logs/` and `cache/`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ONTOLOGY_STORE` | `sqlite` | `postgres` puts the store in the `onto_store` schema of the catalog database; every node must use the same Postgres (`POSTGRES_*`). |
+| `ONTOLOGY_STORE_POOL` | `10` | Most Postgres connections one process keeps for the store. |
+| `ONTOLOGY_SHARED_DIR` | the home | Directory every node mounts (a POSIX file system); uploads, exports and reports live under it. Needs `ONTOLOGY_STORE=postgres`. |
+| `ONTOLOGY_RUN_MODE` | `inline` | `inline`: a build, export or apply runs in a thread of the service (as always). `queue`: it is queued in the store and `onto worker` runs it; needs `ONTOLOGY_STORE=postgres`. |
+| `ONTOLOGY_RUN_LOG_KEEP` | `50` | Runs per project that keep their logs (in the store, so any node shows them). |
+
+**Moving an existing installation.** Stop it, copy the store, set the variables, start:
+
+```bash
+uv run onto down
+uv run onto store migrate --to postgres     # copies ontology.db into the onto_store schema
+# .env of every node: ONTOLOGY_STORE=postgres, ONTOLOGY_SHARED_DIR=/mnt/ontology,
+#   ONTOLOGY_RUN_MODE=queue (when you use a worker), and the same POSTGRES_*
+uv run onto up
+```
+
+The SQLite file is left untouched: it is the way back (set `ONTOLOGY_STORE=sqlite` again; what
+was done on Postgres since is not copied back). Move the existing `uploads/` and `exports/` into
+the shared directory yourself.
+
+**Starting the nodes.** On an API node: `onto up --role api` (service and engine backend). On the
+worker node: `onto up --role worker` (the service on 127.0.0.1, which the engine's `/v1` and
+`/ingest` calls need, the engine backend, and `onto worker`). `onto up` without `--role` is
+`--role all`: service and backend, and in queue mode the worker too, which is the one-machine
+setup. `onto down`, `onto status` and `onto doctor` know the worker. In queue mode `onto doctor`
+warns when no worker has reported in the last two minutes ("runs will stay queued").
+
+**Queued runs.** In queue mode `POST /api/runs` (build, export, apply) and "Try with sample data"
+return at once with the run `queued` ("Queued" / "대기 중" in the UI). One run waits per project:
+a second request is answered `409` like a busy project. A queued run can be cancelled and then
+never runs; a running one stops at its next step (the engine cannot interrupt a step already
+under way). A queued run keeps its project busy: deleting, renaming or uploading is refused
+until it has run or been cancelled. `onto build` queues the build and follows it until it ends
+(`--local` runs it in the CLI process instead). The worker takes the engine lease first, then
+the oldest queued run; when the engine is busy it claims nothing and tries again.
+`onto worker --once` runs at most one run and exits; `--poll SECONDS` sets how often it looks.
+`SIGTERM` finishes the current step, marks the run `failed` with `worker_stopped` and exits 0.
+If a worker dies, its run's heartbeat stops and after two minutes any node marks the run
+`failed`; nothing restarts it. Continue it with `onto build --resume` (or the UI's resume),
+which queues it again.
+
+**The load balancer** forwards requests with a local `Host`, exactly like a gateway in front of
+a single node: see [Behind a gateway](#behind-a-gateway) and `docs/ARCHITECTURE.md` ("Public
+deployment behind a gateway"). Sticky sessions are not needed (sessions are in the store). The
+run event stream is Server-Sent Events: turn response buffering off and allow long idle
+timeouts for `/api/.../runs/<id>/events`.
+
+**Backup.** `pg_dump --schema=onto_store ...` plus the shared directory (copy them at the same
+moment, or stop the nodes). Restore both, then start. The engine's own databases (`ontology`
+catalog tables and the `ontology_src_*` file copies) are not in that schema: back them up as you
+do other databases, or run `onto build` after a restore.
+
+**Connections.** Every service process and every worker keeps up to `ONTOLOGY_STORE_POOL`
+store connections, and the engine backend has its own: nodes x pool size + engine connections
+must stay below Postgres `max_connections`.
+
+**Upgrades.** Stop every node, upgrade the code, start one node first (it migrates the store),
+then the others. A node on older code refuses to start against a newer schema.
+
+**Limits.**
+- The Settings page is read-only (`409 managed_settings`): change each node's `.env` and restart.
+- The agent and claim-check rate limits and the Playground's busy slot are per node. The
+  failed-sign-in limiter is shared, but counting is not atomic across nodes, so a few extra
+  attempts can slip through.
+- A worker that is paused (not killed) finishes the engine step it is in before the fence stops
+  it; once its run was reaped it writes nothing more (no snapshot, no status).
+- The shared directory must be a POSIX file system that every node mounts (tested on a local
+  directory only). `run/`, `logs/` and `cache/` stay on each node; `cache/llm.db` (the model
+  answer cache) is per node.
+- PostgreSQL text cannot hold NUL bytes: they are removed from run log lines.
+
 ## Operating
 
 After the first build the ontology is something you run, not a one-off export. The cycle:
@@ -1105,6 +1205,9 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | Maximum total wait for a SQLite store lock. |
 | `ONTOLOGY_STORE` | `sqlite` | `sqlite` keeps the store in `<home>/ontology.db`; `postgres` keeps it in the `onto_store` schema of the catalog database (move an existing store with `onto store migrate --to postgres`). |
 | `ONTOLOGY_STORE_POOL` | `10` | Most Postgres connections one process keeps for the store (only with `ONTOLOGY_STORE=postgres`). |
+| `ONTOLOGY_SHARED_DIR` | the home | Directory every node mounts for uploads, exports and reports (only with `ONTOLOGY_STORE=postgres`); see [Running on several nodes](#running-on-several-nodes). |
+| `ONTOLOGY_RUN_MODE` | `inline` | `inline` runs a build, export or apply in a thread of the service; `queue` queues it for `onto worker` (needs `ONTOLOGY_STORE=postgres`). |
+| `ONTOLOGY_RUN_LOG_KEEP` | `50` | Runs per project that keep their logs in the store (only with `ONTOLOGY_STORE=postgres`). |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres server. `init` sets the port (55432 or the next free one) when it starts the bundled Postgres beside another server. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres credentials; this user needs permission to create databases. |
 | `POSTGRES_DATABASE` | `ontology` | Catalog database. Source databases are `ontology_src_<source>`; Ontology refuses any other name. The catalog name may not start with `ontology_src_` (reserved for source databases); such a value is refused when settings load. |

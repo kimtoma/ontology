@@ -27,7 +27,7 @@ Ontology는 한 사람이 노트북에서 돌리는 도구에서, 조직이 자�
 | 3. 게시 승인과 복원 | 새 리비전은 소유자가 게시할 때까지 후보로 둡니다. 이전 리비전으로 되돌릴 수 있습니다 | 온톨로지 페이지, 프로젝트 대화상자 | 프로젝트별, `onto project approval` | 2026-12-05 출시 |
 | 4. 컬럼 요약과 계보 | 소스 옆 패널에 컬럼별 요약과 표의 출처를 보여 줍니다 | 소스 옆 패널, `onto source profile` | `ONTOLOGY_DATA_GRADES=1` | 2026-12-06 출시 |
 | 5. 싱글 사인온, 열람 등급, 오프라인 설치 | OpenID Connect 또는 SAML 2.0 로그인, 사용자마다 읽을 수 있는 등급, 인터넷이 없는 서버용 설치 번들 | 로그인 페이지, 사용자와 멤버 페이지, `install.sh` | `ONTOLOGY_SSO`, `ONTOLOGY_SSO_DOMAINS`, `ONTOLOGY_PASSWORD_LOGIN`. 열람 등급은 `ONTOLOGY_DATA_GRADES=1`과 `ONTOLOGY_AUTH=accounts`일 때 작동합니다 | 2026-12-06 출시 |
-| 6. 규모 확장 | 서비스를 여러 노드에서 실행합니다: PostgreSQL 저장소, 공유 실행 상태, 워커 프로세스에서 빌드 | 화면 없음, `onto store migrate`, `onto worker` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | 진행 중 |
+| 6. 규모 확장 | 서비스를 여러 노드에서 실행합니다: PostgreSQL 저장소, 공유 실행 상태, 워커 프로세스에서 빌드 | 화면 없음(실행이 "대기 중"으로 보일 수 있음), `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | 진행 중 |
 
 ### 1단계: 데이터 등급
 
@@ -104,7 +104,7 @@ Ontology는 한 사람이 노트북에서 돌리는 도구에서, 조직이 자�
   들어갑니다. 죽은 빌드는 프로세스 번호 대신 하트비트로 알아내고, 업로드와 내보내기는 공유
   디렉터리에 둡니다. 등급별 모델 라우팅을 결정하는 표시는 빌드를 실행하는 노드에 남겨 두므로,
   하트비트가 만료되어도 등급이 낮아지는 일은 없습니다.
-- 워커: `ONTOLOGY_RUN_MODE=queue`로 설정하면 빌드가 큐에 들어가고 워커 프로세스가 실행합니다.
+- 워커: `ONTOLOGY_RUN_MODE=queue`로 설정하면 빌드·내보내기·적용이 큐에 들어가고 `onto worker`가 실행합니다(`onto up --role api|worker|all`이 알맞은 프로세스를 시작합니다).
 - 얻는 것과 얻지 못하는 것: API 노드를 여러 개 둘 수 있고(하나가 죽어도 됩니다), 빌드가 API를
   느리게 만들 수 없습니다. 엔진은 설치 하나당 한 번에 빌드 하나만 허용하므로 빌드 처리량은
   늘지 않습니다.

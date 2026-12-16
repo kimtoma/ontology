@@ -849,6 +849,14 @@ revision when no decision waits, so a quiet night costs almost nothing. `build` 
 a partial run, so `apply` is skipped then. People keep reviewing during the day, in the
 browser or with `uv run onto review list` and `review accept <id>`.
 
+### When your installation uses a worker
+
+On an installation that runs on several machines, a build you start may show **Queued**
+instead of **Running**: it is waiting for its turn (one build runs at a time, and one run waits
+per project), and it starts by itself. You can cancel a queued run and it will never start.
+On such an installation the **Settings** page is read-only; ask whoever runs the servers to
+change a setting.
+
 ### The same from a terminal
 
 Everything the web UI does has a command, for scripts and for people who prefer a terminal,

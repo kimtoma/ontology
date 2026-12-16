@@ -11,6 +11,7 @@ overview is in the [README](../README.md).
 | Ontology service | `ontology/web` (FastAPI, uvicorn) | `127.0.0.1:7800` (`ONTOLOGY_PORT`) | REST API under `/api`, SSE run logs, the playground, the web UI under `/ui`, sign-in (`/api/auth`, `/auth/magic`), the outside-agent surfaces (`/mcp`, `/agent/v1`), the `/v1` model router, and the `/ingest` shims the engine calls back. |
 | Engine backend | `vendor/auto-ontology` (NVIDIA Auto Ontology, git submodule) | `127.0.0.1:3101` (`BACKEND_PORT`) | Connections, catalog, semantic model, exports and NL-to-SQL, over HTTP `/api/...`. |
 | CLI | `ontology/cli.py` (typer), `ontology/onboarding.py` | none | Runs `build` and `export` in-process; `up`/`down` supervise the two servers; `init`, `demo` and `provider` drive the onboarding. |
+| Worker (queue mode only) | `ontology/engine/worker.py` (`onto worker`) | none | Runs the builds, exports and applies the service queued (`ONTOLOGY_RUN_MODE=queue`); started by `onto up --role worker` or, in queue mode, `--role all`. See [Store backends and shared mode](#store-backends-and-shared-mode). |
 | Postgres 17 + pgvector | `docker compose` (`db`, started by `onto init` when needed) or your own server | `5432` (55432+ when `init` puts the bundled one beside another server) | The engine's catalog and vectors (`ontology`) and one database per file source (`ontology_src_<name>`; `ontology_src_<slug_>__<name>` in a project other than the default one). |
 | SQLite store | `<ONTOLOGY_HOME>/ontology.db` | none | Everything Ontology owns: projects, sources, runs, documents, concepts, alignments, snapshots, playground, agent tokens, and (schema v9) accounts and the audit log. (Schema v10 to v12 tables of the removed executable-ontology layer are unused: see [Unused tables](#unused-tables).) A home last used before the rename to Ontology (0.3.0) holds `autoontology.db`: it is renamed to `ontology.db` (with `-wal`/`-shm`) on first open, and schema v13 rewrites the recorded `autoontology_src_*` database names to `ontology_src_*`. Schema v14 gives a playground conversation an owner and a visibility (`private` or `project`) and a message the way it was asked and its result. Schema v15 adds the review decision kind `definition`: a definition a person wrote for a concept (`web/review.py` category `definitions`, drafted on request by `ontology/define.py`), laid in front of the concept's own by `ontology/model.py::_add_decisions`. Schema v16 adds `playground_checks`: stored playground answers asked again on later revisions without a model call (`playground/checks.py`: a SPARQL result must return the same rows, a chat answer's cited concepts must still be retrieved). |
 | Model providers | Ollama (`:11434`; native, or the bundled `ollama` container `onto init` starts), an OpenAI-compatible URL, or the user's `claude` / `codex` CLI (chat only) | none | Chat (extraction, judges, playground, engine compile) and embeddings. |
@@ -762,6 +763,93 @@ The engine keeps its own state in Postgres: the catalog and semantic model table
 `ontology_src_<name>` (or `ontology_src_<slug_>__<name>`).
 `config.validate_pg_database_name` refuses every other
 database name.
+
+## Store backends and shared mode
+
+The store has two backends behind one `Store` class (`store/backend.py`): `SqliteBackend`
+(`<home>/ontology.db`, the default) and `PostgresBackend` (`ONTOLOGY_STORE=postgres`: the
+schema `onto_store` of the catalog database, a psycopg 3 pool of `ONTOLOGY_STORE_POOL`
+connections per process).
+
+- **One SQL text.** Both run the same SQL (`?` placeholders; a thin connection wrapper
+  turns them into `%s` for Postgres). Whatever differs lives in the backend, in
+  `store/pg_schema.py` or in `store/shared.py` (Postgres-only methods). The equivalence test
+  (`tests/test_store_schema_equivalence.py`) keeps the two schemas equal apart from the
+  documented differences.
+- **`rowid` shim.** SQLite's implicit `rowid` is used as an insertion-order tie-break
+  (`ORDER BY started_at, rowid`); on Postgres `projects`, `runs` and
+  `playground_conversations` carry an identity column named `rowid` for the same purpose.
+- **`COLLATE "C"`.** Every text column is binary-collated on Postgres, so ordering and
+  comparisons match SQLite's.
+- **Baseline and migrations.** SQLite applies `MIGRATIONS` in `store/db.py`. Postgres creates
+  the v24 baseline (`PG_BASELINE_V24`) once and then applies `PG_MIGRATIONS` (v25: shared-mode
+  state; v26: the `queued` run status and the one-queued-run-per-project partial index).
+  Concurrent starters queue on a transaction advisory lock (`MIGRATE_LOCK_KEY`); a node whose
+  code expects another schema version than the store has refuses to start.
+- **Advisory locks.** The store-wide write lock of `Store._immediate()` (check-then-write
+  sequences) is `pg_advisory_xact_lock(WRITE_LOCK_KEY)` on Postgres and `BEGIN IMMEDIATE` on
+  SQLite.
+- `onto store migrate --to postgres` copies a SQLite store into an empty Postgres one in a
+  single transaction (row counts and a sample hash per table are compared first) and leaves the
+  SQLite file alone.
+
+With Postgres, several service processes (nodes) share one store. What lives where:
+
+| State | Where it lives in shared mode | Notes |
+|---|---|---|
+| Runs, steps, snapshots, accounts, audit, sessions | the store | as always |
+| Owner and heartbeat of a run (`runs.owner`, `heartbeat_at`) | the store | `<host>:<pid>:<start uuid>`; heartbeats and every staleness decision use the DATABASE clock (`clock_timestamp()`), TTL 120 s (`RUN_HEARTBEAT_TTL_S`) |
+| Cancel request (`runs.cancel_requested`) | the store | any node sets it; the owner sees it at its next top-level step |
+| Leases (`source_leases`) and claims (upload, rename, delete, restart) | the store | the `*engine*` build gate, `*workspace*` and per-source leases; claims are leases with a heartbeat |
+| Run log | the store (`run_logs`) | `web/runlog.py`: batched writer, retention `ONTOLOGY_RUN_LOG_KEEP` (50 runs per project); SQLite mode keeps `<home>/logs/runs/<id>.log` |
+| Failed-sign-in windows, SAML assertion replay | the store (`rate_windows`, `seen_tokens`) | the sign-in limiter's check-then-record is not atomic across nodes |
+| Internal key | the store (`store_meta`), cached 0600 in `run/internal.key` per node | every node derives the same local, engine and ingest keys |
+| Queued runs | the store (`runs.status = 'queued'`) | see below |
+| Worker liveness | `store_meta` key `worker:last_seen` | read by `onto doctor` |
+| Uploads, exports, reports | the shared directory (`ONTOLOGY_SHARED_DIR`) | a POSIX file system every node mounts |
+| `run/` (pid files, grade-scope and cache-bypass markers), `logs/`, `cache/` (`llm.db`), kordoc and tokenizer files, `.env` | the node's own home | the markers that decide model routing stay with the process that opened the scope, so an expired heartbeat can never lower a grade |
+| Model and concept indexes, JWKS and playground index caches, thread locks, agent and claim-check rate limits, the playground busy slot | per process | efficiency or per-node limits only |
+| Settings | each node's `.env` | the Settings page is read-only in shared mode (409 `managed_settings`) |
+
+### Runner, queue and worker (`engine/runner.py`, `engine/worker.py`)
+
+Everything around one job lives in `engine/runner.py` and is the same for both run modes:
+`request_of` / `call_for` describe a build, export or apply (a sample try is a build with
+`replay`) as data and rebuild the call from it; `TrackingStore` reports the run id the job
+creates or resumes (or, for a queued run, hands out the row a worker claimed); `RunLogHandler`
+keeps the run's log lines; `JobRun.run` records how a job that raised ended, and runs the
+after-run hooks (`after_run`: the model-routing refusal audit row and the automatic
+evaluation of a candidate). `RunManager` (`web/runs.py`) is the inline mode: it runs
+`JobRun.run` in a service thread.
+
+With `ONTOLOGY_RUN_MODE=queue` (needs `ONTOLOGY_STORE=postgres`), `POST /runs` and the sample
+try call `RunManager.enqueue`: it refuses while a claim (upload, rename, delete, restart)
+holds the project (409), then inserts a `queued` row whose `params_json` carries the request
+(who asked included, for the audit rows). The partial unique index `runs_queued_project_uidx`
+allows one queued run per project; a second answers 409. A resume re-queues the project's
+latest build row (the id a follower already has). A queued run counts as active for every guard
+(`ACTIVE_RUN_STATUSES`), is never judged stale (no owner), and a cancel turns it `cancelled`
+without it ever running.
+
+`onto worker` (`engine/worker.py`) loops: when a run waits it takes the `*engine*` lease
+FIRST, then claims the oldest queued run with `UPDATE ... WHERE id = (SELECT ... FOR UPDATE
+SKIP LOCKED)` (owner, heartbeat, `running`), and runs it through `runner.execute` while still
+holding that lease (`jobs.preheld_engine`: `hold_engine` uses it instead of taking a second
+one, so no other worker can slip in). A busy gate means nothing is claimed. The worker node
+also runs a local service (for the engine's `/v1` and `/ingest` calls) and an engine backend,
+and sweeps stale runs on every cycle. `SIGTERM` sets a stop flag: the run ends `failed`
+(`worker_stopped`) at its next step boundary.
+
+**Fencing.** A run's owner heartbeats through the lease heartbeat thread. When the heartbeat
+is older than the TTL, any node may fail the run (`reap_if_stale`, one atomic statement; an
+owner that heartbeats right then keeps it). A process that was only paused and wakes up is
+stopped by the fence: before each step starts, before the final status and in `save_snapshot`
+the store is asked whether the run is still active and owned by this process (`run_still_mine`);
+if not, the job aborts and writes nothing more. **Residual risk:** the fence is checked at step
+boundaries, so a step that is already running when the process was paused (an extraction call, a
+database write by the engine, a model call) finishes its own work before the fence stops it; its
+effects outside the store (engine tables, model calls) are not undone. Nothing restarts a reaped
+run: the user resumes it.
 
 ## Agent scopes
 

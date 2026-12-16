@@ -496,3 +496,42 @@ def test_the_runner_describes_a_job_as_data():
     assert request["created_by_user_id"] is None
     with pytest.raises(ValueError):
         runner.request_of("nope")
+
+
+def test_the_real_build_step_loop_is_fenced_once_its_run_was_reaped(cluster, monkeypatch):
+    """``build._execute`` (not the generic job loop): after the run was reaped, the next
+    step never starts and the final status is not written over the reaper's row."""
+    from types import SimpleNamespace
+
+    from ontology.engine import build as bj
+    from ontology.engine.jobs import JobError
+
+    a, _b, _schema = cluster
+    mine = _store(a, monkeypatch, "node-x:5:" + "1" * 32)
+    other = _store(a, monkeypatch, "node-y:6:" + "2" * 32)
+    view = mine.project()
+    run = mine.create_run(kind="build", source_id=None)
+    ran: list[str] = []
+
+    def first():
+        ran.append("first")
+        _backdate(other, run.id)  # this node's heartbeat is "gone for longer than the TTL"
+        assert other.reap_if_stale(run.id, "interrupted: test")  # another node reaps it
+        return {}
+
+    def second():
+        ran.append("second")
+        return {}
+
+    plan = [bj._Step("s1", bj.GLOBAL, first), bj._Step("s2", bj.GLOBAL, second)]
+    ctx = SimpleNamespace(store=view, run=run, sources=[])
+    with pytest.raises(JobError, match="reaped or taken over"):
+        bj._execute(
+            ctx, plan, already=set(), skip={}, log=lambda _m: None, log_path=a.settings.home / "x"
+        )
+    assert ran == ["first"]  # the second step never started
+    row = other.get_run(run.id)
+    assert (row.status, row.error) == ("failed", "interrupted: test")  # the reaper's row, as it was
+    with pytest.raises(JobError, match="reaped or taken over"):  # and the final status either
+        bj._finish(ctx, bj.BuildResult(run_id=run.id, status="running"))
+    assert other.get_run(run.id).error == "interrupted: test"

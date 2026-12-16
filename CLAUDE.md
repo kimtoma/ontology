@@ -39,6 +39,9 @@ uv run onto doctor                                   # every check with a remedy
 uv run ontology doctor                               # `onto` is a short alias of `ontology`
 uv run onto down                                     # stop the services (--containers: also Docker;
 #   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
+uv run onto store migrate --to postgres               # copy the SQLite store into Postgres (ONTOLOGY_STORE=postgres);
+#   several nodes: `onto up --role api|worker|all`, queue mode (ONTOLOGY_RUN_MODE=queue) runs builds in
+#   `onto worker [--once] [--poll SECONDS]` (README "Running on several nodes")
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
 #   ontology revisions|diff|quality|concept|graph|publish|restore, runs show|logs|cancel, source freshness|grade|profile,
 #   samples list|load|try, eval items|add|import|remove|sample|run|runs|show,

@@ -529,6 +529,96 @@ wheel, 독립 실행형 Python 3.12, uv, Node.js 22, OCR 모델이 든 kordoc, �
 Ontology는 토크나이저 표를 내려받기 전에 `<home>/tiktoken`에서 먼저 찾습니다. 설치 위치는 한 번
 정하면 고정입니다(Python 환경이 경로를 기록). 옮기려면 새 `--prefix`로 다시 설치하세요.
 
+## 여러 노드로 운영하기
+
+하나의 설치를 여러 대의 머신에서 운영할 수 있습니다. 로드밸런서 뒤에 **API 노드**를 여러 개 두고(하나가
+죽거나 업그레이드 중이어도 서비스가 이어집니다), 빌드는 별도의 **워커**가 실행하므로 빌드가 API를 느리게
+만들지 않습니다. 기본은 꺼져 있으며, 한 대짜리 일반 설치에는 아래 내용이 적용되지 않습니다.
+
+이것으로 **되지 않는 것**: 빌드를 동시에 더 많이 돌리는 것. 엔진은 설치 하나당 빌드·내보내기·적용을 한
+번에 하나만 허용하며(`*engine*` 임대), 워커도 이 규칙을 지킵니다. 대기 중인 실행은 프로젝트와 관계없이
+차례를 기다립니다.
+
+```
+                  로드밸런서  (로컬 Host로 전달, SSE 버퍼링 끔)
+                  /            \
+        API 노드 1              API 노드 N              워커 노드
+   [서비스 + 엔진 백엔드]   [서비스 + 엔진 백엔드]   [onto worker + 로컬 서비스
+                                                     (127.0.0.1) + 엔진 백엔드]
+                  \            |            /
+                   +-----  PostgreSQL 하나  -----+   (저장소: onto_store 스키마,
+                   |                                  엔진의 자체 데이터베이스)
+                   +-----  공유 디렉터리 하나  ---+   (업로드·내보내기·보고서,
+                                                       모든 노드가 마운트)
+```
+
+노드마다 자기 홈(`ONTOLOGY_HOME`)을 두고, 로컬에 남아야 하는 것은 거기에 둡니다: `run/`(pid 파일과
+데이터 등급별 모델 라우팅을 결정하는 표식), `logs/`, `cache/`.
+
+| 설정 | 기본값 | 의미 |
+|---|---|---|
+| `ONTOLOGY_STORE` | `sqlite` | `postgres`는 저장소를 카탈로그 데이터베이스의 `onto_store` 스키마에 둡니다. 모든 노드가 같은 Postgres(`POSTGRES_*`)를 써야 합니다. |
+| `ONTOLOGY_STORE_POOL` | `10` | 프로세스 하나가 저장소용으로 유지하는 Postgres 연결의 최대 수. |
+| `ONTOLOGY_SHARED_DIR` | 홈 | 모든 노드가 마운트하는 디렉터리(POSIX 파일 시스템). 업로드·내보내기·보고서가 이 아래에 놓입니다. `ONTOLOGY_STORE=postgres`가 필요합니다. |
+| `ONTOLOGY_RUN_MODE` | `inline` | `inline`: 빌드·내보내기·적용을 서비스의 스레드에서 실행(지금까지와 같음). `queue`: 저장소의 대기열에 넣고 `onto worker`가 실행. `ONTOLOGY_STORE=postgres`가 필요합니다. |
+| `ONTOLOGY_RUN_LOG_KEEP` | `50` | 로그를 보관하는 프로젝트당 실행 수(저장소에 보관하므로 어느 노드에서나 보입니다). |
+
+**기존 설치 옮기기.** 서비스를 멈추고, 저장소를 복사하고, 변수를 설정한 뒤 시작합니다.
+
+```bash
+uv run onto down
+uv run onto store migrate --to postgres     # ontology.db를 onto_store 스키마로 복사
+# 모든 노드의 .env: ONTOLOGY_STORE=postgres, ONTOLOGY_SHARED_DIR=/mnt/ontology,
+#   ONTOLOGY_RUN_MODE=queue (워커를 쓸 때), 그리고 같은 POSTGRES_*
+uv run onto up
+```
+
+SQLite 파일은 그대로 남으며 되돌아갈 길이 됩니다(`ONTOLOGY_STORE=sqlite`로 되돌림. 그동안 Postgres에서
+한 작업은 다시 복사되지 않습니다). 기존 `uploads/`와 `exports/`는 공유 디렉터리로 직접 옮기세요.
+
+**노드 시작하기.** API 노드: `onto up --role api`(서비스와 엔진 백엔드). 워커 노드: `onto up --role worker`
+(엔진의 `/v1`·`/ingest` 호출에 필요한 127.0.0.1 서비스, 엔진 백엔드, 그리고 `onto worker`). `--role`을
+생략하면 `--role all`이며 서비스와 백엔드를 시작하고, 큐 모드에서는 워커도 함께 시작합니다(한 대짜리
+구성). `onto down`, `onto status`, `onto doctor`는 워커를 압니다. 큐 모드에서 지난 2분 동안 워커 신호가 없으면
+`onto doctor`가 경고합니다("runs will stay queued").
+
+**대기 중인 실행.** 큐 모드에서 `POST /api/runs`(빌드·내보내기·적용)와 "샘플 데이터로 해보기"는 실행을
+`queued`로 두고 바로 돌려줍니다(UI에는 "대기 중"). 프로젝트당 하나만 대기할 수 있어, 두 번째 요청은 바쁜
+프로젝트처럼 `409`로 답합니다. 대기 중인 실행은 취소할 수 있고 그러면 실행되지 않습니다. 실행 중인 것은
+다음 단계에서 멈춥니다(이미 진행 중인 엔진 단계는 끊을 수 없습니다). 대기 중인 실행도 프로젝트를 바쁘게
+유지하므로, 삭제·이름 변경·업로드는 실행이 끝나거나 취소될 때까지 거절됩니다. `onto build`는 빌드를 대기열에
+넣고 끝날 때까지 따라갑니다(`--local`은 CLI 프로세스에서 직접 실행). 워커는 먼저 엔진 임대를 잡고, 그다음
+가장 오래된 대기 실행을 가져갑니다. 엔진이 바쁘면 아무것도 가져가지 않고 다시 시도합니다.
+`onto worker --once`는 최대 한 건만 실행하고 끝나며, `--poll 초`는 대기열을 확인하는 간격입니다. `SIGTERM`은
+현재 단계를 마치고 실행을 `worker_stopped`로 `failed` 처리한 뒤 종료 코드 0으로 끝납니다. 워커가 죽으면 그
+실행의 하트비트가 멈추고 2분 뒤 어느 노드든 그 실행을 `failed`로 표시합니다. 자동으로 다시 시작되지는 않으며,
+`onto build --resume`(또는 UI의 이어서 빌드)로 이어가면 다시 대기열에 들어갑니다.
+
+**로드밸런서**는 단일 노드 앞의 게이트웨이와 똑같이 로컬 `Host`로 요청을 전달해야 합니다. [게이트웨이
+뒤에서](#게이트웨이-뒤에서)와 `docs/ARCHITECTURE.md`("Public deployment behind a gateway")를 보세요. 고정 세션은
+필요 없습니다(세션은 저장소에 있습니다). 실행 이벤트 스트림은 Server-Sent Events이므로
+`/api/.../runs/<id>/events`는 응답 버퍼링을 끄고 유휴 타임아웃을 길게 두세요.
+
+**백업.** `pg_dump --schema=onto_store ...`와 공유 디렉터리(같은 시점에 복사하거나 노드를 멈춘 뒤 복사).
+복원도 둘 다 하고 시작합니다. 엔진의 자체 데이터베이스(`ontology` 카탈로그 테이블과 `ontology_src_*` 파일
+사본)는 이 스키마에 없으므로 다른 데이터베이스처럼 백업하거나, 복원 뒤 `onto build`를 실행하세요.
+
+**연결 수.** 서비스 프로세스와 워커는 각각 저장소 연결을 최대 `ONTOLOGY_STORE_POOL`개 유지하고 엔진 백엔드도
+따로 연결을 가집니다. 노드 수 x 풀 크기 + 엔진 연결 수가 Postgres `max_connections`보다 작아야 합니다.
+
+**업그레이드.** 모든 노드를 멈추고 코드를 올린 뒤, 한 노드를 먼저 시작하고(저장소를 마이그레이션합니다) 나머지를
+시작하세요. 더 오래된 코드의 노드는 더 새로운 스키마에 대해 시작을 거부합니다.
+
+**한계.**
+- 설정 페이지는 읽기 전용입니다(`409 managed_settings`). 노드별 `.env`를 고치고 재시작하세요.
+- 에이전트와 주장 검증의 호출 한도, 플레이그라운드의 사용 중 슬롯은 노드별입니다. 로그인 실패 한도는
+  공유되지만 노드 사이에서 원자적으로 세지는 않아, 몇 번 더 시도가 통과할 수 있습니다.
+- 멈춘(죽지 않은) 워커는 진행 중이던 엔진 단계를 마친 뒤에야 펜싱에 의해 멈춥니다. 실행이 회수된 뒤에는 스냅샷도
+  상태도 더 쓰지 않습니다.
+- 공유 디렉터리는 모든 노드가 마운트하는 POSIX 파일 시스템이어야 합니다(로컬 디렉터리에서만 시험했습니다).
+  `run/`, `logs/`, `cache/`는 각 노드에 남고, `cache/llm.db`(모델 응답 캐시)는 노드별입니다.
+- PostgreSQL 텍스트는 NUL 바이트를 담지 못해, 실행 로그 줄에서 NUL은 제거됩니다.
+
 ## 운영하기
 
 첫 빌드 뒤의 온톨로지는 한 번 내보내고 끝나는 결과물이 아니라 계속 운영하는 대상입니다. 주기는
@@ -1030,6 +1120,9 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | SQLite 저장소 잠금의 최대 총 대기 시간. |
 | `ONTOLOGY_STORE` | `sqlite` | `sqlite`는 저장소를 `<home>/ontology.db`에 두고, `postgres`는 카탈로그 데이터베이스의 `onto_store` 스키마에 둡니다(기존 저장소는 `onto store migrate --to postgres`로 옮깁니다). |
 | `ONTOLOGY_STORE_POOL` | `10` | 프로세스 하나가 저장소용으로 유지하는 Postgres 연결의 최대 수(`ONTOLOGY_STORE=postgres`일 때만). |
+| `ONTOLOGY_SHARED_DIR` | 홈 | 업로드·내보내기·보고서를 두는, 모든 노드가 마운트하는 디렉터리(`ONTOLOGY_STORE=postgres`일 때만). [여러 노드로 운영하기](#여러-노드로-운영하기) 참조. |
+| `ONTOLOGY_RUN_MODE` | `inline` | `inline`은 빌드·내보내기·적용을 서비스 스레드에서 실행하고, `queue`는 `onto worker`용 대기열에 넣습니다(`ONTOLOGY_STORE=postgres` 필요). |
+| `ONTOLOGY_RUN_LOG_KEEP` | `50` | 저장소에 로그를 보관하는 프로젝트당 실행 수(`ONTOLOGY_STORE=postgres`일 때만). |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | `localhost` / `5432` | Postgres 서버. 다른 서버 옆에 동봉된 Postgres를 띄울 때 `init`이 포트(55432 또는 그다음 빈 포트)를 씁니다. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `ontology` / `ontology` | Postgres 자격 증명. 이 사용자에게 데이터베이스 생성 권한이 있어야 합니다. |
 | `POSTGRES_DATABASE` | `ontology` | 카탈로그 데이터베이스. 소스 데이터베이스 이름은 `ontology_src_<source>`이며, Ontology는 다른 이름을 모두 거부합니다. 카탈로그 이름은 `ontology_src_`로 시작할 수 없으며(소스 데이터베이스용으로 예약), 그런 값은 설정을 읽을 때 거부됩니다. |
