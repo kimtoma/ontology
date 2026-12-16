@@ -777,8 +777,7 @@ def _refuse_if_busy(api: Api, ctx: ProjectContext) -> None:
     root = ctx.store.root
     for run in ctx.store.active_runs():
         reason = jobs.stale_reason(root, run)
-        if reason is not None:
-            jobs.reap_run(root, run, reason)
+        if reason is not None and jobs.reap_run(root, run, reason):
             continue
         raise ApiError(
             409, "run_active", f"{run.kind} run {run.id} of this project is active: try later"

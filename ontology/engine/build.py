@@ -574,8 +574,7 @@ def refuse_if_active(store: Store | ProjectStore, *, log_path: Path | None = Non
         if run.kind not in (BUILD_KIND, EXPORT_KIND, APPLY_KIND):
             continue
         reason = jobs.stale_reason(root, run)
-        if reason is not None:
-            jobs.reap_run(root, run, reason)
+        if reason is not None and jobs.reap_run(root, run, reason):
             continue
         where = ""
         if isinstance(store, ProjectStore) and run.project_id != store.id:

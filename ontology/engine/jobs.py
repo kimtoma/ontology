@@ -43,6 +43,7 @@ from ontology.store.db import (
     root_store,
     scoped,
 )
+from ontology.store.shared import RunFenced
 from ontology.structured import pipeline
 
 logger = logging.getLogger("ontology.jobs")
@@ -1085,8 +1086,33 @@ def _iso_epoch(value: Any) -> float | None:
         return None
 
 
+def _stale_reason_shared(root: Store, run: Run) -> str | None:
+    """Shared mode (Postgres): a run is stale when its owner's heartbeat is older than
+    :data:`~ontology.store.shared.RUN_HEARTBEAT_TTL_S` by the DATABASE clock. A pid is only
+    consulted for an owner on this host with this process's start uuid (the same process:
+    the pid of another node's run means nothing here)."""
+    from ontology.store.shared import RUN_HEARTBEAT_TTL_S, split_owner
+
+    state = root.run_state(run.id)
+    if state is None or state["status"] not in ("pending", "running"):
+        return None
+    owner = state["owner"]
+    if owner == root.owner_id:
+        return None  # this very process: never judged here
+    parsed, mine = split_owner(owner), split_owner(root.owner_id)
+    if parsed and mine and parsed[0] == mine[0] and parsed[2] == mine[2]:
+        if not _pid_alive(parsed[1]):
+            return f"process {parsed[1]} is gone"
+    age = state["age_s"]
+    if age is not None and age > RUN_HEARTBEAT_TTL_S:
+        return f"owner {owner or 'unknown'} stopped heartbeating {age:.0f}s ago"
+    return None
+
+
 def stale_reason(store: Store, run: Run, *, lease_grace_s: float | None = None) -> str | None:
     """Why the active *run* cannot really be running any more, or None when it may be.
+    With the shared (Postgres) store the rule is the owner's heartbeat on the database
+    clock (:func:`_stale_reason_shared`); with SQLite it is the one below.
 
     A run is stale when its owner pid is gone, when that pid now belongs to a process that
     started after the run (pid reuse), or -- for a run with a source, older than the lease
@@ -1094,6 +1120,8 @@ def stale_reason(store: Store, run: Run, *, lease_grace_s: float | None = None) 
     whole run). Runs of this very process are never judged here."""
     from ontology.store.db import LEASE_TTL_S
 
+    if root_store(store).shared:
+        return _stale_reason_shared(root_store(store), run)
     pid = run.params.get("pid")
     if not isinstance(pid, int) or pid == os.getpid():
         return None
@@ -1119,13 +1147,22 @@ def stale_reason(store: Store, run: Run, *, lease_grace_s: float | None = None) 
     return None
 
 
-def reap_run(store: Store, run: Run, reason: str) -> None:
-    """Mark the stale *run* (and its running steps) failed with *reason*."""
-    store.update_run(run.id, status="failed", error=f"interrupted: {reason}")
+def reap_run(store: Store, run: Run, reason: str) -> bool:
+    """Mark the stale *run* (and its running steps) failed with *reason*. In shared mode the
+    run is failed only if it is still stale at that moment (one atomic statement: an owner
+    that heartbeats right now keeps its run); False then. True when the run was reaped."""
+    root = root_store(store)
+    if root.shared:
+        if not root.reap_if_stale(run.id, f"interrupted: {reason}"):
+            logger.info("run %s is no longer stale: left as it is", run.id)
+            return False
+    else:
+        store.update_run(run.id, status="failed", error=f"interrupted: {reason}")
     for step in store.get_steps(run.id):
         if step.status == "running":
             store.finish_step(run.id, step.name, status="failed", detail={"error": "interrupted"})
     logger.info("reaped stale %s run %s: %s", run.kind, run.id, reason)
+    return True
 
 
 def reap_stale_runs(store: Store, source_id: str | None) -> list[Run]:
@@ -1135,11 +1172,33 @@ def reap_stale_runs(store: Store, source_id: str | None) -> list[Run]:
     alive = []
     for run in store.active_runs(source_id):
         reason = stale_reason(store, run)
-        if reason is not None:
-            reap_run(store, run, reason)
-        else:
-            alive.append(run)
+        if reason is not None and reap_run(store, run, reason):
+            continue
+        alive.append(run)
     return alive
+
+
+def _still_mine(ctx: Any) -> bool:
+    """Does the store still say this run is active and owned by this process? (Always True
+    with SQLite. A store error counts as yes: the writes that follow fail on their own.)"""
+    try:
+        return bool(ctx.store.run_still_mine(ctx.run.id))
+    except Exception:  # noqa: BLE001
+        logger.warning("fence check of run %s failed", ctx.run.id, exc_info=True)
+        return True
+
+
+def _fence(ctx: Any, label: str, log_path: Path | None) -> None:
+    """The fence: stop (a :class:`JobError`, nothing written) once the run was reaped or
+    taken over by another owner. The run row stays as the other party set it."""
+    if not _still_mine(ctx):
+        logger.error("%s: run %s no longer belongs to this process: aborted", label, ctx.run.id)
+        raise JobError(
+            f"{label}: run {ctx.run.id} was reaped or taken over by another process; "
+            "nothing more is written",
+            run_id=ctx.run.id,
+            log_path=log_path,
+        )
 
 
 def _execute(
@@ -1187,12 +1246,21 @@ def _execute(
             raise JobError(
                 f"step {name} not started: {exc}", run_id=ctx.run.id, step=name, log_path=log_path
             ) from exc
+        _fence(ctx, label, log_path)  # shared mode: a reaped run stops here, writing nothing
         logger.info("%s ...", label)
         ctx.store.start_step(ctx.run.id, name)
         started = time.monotonic()
         try:
             detail = steps[name](ctx)
         except BaseException as exc:
+            if isinstance(exc, RunFenced) or not _still_mine(ctx):
+                logger.error("%s: the run no longer belongs to this process: stopped", label)
+                raise JobError(
+                    f"step {name} stopped: run {ctx.run.id} no longer belongs to this process",
+                    run_id=ctx.run.id,
+                    step=name,
+                    log_path=log_path,
+                ) from exc
             seconds = round(time.monotonic() - started, 1)
             interrupted = not isinstance(exc, Exception)
             message = "interrupted" if interrupted else short_error(exc)
@@ -1216,6 +1284,7 @@ def _execute(
         result.steps[name] = "succeeded"
         result.details[name] = detail
     if finish:
+        _fence(ctx, "finish", log_path)
         ctx.store.update_run(ctx.run.id, status="succeeded")
         result.status = "succeeded"
     return result

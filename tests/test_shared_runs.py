@@ -1,0 +1,294 @@
+# SPDX-License-Identifier: MIT
+"""Shared mode, item 1: owner identity, heartbeats and fencing of runs. Two Store handles
+with different owner ids are two nodes of one installation (one Postgres schema)."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import types
+import uuid
+
+import psycopg
+import pytest
+from conftest import PG_PORT, PG_UP, make_pg_backend
+
+from ontology.engine import jobs
+from ontology.engine.build import refuse_if_active
+from ontology.engine.jobs import JobError
+from ontology.ontology import model as merged
+from ontology.store.db import ProjectStore, Store
+from ontology.store.shared import RUN_HEARTBEAT_TTL_S, RunFenced, split_owner
+from ontology.web import app as web_app
+from ontology.web import projects
+
+pytestmark = pytest.mark.skipif(not PG_UP, reason=f"no Postgres on :{PG_PORT}")
+
+A_OWNER = "node-a:101:" + "a" * 32
+B_OWNER = "node-b:202:" + "b" * 32
+
+
+@pytest.fixture
+def nodes(tmp_path):
+    backend = make_pg_backend()
+    a = Store(tmp_path / "unused.db", backend=backend)
+    b = Store(tmp_path / "unused.db", backend=backend)
+    a.owner_id, b.owner_id = A_OWNER, B_OWNER
+    try:
+        yield a, b
+    finally:
+        backend.drop_schema()
+        backend.close()
+
+
+def _backdate(store: Store, run_id: str, seconds: float) -> None:
+    """Make the run's last heartbeat *seconds* old by the DATABASE clock."""
+    with store._conn() as conn:
+        conn.execute(
+            "UPDATE runs SET heartbeat_at = to_char((clock_timestamp() - make_interval(secs => ?)) "
+            "AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"+00:00\"') WHERE id = ?",
+            (seconds, run_id),
+        )
+
+
+def _drive_events(api, run_id, view, *, until_end: bool) -> list[str]:
+    """Run the SSE generator ``_events`` of *api* for a run; the event names it yielded."""
+    from ontology.web.api import _events
+
+    class _Request:
+        headers: dict = {}  # noqa: RUF012
+
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def go() -> list[str]:
+        seen: list[str] = []
+        gen = _events(api, run_id, _Request(), view)
+        try:
+            async with asyncio.timeout(20):
+                async for event in gen:
+                    seen.append(event["event"])
+                    if until_end and event["event"] == "end":
+                        break
+                    if not until_end and event["event"] == "status":
+                        break
+        finally:
+            await gen.aclose()
+        return seen
+
+    return asyncio.run(go())
+
+
+def _fake_api(store: Store, tmp_path):
+    from ontology.config import Settings
+
+    class _Runs:
+        def is_managed(self, run_id: str) -> bool:
+            return False
+
+    api = types.SimpleNamespace(
+        store=store,
+        runs=_Runs(),
+        settings=Settings.from_env(),
+        _view=lambda view=None: view,
+        step_state=lambda run, project=None, redact=False: {"steps": [], "progress": {}},
+    )
+    return api
+
+
+def test_the_owner_id_is_host_pid_and_start_uuid():
+    parsed = split_owner(A_OWNER)
+    assert parsed == ("node-a", 101, "a" * 32)
+    assert split_owner("junk") is None and split_owner(None) is None
+    from ontology.store.backend import PROCESS_OWNER
+
+    host, pid, start = split_owner(PROCESS_OWNER)  # type: ignore[misc]
+    assert host and pid > 0 and uuid.UUID(start)
+
+
+def test_a_run_row_records_owner_and_heartbeat(nodes):
+    a, _ = nodes
+    run = a.create_run(kind="build", source_id=None)
+    state = a.run_state(run.id)
+    assert state["owner"] == A_OWNER and state["status"] == "running"
+    assert state["age_s"] is not None and state["age_s"] < 5 and not state["cancel_requested"]
+    assert a.run_still_mine(run.id)
+    assert a.heartbeat_runs() == 1
+
+
+def test_node_b_never_reaps_a_live_run_from_any_entry_point(nodes, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "b-home"))
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    view = ProjectStore(b, b.default_project())
+    ctx = types.SimpleNamespace(store=view)
+    api = _fake_api(b, tmp_path)
+
+    def still_running() -> None:
+        assert b.get_run(run.id).status == "running"  # type: ignore[union-attr]
+
+    assert jobs.stale_reason(b, run) is None
+    # 1. the startup sweep and every job's pre-check (reap_stale_runs)
+    assert [r.id for r in jobs.reap_stale_runs(b, None)] == [run.id]
+    web_app._sweep_stale_runs(b)
+    still_running()
+    # 2. the global build gate
+    with pytest.raises(JobError, match="active"):
+        refuse_if_active(b)
+    still_running()
+    # 3. the project's guards (delete, rename, ...)
+    from ontology.web.api import ApiError
+
+    with pytest.raises(ApiError) as caught:
+        projects._refuse_if_busy(api, ctx)
+    assert caught.value.status == 409
+    still_running()
+    # 4. the SSE stream
+    assert "status" in _drive_events(api, run.id, view, until_end=False)
+    still_running()
+
+
+def test_after_the_ttl_node_b_reaps_and_node_a_is_fenced(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    _backdate(a, run.id, RUN_HEARTBEAT_TTL_S + 30)  # A stopped heartbeating
+    reason = jobs.stale_reason(b, run)
+    assert reason and "stopped heartbeating" in reason
+    assert jobs.reap_stale_runs(b, None) == []
+    reaped = b.get_run(run.id)
+    assert reaped.status == "failed" and reaped.error.startswith("interrupted:")  # type: ignore[union-attr]
+    # A wakes up: its next step start aborts and writes nothing
+    ctx = types.SimpleNamespace(settings=_settings_for_jobs(), store=a, run=run)
+    ran: list[str] = []
+    with pytest.raises(JobError, match="reaped or taken over"):
+        jobs._execute(
+            ctx,
+            ["one", "two"],
+            skip={},
+            already=set(),
+            steps={"one": lambda c: ran.append("one") or {}, "two": lambda c: {}},
+        )
+    assert ran == [] and a.get_steps(run.id) == []
+    after = a.get_run(run.id)
+    assert (after.status, after.error) == (reaped.status, reaped.error)  # left as B set it
+    # and its snapshot write is refused
+    with pytest.raises(RunFenced):
+        a.save_snapshot(run.id, merged.build("x"))
+    assert a.latest_snapshot(with_model=False) is None
+
+
+def test_a_run_reaped_between_two_steps_stops_before_the_second(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    ctx = types.SimpleNamespace(settings=_settings_for_jobs(), store=a, run=run)
+    ran: list[str] = []
+
+    def one(_ctx):
+        ran.append("one")
+        _backdate(a, run.id, RUN_HEARTBEAT_TTL_S + 5)
+        assert b.reap_if_stale(run.id, "interrupted: test")  # node B gets there first
+        return {}
+
+    def two(_ctx):
+        ran.append("two")
+        return {}
+
+    with pytest.raises(JobError, match="reaped or taken over"):
+        jobs._execute(ctx, ["one", "two"], skip={}, already=set(), steps={"one": one, "two": two})
+    assert ran == ["one"]
+    assert a.get_run(run.id).error == "interrupted: test"  # type: ignore[union-attr]
+    assert not a.run_still_mine(run.id)
+
+
+def test_a_step_that_dies_after_the_run_was_reaped_does_not_rewrite_the_run(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    ctx = types.SimpleNamespace(settings=_settings_for_jobs(), store=a, run=run)
+
+    def one(_ctx):
+        _backdate(a, run.id, RUN_HEARTBEAT_TTL_S + 5)
+        assert b.reap_if_stale(run.id, "interrupted: by B")
+        raise RuntimeError("boom")
+
+    with pytest.raises(JobError, match="no longer belongs"):
+        jobs._execute(ctx, ["one"], skip={}, already=set(), steps={"one": one})
+    assert a.get_run(run.id).error == "interrupted: by B"  # type: ignore[union-attr]
+
+
+def test_a_fresh_heartbeat_wins_the_race_with_the_reaper(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    _backdate(a, run.id, RUN_HEARTBEAT_TTL_S + 30)
+    assert jobs.stale_reason(b, run)  # B judged it stale ...
+    assert a.heartbeat_runs() == 1  # ... and A heartbeats before B writes
+    assert jobs.reap_run(b, run, "stale") is False
+    assert b.get_run(run.id).status == "running"  # type: ignore[union-attr]
+
+
+def test_a_host_clock_jump_changes_nothing(nodes, monkeypatch):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 10 * 3600)
+    monkeypatch.setattr(time, "monotonic", lambda: real() + 10 * 3600)
+    assert jobs.stale_reason(b, run) is None
+    assert b.get_run(run.id).status == "running"  # type: ignore[union-attr]
+    monkeypatch.setattr(time, "time", lambda: real() - 10 * 3600)
+    _backdate(a, run.id, RUN_HEARTBEAT_TTL_S + 30)
+    assert jobs.stale_reason(b, run)  # the database clock decides, whatever this host says
+
+
+def test_the_pid_shortcut_needs_the_same_host_and_start_uuid(nodes):
+    a, b = nodes
+    host, _, start = B_OWNER.rsplit(":", 2)[0], 0, B_OWNER.rsplit(":", 1)[1]
+    # an earlier run of this very process whose pid is gone: judged at once
+    dead_here = a.create_run(kind="build", source_id=None)
+    with a._conn() as conn:
+        conn.execute(
+            "UPDATE runs SET owner = ? WHERE id = ?", (f"{host}:99999999:{start}", dead_here.id)
+        )
+    assert "is gone" in (jobs.stale_reason(b, dead_here) or "")
+    # the same pid on another host / another process start: a fresh heartbeat is believed
+    other = a.create_run(kind="build", source_id=None)
+    with a._conn() as conn:
+        conn.execute(
+            "UPDATE runs SET owner = ? WHERE id = ?", (f"{host}:99999999:{'c' * 32}", other.id)
+        )
+    assert jobs.stale_reason(b, other) is None
+    # a run of this process is never judged here
+    mine = b.create_run(kind="build", source_id=None)
+    _backdate(b, mine.id, RUN_HEARTBEAT_TTL_S + 30)
+    assert jobs.stale_reason(b, mine) is None
+
+
+def test_a_failing_heartbeat_is_logged_and_stops_the_run_after_three(nodes, monkeypatch, caplog):
+    a, _ = nodes
+
+    def broken() -> int:
+        raise psycopg.OperationalError("database is down")
+
+    monkeypatch.setattr(a, "heartbeat_runs", broken)
+    with caplog.at_level("WARNING", logger="ontology.store"):
+        with a.lease(["src"], "build", ttl=0.3) as held:
+            deadline = time.monotonic() + 10
+            while not held.lost.is_set() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert held.lost.is_set()
+    assert sum("heartbeat of the build lease failed" in r.message for r in caplog.records) >= 3
+
+
+def test_heartbeats_run_on_the_lease_thread(nodes):
+    a, _ = nodes
+    run = a.create_run(kind="build", source_id=None)
+    _backdate(a, run.id, 50)
+    with a.lease(["src"], "build", ttl=0.3):
+        deadline = time.monotonic() + 10
+        while (a.run_state(run.id)["age_s"] or 99) > 20 and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert a.run_state(run.id)["age_s"] < 20
+
+
+def _settings_for_jobs():
+    from ontology.config import Settings
+
+    return Settings.from_env()

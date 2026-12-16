@@ -2138,8 +2138,7 @@ async def _events(
             from ontology.engine import jobs
 
             reason = jobs.stale_reason(api.store, run)
-            if reason is not None:
-                jobs.reap_run(api.store, run, reason)
+            if reason is not None and jobs.reap_run(api.store, run, reason):
                 run = view.get_run(run_id)
         return run, (
             api.step_state(run, project=view, redact=redact)
