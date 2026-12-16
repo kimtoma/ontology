@@ -12,6 +12,7 @@ import contextlib
 import functools
 import inspect
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -43,6 +44,12 @@ from ontology.store.backend import (  # noqa: F401  (re-exported: tests import S
     is_unique_violation,
     store_lock_timeout_s,
 )
+from ontology.store.shared import (
+    DB_NOW_ISO,
+    HEARTBEAT_MAX_FAILURES,
+    RunFenced,
+    SharedState,
+)
 
 if TYPE_CHECKING:
     from ontology.config import Settings
@@ -51,6 +58,8 @@ if TYPE_CHECKING:
     from ontology.store.agent_tokens import AgentTokens
     from ontology.store.decisions import DecisionStore
     from ontology.store.evaluation import EvalStore
+
+logger = logging.getLogger("ontology.store")
 
 SourceKind = Literal["files", "database", "documents"]
 RunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
@@ -660,6 +669,12 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # Schema v24: ``users.sso_link_allowed``, the one-time permission (``onto user sso
     # <email> --allow-link``) for the next sign-in to link an identity to that account.
     (24, lambda conn: _migrate_v24(conn)),
+    # Schema v25: state shared by several service processes (``ONTOLOGY_STORE=postgres``;
+    # the columns and tables exist, unused, on SQLite so both schemas stay equal): the
+    # owner, heartbeat and cancel flag of runs and evaluation runs, ``run_logs``,
+    # ``rate_windows`` (failed logins), ``seen_tokens`` (SAML assertions), and the index
+    # the ``lower(email) = lower(?)`` lookup uses.
+    (25, lambda conn: _migrate_v25(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1381,6 +1396,33 @@ def _migrate_v24(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE users ADD COLUMN sso_link_allowed INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_v25(conn: sqlite3.Connection) -> None:
+    """Schema v25 (see :data:`MIGRATIONS`). Safe to re-run."""
+    for table in ("runs", "eval_runs"):
+        have = set(_columns(conn, table))
+        if "owner" not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+        if "heartbeat_at" not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN heartbeat_at TEXT")
+        if "cancel_requested" not in have:
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0"
+            )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS run_logs (run_id TEXT NOT NULL, seq INTEGER NOT NULL, "
+        "ts TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY (run_id, seq))"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS rate_windows (key TEXT NOT NULL, window_start INTEGER NOT "
+        "NULL, count INTEGER NOT NULL, PRIMARY KEY (key, window_start))"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS seen_tokens (id_hash TEXT PRIMARY KEY, expires_at REAL "
+        "NOT NULL)"
+    )
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_uidx ON users (lower(email))")
+
+
 def _migrate_v20(conn: sqlite3.Connection) -> None:
     """Schema v20: ``projects.publish_approval`` / ``published_revision`` and the creator,
     base revision and first-publication columns of ``ontology_snapshots``. Safe to re-run."""
@@ -1682,9 +1724,15 @@ def _source(row: sqlite3.Row) -> Source:
     return Source(**{k: row[k] for k in row.keys()})
 
 
+#: ``runs`` columns that are not :class:`Run` fields (``params_json`` is read separately;
+#: ``rowid`` is the Postgres insertion-order column; the rest is shared-mode state read
+#: through :meth:`Store.run_state`).
+_RUN_EXTRA_COLUMNS = ("params_json", "rowid", "owner", "heartbeat_at", "cancel_requested")
+
+
 def _run(row: sqlite3.Row) -> Run:
     # ``rowid`` (the Postgres baseline's insertion-order column) is not a Run field
-    data = {k: row[k] for k in row.keys() if k not in ("params_json", "rowid")}
+    data = {k: row[k] for k in row.keys() if k not in _RUN_EXTRA_COLUMNS}
     return Run(**data, params=json.loads(row["params_json"] or "{}"))
 
 
@@ -1699,7 +1747,12 @@ def _step(row: sqlite3.Row) -> Step:
     )
 
 
-class Store:
+#: The directory of :attr:`Store.path` on Postgres: it does not exist, so ``sqlite3.connect``
+#: or ``open`` on it fails instead of leaving an empty file behind.
+NO_FILE_ROOT = Path("/nonexistent/ontology-postgres-store")
+
+
+class Store(SharedState):
     """Thin typed wrapper. Opens a short-lived connection per call (safe across threads);
     inside :meth:`session` a thread reuses its connections (still a transaction per call)."""
 
@@ -1719,7 +1772,9 @@ class Store:
         self.owner_id = PROCESS_OWNER
         if isinstance(backend, PostgresBackend):
             self._backend: Backend = backend
-            self.path = Path(f"postgres:{backend.schema}")  # nominal: there is no file
+            # nominal: there is no file, and opening this path as one fails loudly (never
+            # creates a stray file named after the store in the working directory)
+            self.path = NO_FILE_ROOT / f"postgres:{backend.schema}"
             self.migrate()
         else:
             self._backend = backend or SqliteBackend(self.path)
@@ -2316,7 +2371,7 @@ class Store:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT g.* FROM source_grades g JOIN sources s ON s.id = g.source_id "
-                "WHERE s.project_id = ?",
+                "WHERE s.project_id = ? ORDER BY g.source_id",
                 (self._pid(project_id),),
             ).fetchall()
         return {r["source_id"]: _grade_row(r) for r in rows}
@@ -2376,7 +2431,8 @@ class Store:
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO runs (id, kind, source_id, status, started_at, params_json, "
-                "project_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "project_id" + (", owner, heartbeat_at" if self.shared else "") + ") VALUES "
+                "(?, ?, ?, ?, ?, ?, ?" + (f", ?, {DB_NOW_ISO}" if self.shared else "") + ")",
                 (
                     run_id,
                     kind,
@@ -2385,6 +2441,7 @@ class Store:
                     now_iso(),
                     json.dumps(params or {}, ensure_ascii=False, default=str),
                     pid,
+                    *((self.owner_id,) if self.shared else ()),
                 ),
             )
         return self.get_run(run_id)  # type: ignore[return-value]
@@ -2408,6 +2465,13 @@ class Store:
                 "UPDATE runs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
                 (status, error, finished, run_id),
             )
+            if self.shared and status in ACTIVE_RUN_STATUSES:
+                # a resumed run: this process owns it now, with a fresh heartbeat
+                conn.execute(
+                    f"UPDATE runs SET owner = ?, heartbeat_at = {DB_NOW_ISO}, "
+                    "cancel_requested = 0 WHERE id = ?",
+                    (self.owner_id, run_id),
+                )
             if params is not None:
                 conn.execute(
                     "UPDATE runs SET params_json = ? WHERE id = ?",
@@ -2442,6 +2506,18 @@ class Store:
             ]
         pid = self._pid(project_id)
         with self._immediate() as conn:
+            if self.shared:  # the fence: a run reaped or taken over writes no snapshot
+                held = conn.execute(
+                    "SELECT owner, status FROM runs WHERE id = ?", (run_id,)
+                ).fetchone()
+                if held is not None and (
+                    held["owner"] not in (None, self.owner_id)
+                    or held["status"] in ("failed", "cancelled")
+                ):
+                    raise RunFenced(
+                        f"run {run_id} no longer belongs to this process "
+                        f"(status {held['status']}): snapshot not written"
+                    )
             revision = int(
                 conn.execute(
                     "SELECT coalesce(max(revision), 0) + 1 FROM ontology_snapshots "
@@ -2628,7 +2704,8 @@ class Store:
         and without the models (clearance reads them on each request)."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT created_at, sources_json FROM ontology_snapshots WHERE project_id = ?",
+                "SELECT created_at, sources_json FROM ontology_snapshots WHERE project_id = ? "
+                "ORDER BY revision",
                 (self._pid(project_id),),
             ).fetchall()
         return [(r["created_at"], json.loads(r["sources_json"] or "[]")) for r in rows]
@@ -2913,12 +2990,25 @@ class Store:
         held = Lease(self, token, sorted(set(names)), operation, threading.Event())
 
         def beat() -> None:
+            failures = 0
             while not stop.wait(ttl / 3):
                 try:
                     if not self.heartbeat_lease(token, ttl=ttl):
                         held.lost.set()
-                except DatabaseError:  # busy store: the next beat retries
-                    pass
+                    if self.shared:
+                        self.heartbeat_runs()
+                    failures = 0
+                except DatabaseError as exc:  # busy store: the next beat retries
+                    failures += 1
+                    logger.warning(
+                        "heartbeat of the %s lease failed (%d in a row): %s",
+                        operation,
+                        failures,
+                        type(exc).__name__,
+                    )
+                    if self.shared and failures >= HEARTBEAT_MAX_FAILURES:
+                        # the owner cannot prove it is alive: stop at the next step
+                        held.lost.set()
 
         thread = threading.Thread(target=beat, name=f"ontology-lease-{operation}", daemon=True)
         thread.start()

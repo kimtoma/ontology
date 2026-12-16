@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The Postgres store baseline (schema v24) and the dialect facts the tests pin.
+"""The Postgres store baseline (schema v24), its migrations (v25...) and the dialect facts
+the tests pin.
 
 Generated once from a fresh SQLite v24 store, then maintained by hand: one statement per
 table or index, in an order the foreign keys allow. Type map: INTEGER -> BIGINT,
@@ -27,9 +28,9 @@ PG_ONLY_COLUMNS = frozenset(
 )
 #: Tables whose ``rowid`` column is an identity (the migrate tool sets its sequence).
 ROWID_TABLES = ("projects", "runs", "playground_conversations")
-#: ``users.email`` is ``UNIQUE COLLATE NOCASE`` on SQLite: Postgres uses a unique index on
-#: ``lower(email)`` (emails are stored lower-cased).
-PG_ONLY_INDEXES = frozenset({"users_email_lower_uidx"})
+#: Indexes that exist on Postgres only (none: ``users_email_lower_uidx`` is in both schemas
+#: since v25; SQLite had ``UNIQUE COLLATE NOCASE``, which ``lower(email) = lower(?)`` cannot use).
+PG_ONLY_INDEXES: frozenset[str] = frozenset()
 
 #: Every table, parents before children (the migrate tool copies in this order).
 PG_TABLE_ORDER = (
@@ -81,6 +82,9 @@ PG_TABLE_ORDER = (
     "chunks",
     "eval_results",
     "evidence",
+    "run_logs",
+    "rate_windows",
+    "seen_tokens",
 )
 
 _PG_BASELINE_V24_RAW: tuple[str, ...] = (
@@ -675,3 +679,39 @@ def _binary_collation(statement: str) -> str:
 
 
 PG_BASELINE_V24: tuple[str, ...] = tuple(_binary_collation(s) for s in _PG_BASELINE_V24_RAW)
+
+
+#: Migrations after the baseline: ``version -> statements`` (one per table, column or index).
+#: The SQLite side is ``MIGRATIONS`` in :mod:`ontology.store.db`; the equivalence test keeps
+#: the two schemas equal. v25: shared-state columns and tables (owner and heartbeat of runs
+#: and evaluation runs, cancel flag, run logs, login rate windows, seen SAML assertions) and
+#: the ``lower(email)`` index on SQLite.
+_PG_V25_RAW: tuple[str, ...] = (
+    'ALTER TABLE runs ADD COLUMN owner TEXT COLLATE "C"',
+    'ALTER TABLE runs ADD COLUMN heartbeat_at TEXT COLLATE "C"',
+    """ALTER TABLE runs ADD COLUMN cancel_requested BIGINT NOT NULL DEFAULT 0""",
+    'ALTER TABLE eval_runs ADD COLUMN owner TEXT COLLATE "C"',
+    'ALTER TABLE eval_runs ADD COLUMN heartbeat_at TEXT COLLATE "C"',
+    """ALTER TABLE eval_runs ADD COLUMN cancel_requested BIGINT NOT NULL DEFAULT 0""",
+    """CREATE TABLE run_logs (
+    run_id TEXT NOT NULL,
+    seq BIGINT NOT NULL,
+    ts TEXT NOT NULL,
+    line TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+)""",
+    """CREATE TABLE rate_windows (
+    key TEXT NOT NULL,
+    window_start BIGINT NOT NULL,
+    count BIGINT NOT NULL,
+    PRIMARY KEY (key, window_start)
+)""",
+    """CREATE TABLE seen_tokens (
+    id_hash TEXT PRIMARY KEY,
+    expires_at DOUBLE PRECISION NOT NULL
+)""",
+)
+
+PG_MIGRATIONS: dict[int, tuple[str, ...]] = {
+    25: tuple(_binary_collation(s) for s in _PG_V25_RAW),
+}

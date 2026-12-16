@@ -114,7 +114,7 @@ def test_store_meta_and_default_project(store):
     store.set_meta("k", "v1")
     store.set_meta("k", "v2")
     assert store.get_meta("k") == "v2"
-    assert store.schema_version() == 24
+    assert store.schema_version() == 25
     project = store.default_project()
     assert project.id == store.default_project_id and project.slug == "default"
     assert store.get_project("default").id == project.id  # ORDER BY id = ? DESC
@@ -311,10 +311,11 @@ def test_postgres_baseline_is_created_once_by_concurrent_starters(tmp_path):
     [t.join() for t in threads]
     try:
         assert not errors, errors
-        assert len(stores) == 6 and {s.schema_version() for s in stores} == {24}
+        assert len(stores) == 6 and {s.schema_version() for s in stores} == {25}
         assert len({s.default_project_id for s in stores}) == 1
         with stores[0]._conn() as conn:
-            assert conn.execute("SELECT count(*) FROM schema_version").fetchone()[0] == 1
+            # the baseline (v24) and each migration, once however many starters raced
+            assert conn.execute("SELECT count(*) FROM schema_version").fetchone()[0] == 2
             assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
     finally:
         backends[0].drop_schema()
@@ -660,7 +661,7 @@ def test_doctor_store_check_sqlite(tmp_path, monkeypatch):
     assert not Store.exists_for_settings(settings)
     Store.for_settings(settings)
     check = check_store(settings)
-    assert check.status == "OK" and "sqlite" in check.detail and "schema v24" in check.detail
+    assert check.status == "OK" and "sqlite" in check.detail and "schema v25" in check.detail
     assert Store.exists_for_settings(settings)
 
 
@@ -689,7 +690,7 @@ def test_store_selection_follows_the_setting(tmp_path, monkeypatch, pg_store):
     assert Store.exists_for_settings(settings)
     assert not (tmp_path / "home" / "ontology.db").exists()  # no SQLite file was made
     check = check_store(settings)
-    assert check.status == "OK" and "schema v24" in check.detail
+    assert check.status == "OK" and "schema v25" in check.detail
     from ontology.doctor import project_summary
 
     assert project_summary(settings).startswith("1 project(s)")

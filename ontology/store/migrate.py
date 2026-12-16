@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg.sql
 
-from ontology.store.backend import BASELINE_VERSION, PostgresBackend
+from ontology.store.backend import SCHEMA_VERSION, PostgresBackend
 from ontology.store.pg_schema import PG_ONLY_COLUMNS, PG_TABLE_ORDER
 
 #: Rows per table hashed on both sides (ordered by primary key).
@@ -53,9 +53,9 @@ def source_problems(conn: sqlite3.Connection) -> list[str]:
     """Why the SQLite store cannot be migrated now (empty: it can)."""
     out = []
     version = conn.execute("SELECT max(version) FROM schema_version").fetchone()[0]
-    if version != BASELINE_VERSION:
+    if version != SCHEMA_VERSION:
         out.append(
-            f"the SQLite store is at schema v{version}, the migration needs v{BASELINE_VERSION}"
+            f"the SQLite store is at schema v{version}, the migration needs v{SCHEMA_VERSION}"
             " (open it once with the current version, e.g. `onto doctor`)"
         )
     active = conn.execute(

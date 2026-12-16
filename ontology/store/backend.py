@@ -30,7 +30,7 @@ import psycopg.conninfo
 import psycopg.sql
 from psycopg import errors as pg_errors
 
-from ontology.store.pg_schema import PG_BASELINE_V24
+from ontology.store.pg_schema import PG_BASELINE_V24, PG_MIGRATIONS
 
 if TYPE_CHECKING:
     from ontology.config import Settings
@@ -249,6 +249,8 @@ _SCHEMA_RE = re.compile(r"onto_store[a-z0-9_]{0,40}")
 WRITE_LOCK_KEY = 0x4F4E544F5F57  # "ONTO_W"
 MIGRATE_LOCK_KEY = 0x4F4E544F5F4D  # "ONTO_M"
 BASELINE_VERSION = 24
+#: The current store schema version (the baseline plus :data:`PG_MIGRATIONS`).
+SCHEMA_VERSION = max(PG_MIGRATIONS, default=BASELINE_VERSION)
 
 #: ``<host>:<pid>:<process-start uuid>``: who holds a lease (shared mode).
 PROCESS_OWNER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex}"
@@ -409,6 +411,8 @@ class PostgresBackend:
         )
         self._size = pool_size or int(os.environ.get("ONTOLOGY_STORE_POOL", "10") or 10)
         self.pool = _pool_for(self._conninfo, schema, self._size)
+        #: the connection this thread holds inside :meth:`immediate` (see :meth:`conn`)
+        self._held = threading.local()
 
     @classmethod
     def from_settings(cls, settings: Settings, *, schema: str = PG_SCHEMA) -> PostgresBackend:
@@ -425,7 +429,13 @@ class PostgresBackend:
     @contextmanager
     def conn(self, state: _SessionState | None) -> Iterator[Any]:
         """One transaction per call (a pooled connection; never ``with conn:``, which
-        would close it)."""
+        would close it). A thread inside :meth:`immediate` reuses the connection it holds
+        instead of taking a second one from the pool (with a small pool, every thread
+        holding one and waiting for another would wait for ever)."""
+        held = getattr(self._held, "conn", None)
+        if held is not None:
+            yield held
+            return
         with self.pool.connection() as raw, raw.transaction():
             yield PgConn(raw)
 
@@ -434,6 +444,10 @@ class PostgresBackend:
         """A transaction holding the store-wide advisory lock: check-then-write sequences
         are atomic across threads, processes and nodes. A wait past
         ``ONTOLOGY_STORE_LOCK_TIMEOUT_S`` is a :class:`StoreLocked`."""
+        held = getattr(self._held, "conn", None)
+        if held is not None:  # nested: the advisory lock is already held by this transaction
+            yield held
+            return
         timeout = store_lock_timeout_s()
         try:
             with self.pool.connection() as raw, raw.transaction():
@@ -441,7 +455,12 @@ class PostgresBackend:
                     "SELECT set_config('lock_timeout', %s, true)", (f"{int(timeout * 1000)}ms",)
                 )
                 raw.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK_KEY,))
-                yield PgConn(raw)
+                conn = PgConn(raw)
+                self._held.conn = conn
+                try:
+                    yield conn
+                finally:
+                    self._held.conn = None
         except pg_errors.LockNotAvailable as exc:
             raise StoreLocked(
                 f"the Ontology store is locked (write transaction) for more than "
@@ -450,8 +469,9 @@ class PostgresBackend:
             ) from exc
 
     def migrate_baseline(self, *, default_project_id: str, now: str) -> int:
-        """Create the v24 baseline once. Concurrent starters queue on an advisory lock; the
-        later ones find the tables and return."""
+        """Create the v24 baseline once and bring it to the current version. Concurrent
+        starters queue on an advisory lock; the later ones find the tables (and the version)
+        and return. A store created at v24 migrates here too."""
         schema = psycopg.sql.Identifier(self.schema)
         with self.pool.connection() as raw, raw.transaction():
             raw.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATE_LOCK_KEY,))
@@ -480,9 +500,20 @@ class PostgresBackend:
                     "VALUES ('default_project_slug_pending', '1') ON CONFLICT (key) DO NOTHING"
                 )
             version = raw.execute("SELECT max(version) FROM schema_version").fetchone()[0]  # type: ignore[index]
-        if version != BASELINE_VERSION:
+            for target in sorted(PG_MIGRATIONS):
+                if target <= version:
+                    continue
+                for statement in PG_MIGRATIONS[target]:
+                    raw.execute(statement)  # type: ignore[call-overload]
+                raw.execute(
+                    "INSERT INTO schema_version (version, applied_at) VALUES (%s, %s) "
+                    "ON CONFLICT (version) DO NOTHING",
+                    (target, now),
+                )
+                version = target
+        if version != SCHEMA_VERSION:
             raise RuntimeError(
-                f"postgres store schema is at v{version}, expected v{BASELINE_VERSION}"
+                f"postgres store schema is at v{version}, expected v{SCHEMA_VERSION}"
             )
         return int(version)
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The Postgres v24 baseline equals the SQLite v24 schema (up to the documented type map and
+"""The Postgres schema (v24 baseline plus its migrations) equals the SQLite schema (up to the documented type map and
 :data:`PG_ONLY_COLUMNS` / :data:`PG_ONLY_INDEXES`), and every ``ON CONFLICT`` target in the
 store SQL has an exactly matching unique index or primary key."""
 
@@ -97,6 +97,10 @@ def sqlite_schema(path) -> dict[str, Any]:
             cols_ = tuple(
                 c[2] for c in sorted(conn.execute(f"PRAGMA index_info({name})"), key=lambda c: c[0])
             )
+            if None in cols_:  # an expression index: the expression is in its CREATE INDEX
+                text = conn.execute("SELECT sql FROM sqlite_master WHERE name=?", (name,))
+                expr = re.search(r"\bON\s+\w+\s*\((.*)\)", text.fetchone()[0], re.DOTALL)
+                cols_ = tuple(c.strip() for c in expr.group(1).split(","))  # type: ignore[union-attr]
             if origin == "pk":
                 continue
             isql = conn.execute("SELECT sql FROM sqlite_master WHERE name=?", (name,)).fetchone()[0]
@@ -173,7 +177,7 @@ def postgres_schema(conn, schema: str) -> dict[str, Any]:
             "ON ic.oid = i.indexrelid WHERE i.indrelid = %s::regclass AND NOT i.indisprimary",
             (f"{schema}.{t}",),
         ).fetchall():
-            if iname in PG_ONLY_INDEXES and iname != "users_email_lower_uidx":
+            if iname in PG_ONLY_INDEXES:
                 continue
             inner = re.search(r"USING \w+ \((.*?)\)(?: WHERE|$)", defn).group(1)  # type: ignore[union-attr]
             cols_t = tuple(c.strip() for c in inner.split(","))

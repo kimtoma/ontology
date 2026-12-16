@@ -188,7 +188,8 @@ class AlignmentStore:
         partial index ``alignments_review_idx``): what pending review work is read from."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM alignments WHERE judged_json != '{}' OR applied_json != '{}'"
+                "SELECT * FROM alignments WHERE judged_json != '{}' OR applied_json != '{}' "
+                "ORDER BY concept_id, id"
             ).fetchall()
         return [_record(r) for r in rows]
 
@@ -298,7 +299,8 @@ class AlignmentStore:
             ).fetchall()
             self._note_legacy_descriptions(conn, rows)
             legacy = conn.execute(
-                "SELECT term_id, baseline, confirmed_at FROM term_legacy_descriptions"
+                "SELECT term_id, baseline, confirmed_at FROM term_legacy_descriptions "
+                "ORDER BY term_id"
             ).fetchall()
         for (raw,) in rows:
             applied = json.loads(raw or "{}")
