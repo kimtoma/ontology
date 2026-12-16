@@ -479,6 +479,7 @@ const koCore = {
   "settings.dimension.warning": "새 임베딩 모델은 {new}차원인데 저장된 벡터는 {old}차원입니다. 기존 벡터가 있는 동안에는 빌드가 다시 임베딩할 수 없습니다: 모든 소스를 제거(uv run onto source rm <name> --drop-db)하고 다시 추가하거나, 이전 모델을 유지하세요. README의 문제 해결을 참고하세요.",
   "settings.dimension.confirm": "이해했습니다: 모든 소스를 제거하고 다시 추가하겠습니다",
   "settings.apiKey.otherEndpoint": "저장된 키는 {origin}용입니다. 이 엔드포인트의 키를 입력하세요: 저장된 키는 다른 엔드포인트로 보내지 않습니다.",
+  "settings.managed": "이 설정은 배포 환경(공유 모드)에서 관리됩니다. 여기서는 보기만 가능하며, 변경은 배포 설정에서 하세요.",
   "settings.locked": "서비스의 셸 환경({key})에서 설정되어 .env보다 우선합니다: 그곳에서 바꾸세요.",
   "settings.test": "테스트",
   "settings.testing": "테스트 중…",

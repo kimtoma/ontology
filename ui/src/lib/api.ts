@@ -795,6 +795,8 @@ export interface SettingsState {
   /** started by `onto up` (only then can it restart itself) */
   supervised: boolean
   restart_command: string
+  /** shared deployment (`ONTOLOGY_STORE=postgres`): shown read-only, changed in the deployment's configuration */
+  managed?: boolean
 }
 
 /** The body of `POST /api/settings/test` and `PUT /api/settings`: only what changes. */

@@ -249,6 +249,7 @@ class SAMLProvider:
     def __init__(self, settings: Settings, metadata: IdPMetadata | None = None) -> None:
         self.metadata = metadata or load_idp_metadata(settings.saml_idp_metadata)
         self.entity_id = settings.saml_entity_id
+        self._settings = settings
         self.acs_url = f"{settings.public_url}/api/auth/sso/acs"
         self._lock = threading.Lock()
         self._seen: dict[str, datetime] = {}  # assertion ids until they expire (this process)
@@ -551,11 +552,24 @@ class SAMLProvider:
                 out.setdefault(key, []).append(value.text.strip())
         return out
 
+    def _shared_store(self) -> Any:
+        if self._settings.store_backend != "postgres":
+            return None
+        from ontology.store.db import Store
+
+        return Store.for_settings(self._settings)
+
     def _remember(self, assertion_id: str, end: datetime) -> None:
         """Remember an assertion id until it expires; a second use is refused."""
         if not assertion_id or len(assertion_id) > ID_MAX:
             raise SSOError("malformed")
         now = _now()
+        store = self._shared_store()
+        if store is not None:  # shared mode: every node refuses a replay of any node's login
+            expires = (end + LEEWAY).timestamp()
+            if not store.remember_token(f"saml:{assertion_id}", expires):
+                raise SSOError("replay")
+            return
         with self._lock:
             for key in [k for k, v in self._seen.items() if v + LEEWAY < now]:
                 del self._seen[key]

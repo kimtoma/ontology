@@ -288,6 +288,22 @@ class SharedState:
         overlap = 1.0 - (now - start) / window
         return current + previous * overlap, start + window - now
 
+    def rate_forget(self, key: str, window_s: float) -> None:
+        """Take back one attempt of *key* in the current window (a reservation that turned
+        out fine)."""
+        window = max(1, int(window_s))
+        with self._immediate() as conn:  # type: ignore[attr-defined]
+            now = float(conn.execute("SELECT extract(epoch FROM clock_timestamp())").fetchone()[0])
+            conn.execute(
+                "UPDATE rate_windows SET count = count - 1 "
+                "WHERE key = ? AND window_start = ? AND count > 0",
+                (hash_key(key), int(now // window) * window),
+            )
+
+    def rate_reset(self, key: str) -> None:
+        with self._immediate() as conn:  # type: ignore[attr-defined]
+            conn.execute("DELETE FROM rate_windows WHERE key = ?", (hash_key(key),))
+
     # --- seen tokens (SAML assertion replay) -----------------------------------------
 
     def remember_token(self, token: str, expires_at: float) -> bool:

@@ -548,7 +548,24 @@ class SettingsApi:
             "service_pid": os.getpid(),
             "supervised": supervised(running),
             "restart_command": RESTART_COMMAND,
+            "managed": self.managed,
         }
+
+    @property
+    def managed(self) -> bool:
+        """Shared mode (``ONTOLOGY_STORE=postgres``): each node reads its own ``.env``, so
+        the page shows the settings but a save or restart through one node would leave the
+        others different. They are changed in the deployment's configuration."""
+        return self.running.store_backend == "postgres"
+
+    def _refuse_managed(self) -> None:
+        if self.managed:
+            raise ApiError(
+                409,
+                "managed_settings",
+                "the settings are managed by the deployment (ONTOLOGY_STORE=postgres): "
+                "change them in its configuration, not here",
+            )
 
     # test ------------------------------------------------------------------------------
 
@@ -617,6 +634,7 @@ class SettingsApi:
         from ontology import onboarding
         from ontology.engine.restart import running_restart
 
+        self._refuse_managed()
         if running_restart(self.running.run_dir) is not None:
             raise ApiError(409, "restart_in_progress", "a restart is running")
         if not self._write_lock.acquire(blocking=False):
@@ -707,6 +725,7 @@ class SettingsApi:
     def restart(self) -> dict[str, Any]:
         from ontology.engine import restart
 
+        self._refuse_managed()
         if not supervised(self.running):
             raise ApiError(
                 409,

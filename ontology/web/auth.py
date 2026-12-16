@@ -286,6 +286,17 @@ class RateLimiter:
         self.limit, self.window_s = limit, window_s
         self._events: dict[str, deque[float]] = {}
         self._lock = _LIMIT_LOCK
+        #: shared mode: the store keeping the counts (``rate_windows``) so every node
+        #: sees the same attempts; None = in memory, per process
+        self._store: Any = None
+        self._name = ""
+
+    def bind(self, store: Any, name: str) -> None:
+        """Count in the shared store (``ONTOLOGY_STORE=postgres``) under *name*."""
+        self._store, self._name = store, name
+
+    def _skey(self, key: str) -> str:
+        return f"{self._name}|{key}"
 
     def _prune(self, key: str, now: float) -> deque[float]:
         events = self._events.setdefault(key, deque())
@@ -294,11 +305,16 @@ class RateLimiter:
         return events
 
     def count(self, key: str) -> int:
+        if self._store is not None:
+            return int(self._store.rate_count(self._skey(key), self.window_s)[0])
         with self._lock:
             return len(self._prune(key, time.monotonic()))
 
     def retry_after(self, key: str) -> int:
         """Seconds until *key* is under the limit again (0 = it is)."""
+        if self._store is not None:
+            used, ends_in = self._store.rate_count(self._skey(key), self.window_s)
+            return 0 if used < self.limit else max(1, int(ends_in) + 1)
         with self._lock:
             now = time.monotonic()
             events = self._prune(key, now)
@@ -308,6 +324,9 @@ class RateLimiter:
 
     def hit(self, key: str, now: float | None = None) -> int:
         """Record an event; the count in the window."""
+        if self._store is not None:
+            self._store.rate_hit(self._skey(key), self.window_s)
+            return self.count(key)
         with self._lock:
             now = time.monotonic() if now is None else now
             events = self._prune(key, now)
@@ -319,6 +338,9 @@ class RateLimiter:
 
     def forget(self, key: str, stamp: float) -> None:
         """Drop the event recorded at *stamp* (a reservation that turned out fine)."""
+        if self._store is not None:
+            self._store.rate_forget(self._skey(key), self.window_s)
+            return
         with self._lock:
             events = self._events.get(key)
             if events is not None:
@@ -328,6 +350,9 @@ class RateLimiter:
                     pass
 
     def reset(self, key: str) -> None:
+        if self._store is not None:
+            self._store.rate_reset(self._skey(key))
+            return
         with self._lock:
             self._events.pop(key, None)
 
@@ -454,6 +479,17 @@ class AuthService:
     sso_provider: sso_mod.SSOProvider | None = None
     password: PasswordProvider = field(default_factory=PasswordProvider)
     magic: MagicLinkProvider = field(default_factory=MagicLinkProvider)
+
+    def __post_init__(self) -> None:
+        # shared mode: the limits are counted in the store, so a client cannot multiply
+        # its attempts by spreading them over the nodes (a check-then-record race between
+        # two nodes can let a few extra attempts through; one node is exact)
+        if getattr(self.api.store, "shared", False):
+            for name in (
+                "login_ip", "login_pair", "login_email",
+                "magic_ip", "magic_pair", "magic_email", "sso_start",
+            ):  # fmt: skip
+                getattr(self, name).bind(self.api.store, name)
 
     @property
     def accounts(self) -> Accounts:

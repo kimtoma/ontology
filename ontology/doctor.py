@@ -727,6 +727,56 @@ def check_store(settings: Settings) -> Check:
     )
 
 
+def check_shared_dir(settings: Settings) -> Check | None:
+    """Shared mode only (``ONTOLOGY_STORE=postgres``): the directory for uploads, exports and
+    reports exists and is writable, and ``<home>/run`` (grade, cache-bypass and replay
+    markers) is NOT inside it -- those markers must stay on the node's own disk."""
+    if settings.store_backend != "postgres":
+        return None
+    shared = settings.shared_dir
+    if shared is None:
+        return Check(
+            "shared dir",
+            "WARN",
+            f"ONTOLOGY_SHARED_DIR is not set: uploads, exports and reports are under "
+            f"{settings.home} (several processes on one host only)",
+            "set ONTOLOGY_SHARED_DIR to a directory every node mounts (NFS or similar)",
+        )
+    if not shared.is_dir():
+        return Check(
+            "shared dir",
+            "FAIL",
+            f"{shared} does not exist",
+            f"create it (mkdir -p {shared}) or fix ONTOLOGY_SHARED_DIR",
+        )
+    try:
+        resolved_run = settings.run_dir.resolve()
+        inside = resolved_run == shared.resolve() or resolved_run.is_relative_to(shared.resolve())
+    except OSError:
+        inside = False
+    if inside:
+        return Check(
+            "shared dir",
+            "FAIL",
+            f"{settings.run_dir} is inside ONTOLOGY_SHARED_DIR {shared}: the grade markers "
+            "must stay node-local (a shared run/ could serve one node's marker to another)",
+            "point ONTOLOGY_SHARED_DIR at a directory that does not contain ONTOLOGY_HOME/run",
+        )
+    import tempfile
+
+    try:
+        with tempfile.NamedTemporaryFile(dir=shared, prefix=".onto-doctor-"):
+            pass
+    except OSError as exc:
+        return Check(
+            "shared dir",
+            "FAIL",
+            f"{shared} is not writable: {exc.strerror or type(exc).__name__}",
+            f"fix the permissions of {shared}",
+        )
+    return Check("shared dir", "OK", f"{shared} (uploads, exports, reports)")
+
+
 def _store_schema_version(settings: Settings) -> int:
     from ontology.store.db import Store
 
@@ -863,6 +913,14 @@ def run_checks(settings: Settings, *, skip_models: bool = False) -> list[Check]:
         )
     )
     checks.append(_guard("store", lambda: check_store(settings), "uv run onto doctor"))
+    if settings.store_backend == "postgres":
+        checks.append(
+            _guard(
+                "shared dir",
+                lambda: check_shared_dir(settings) or Check("shared dir", "SKIP"),
+                "uv run onto doctor",
+            )
+        )
     checks.append(_guard("projects", lambda: check_projects(settings), "uv run onto doctor"))
     checks.append(
         _guard(

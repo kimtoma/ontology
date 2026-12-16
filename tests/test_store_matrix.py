@@ -291,6 +291,10 @@ def test_eval_set_and_runs(store):
     second = ev.start_run(1, 2)
     assert ev.previous_succeeded(second)["id"] == run["id"]
     assert ev.latest_run(1, "succeeded")["id"] == run["id"]
+    if store.shared:  # the owner's heartbeat decides: backdate it
+        assert ev.sweep() == 0
+        with store._conn() as conn:
+            conn.execute("UPDATE eval_runs SET heartbeat_at = '2000-01-01T00:00:00.000+00:00'")
     assert ev.sweep() == 1 and [r["id"] for r in ev.list_runs()][0] == second["id"]
     assert ev.delete_item(ev.list_items()[0]["id"])
 

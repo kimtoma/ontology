@@ -108,7 +108,8 @@ export const internalKeyElsewhere = (s: SettingsState, f: SettingsForm) =>
 
 export const usesOpenai = (f: SettingsForm) => f.chatProvider === "openai" || f.embedProvider === "openai"
 
-export const isLocked = (s: SettingsState, key: string) => s.locked_keys.includes(key)
+/** Read-only: set by the service's shell, or every setting is managed by a shared deployment. */
+export const isLocked = (s: SettingsState, key: string) => !!s.managed || s.locked_keys.includes(key)
 
 /** `scheme://host:port` of *url* ("" when it is not a URL): a saved key belongs to one. */
 export function urlOrigin(url: string): string {

@@ -756,6 +756,9 @@ class Settings:
     store_backend: str = "sqlite"
     #: Connections the Postgres store pool may hold per process (ONTOLOGY_STORE_POOL).
     store_pool: int = 10
+    #: Shared mode only (ONTOLOGY_STORE=postgres): the directory every node mounts; uploads,
+    #: exports and reports live under it (None = the home: several processes on one host).
+    shared_dir: Path | None = None
     #: Session lifetime in hours (ONTOLOGY_SESSION_HOURS).
     session_hours: int = 12
     #: The public base URL login links point at (ONTOLOGY_PUBLIC_URL; empty = the
@@ -798,13 +801,22 @@ class Settings:
         home_raw = env.get("ONTOLOGY_HOME", "").strip()
         home = Path(home_raw).expanduser() if home_raw else REPO_ROOT / "data"
         exports_raw = env.get("ONTOLOGY_EXPORTS_DIR", "").strip()
+        shared_raw = env.get("ONTOLOGY_SHARED_DIR", "").strip()
+        store_backend = _choice_env(env, "ONTOLOGY_STORE", STORE_BACKENDS)
+        shared_dir = Path(shared_raw).expanduser() if shared_raw else None
         selection, origin = resolve_selection(env_file)
         auth_mode = _choice_env(env, "ONTOLOGY_AUTH", AUTH_MODES)
         public_url = _public_url(env.get("ONTOLOGY_PUBLIC_URL", ""))
         sso = _sso_settings(env, auth_mode, public_url)
         return cls(
             home=home,
-            exports_dir=Path(exports_raw).expanduser() if exports_raw else REPO_ROOT / "exports",
+            exports_dir=Path(exports_raw).expanduser()
+            if exports_raw
+            else (
+                (shared_dir or home) / "exports"
+                if store_backend == "postgres"
+                else REPO_ROOT / "exports"
+            ),
             port=_int_env("ONTOLOGY_PORT", 7800),
             backend_port=_int_env("BACKEND_PORT", 3101),
             postgres_host=env.get("POSTGRES_HOST", "localhost"),
@@ -859,7 +871,8 @@ class Settings:
             tailscale_hosts=_tailscale_hosts(env.get("ONTOLOGY_TAILSCALE_HOSTS", "")),
             tailscale_logins=_csv_env(env.get("ONTOLOGY_TAILSCALE_LOGINS", "")),
             auth_mode=auth_mode,
-            store_backend=_choice_env(env, "ONTOLOGY_STORE", STORE_BACKENDS),
+            store_backend=store_backend,
+            shared_dir=shared_dir if store_backend == "postgres" else None,
             store_pool=max(1, _int_env("ONTOLOGY_STORE_POOL", 10)),
             session_hours=_session_hours(),
             public_url=public_url,
@@ -968,6 +981,21 @@ class Settings:
     @property
     def service_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def shared_root(self) -> Path:
+        """Where uploads, exports and reports live: ``ONTOLOGY_SHARED_DIR`` in shared mode
+        (the home when it is unset), the home otherwise. ``run/``, ``logs/``, ``cache/``,
+        ``kordoc/`` and ``tiktoken/`` always stay under the node-local home."""
+        return self.shared_dir or self.home
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.shared_root / "uploads"
+
+    @property
+    def reports_dir(self) -> Path:
+        return self.shared_root / "reports"
 
     @property
     def run_dir(self) -> Path:
@@ -1084,10 +1112,49 @@ def internal_secret(settings: Settings) -> bytes:
     replacing ``internal.key`` -- needs a restart of the service, the engine and any
     running CLI command (``onto down && onto up``): each keeps the keys it derived."""
     path = settings.run_dir / INTERNAL_KEY_FILE
+    if settings.store_backend == "postgres":
+        return _shared_internal_secret(settings, path)
     cached = _SECRETS.get(str(path))
     if cached is None:
         cached = _SECRETS[str(path)] = _read_or_create_secret(path)
     return cached
+
+
+def _shared_internal_secret(settings: Settings, path: Path) -> bytes:
+    """Shared mode: the key material lives in the store (``store_meta``, created once under
+    the store's write lock), so every node derives the same local, engine and ingest keys.
+    ``run/internal.key`` stays on the node as a cache of it (and is rewritten when it
+    differs). The value is never logged."""
+    from ontology.store.backend import PG_SCHEMA
+
+    schema = os.environ.get("ONTOLOGY_STORE_SCHEMA", "").strip() or PG_SCHEMA
+    key = (
+        f"store:{settings.postgres_host}:{settings.postgres_port}:"
+        f"{settings.postgres_database}:{schema}:{path}"
+    )
+    cached = _SECRETS.get(key)
+    if cached is None:
+        from ontology.store.db import Store
+
+        value = Store.for_settings(settings).shared_secret("internal_key").encode("ascii")
+        _cache_secret_file(path, value)
+        cached = _SECRETS[key] = value
+    return cached
+
+
+def _cache_secret_file(path: Path, value: bytes) -> None:
+    """Write the node-local cache copy of the shared key (0600), best effort."""
+    try:
+        if path.is_file() and path.read_bytes().strip() == value:
+            _owner_only(path)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(value + b"\n")
+        _owner_only(path)
+    except OSError:
+        pass
 
 
 def _owner_only(path: Path) -> None:

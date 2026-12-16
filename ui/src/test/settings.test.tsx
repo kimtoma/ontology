@@ -224,6 +224,15 @@ describe("Settings page", () => {
     expect(document.querySelector("[data-locked=ONTOLOGY_CHAT_PROVIDER]")).not.toBeNull()
   })
 
+  it("shows managed settings read-only with a sentence", async () => {
+    mockFetch({ "GET /settings": settings({ managed: true }) })
+    renderPage(<SettingsPage />)
+    const radios = await screen.findAllByRole("radio", { name: /subscription|Ollama|OpenAI/ })
+    expect(radios.filter((r) => r.closest("#settings-chat-providers")).every((r) => (r as HTMLInputElement).disabled)).toBe(true)
+    expect(document.querySelector("#settings-managed")).not.toBeNull()
+    expect(screen.getByRole("button", { name: /No changes|Save/ })).toBeDisabled()
+  })
+
   it("tests the candidate without saving it", async () => {
     const user = userEvent.setup()
     const { calls } = mockFetch({ "GET /settings": settings(), "POST /settings/test": TEST_OK })

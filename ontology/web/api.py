@@ -298,7 +298,7 @@ class Api:
 
     @property
     def uploads_dir(self) -> Path:
-        return Path(self.settings.home) / "uploads"
+        return Path(self.settings.uploads_dir)
 
     def uploads_root(self, project: ProjectStore | None = None) -> Path:
         """Where the project's uploaded sources live: ``uploads/<name>`` for the default

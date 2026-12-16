@@ -49,7 +49,7 @@ const STATE_TONE: Record<ProviderState, "ok" | "warn" | "error"> = {
 /** A shell-set key: the field is read-only and says why. */
 function Locked({ s, name }: { s: SettingsState; name: string }) {
   const t = useT()
-  if (!isLocked(s, name)) return null
+  if (s.managed || !isLocked(s, name)) return null
   return <p className="text-xs text-amber-900" data-locked={name}>
     {t("settings.locked", { key: name })}
   </p>
@@ -485,7 +485,7 @@ function SettingsBody() {
   if (!s || !form) return <><PageHeader title={t("settings.title")} /><Skeleton className="h-96" /></>
 
   const testBusy = test.error instanceof ApiError && test.error.code === "test_in_progress"
-  const pending = s.restart_required && !dirty
+  const pending = s.restart_required && !dirty && !s.managed
   const needsReingestConsent = !!dimension && !confirmReingest
   const busy = phase.kind === "saving" || phase.kind === "restarting"
   return (
@@ -497,6 +497,11 @@ function SettingsBody() {
                     </Button>
                   )} />
       <div className="grid max-w-3xl gap-6" id="settings-page" data-dirty={dirty}>
+        {s.managed && (
+          <p className="rounded-lg border border-amber-400 bg-amber-100 p-4 text-sm" id="settings-managed" role="status">
+            {t("settings.managed")}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground" id="settings-running">
           {t("settings.running", { chat: s.running.chat_provider, model: s.running.chat_model || "-",
                                    embed: s.running.embed_provider, embedModel: s.running.embed_model || "-" })}
@@ -547,7 +552,7 @@ function SettingsBody() {
               {test.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Zap aria-hidden />}
               {test.isPending ? t("settings.testing") : t("settings.test")}
             </Button>
-            <Button id="btn-settings-save" disabled={!dirty || busy || s.restart_in_progress}
+            <Button id="btn-settings-save" disabled={!dirty || busy || s.restart_in_progress || !!s.managed}
                     onClick={() => setPhase({ kind: "confirm" })}>
               <Save aria-hidden /> {dirty ? t("settings.save") : t("settings.noChanges")}
             </Button>

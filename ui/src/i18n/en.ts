@@ -489,6 +489,7 @@ const enCore = {
   "settings.dimension.warning": "The new embedding model has {new} dimensions but the stored vectors have {old}. A build cannot re-embed while those vectors exist: remove every source (uv run onto source rm <name> --drop-db) and add it again, or keep the previous model. See Troubleshooting in the README.",
   "settings.dimension.confirm": "I understand: I will remove and add every source again",
   "settings.apiKey.otherEndpoint": "The saved key belongs to {origin}. Enter the key for this endpoint: a saved key is never sent to another one.",
+  "settings.managed": "These settings are managed by the deployment (shared mode): they are shown here but changed in its configuration, not on this page.",
   "settings.locked": "Set in the shell environment of the service ({key}), which wins over .env: change it there.",
   "settings.test": "Test",
   "settings.testing": "Testing…",
