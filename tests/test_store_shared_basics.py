@@ -134,7 +134,7 @@ def test_a_postgres_store_created_at_v24_migrates_to_v25(tmp_path):
                 "VALUES ('old', 'build', 'failed', 'x', '{}', 'prj_default')"
             )
         store = Store(tmp_path / "unused.db", backend=backend)
-        assert store.schema_version() == 25
+        assert store.schema_version() == 26
         with backend.pool.connection() as raw:
             cols = {
                 r[0]
@@ -155,7 +155,7 @@ def test_a_postgres_store_created_at_v24_migrates_to_v25(tmp_path):
         assert {"run_logs", "rate_windows", "seen_tokens"} <= tables
         assert store.get_run("old").status == "failed"  # type: ignore[union-attr]
         again = Store(tmp_path / "unused.db", backend=backend)  # a second start changes nothing
-        assert again.schema_version() == 25
+        assert again.schema_version() == 26
     finally:
         backend.drop_schema()
         backend.close()
@@ -163,7 +163,7 @@ def test_a_postgres_store_created_at_v24_migrates_to_v25(tmp_path):
 
 def test_a_sqlite_store_has_the_v25_schema_and_unchanged_run_rows(tmp_path):
     store = Store(tmp_path / "ontology.db")
-    assert store.schema_version() == 25
+    assert store.schema_version() == 26
     run = store.create_run(kind="build", source_id=None)
     assert not store.shared
     with sqlite3.connect(store.path) as conn:

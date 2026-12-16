@@ -563,6 +563,9 @@ def _tailscale_hosts(raw: str) -> tuple[str, ...]:
 AUTH_MODES = ("off", "accounts")
 #: ONTOLOGY_STORE values (the first is the default): where the job/source store lives.
 STORE_BACKENDS = ("sqlite", "postgres")
+#: ONTOLOGY_RUN_MODE values (the first is the default): ``inline`` runs a job in a service
+#: thread; ``queue`` queues it for ``onto worker`` (needs ONTOLOGY_STORE=postgres).
+RUN_MODES = ("inline", "queue")
 #: ONTOLOGY_ARCHIVED_PLAYGROUND values (the first is the default).
 ARCHIVED_PLAYGROUND_MODES = ("allow", "deny")
 #: ONTOLOGY_SSO values (the first is the default).
@@ -756,6 +759,9 @@ class Settings:
     store_backend: str = "sqlite"
     #: Connections the Postgres store pool may hold per process (ONTOLOGY_STORE_POOL).
     store_pool: int = 10
+    #: Where jobs run (ONTOLOGY_RUN_MODE): ``inline`` (a service thread, the default) or
+    #: ``queue`` (a worker process claims them; needs ONTOLOGY_STORE=postgres).
+    run_mode: str = "inline"
     #: Shared mode only (ONTOLOGY_STORE=postgres): the directory every node mounts; uploads,
     #: exports and reports live under it (None = the home: several processes on one host).
     shared_dir: Path | None = None
@@ -792,6 +798,13 @@ class Settings:
     compose_services: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.run_mode not in RUN_MODES:
+            raise ValueError(f"ONTOLOGY_RUN_MODE must be one of {', '.join(RUN_MODES)}")
+        if self.run_mode == "queue" and self.store_backend != "postgres":
+            raise ValueError(
+                "ONTOLOGY_RUN_MODE=queue needs ONTOLOGY_STORE=postgres "
+                "(a queue is shared by several processes)"
+            )
         validate_catalog_database_name(self.postgres_database)
 
     @classmethod
@@ -803,6 +816,12 @@ class Settings:
         exports_raw = env.get("ONTOLOGY_EXPORTS_DIR", "").strip()
         shared_raw = env.get("ONTOLOGY_SHARED_DIR", "").strip()
         store_backend = _choice_env(env, "ONTOLOGY_STORE", STORE_BACKENDS)
+        run_mode = _choice_env(env, "ONTOLOGY_RUN_MODE", RUN_MODES)
+        if run_mode == "queue" and store_backend != "postgres":
+            raise ValueError(
+                "ONTOLOGY_RUN_MODE=queue needs ONTOLOGY_STORE=postgres "
+                "(a queue is shared by several processes)"
+            )
         shared_dir = Path(shared_raw).expanduser() if shared_raw else None
         selection, origin = resolve_selection(env_file)
         auth_mode = _choice_env(env, "ONTOLOGY_AUTH", AUTH_MODES)
@@ -874,6 +893,7 @@ class Settings:
             store_backend=store_backend,
             shared_dir=shared_dir if store_backend == "postgres" else None,
             store_pool=max(1, _int_env("ONTOLOGY_STORE_POOL", 10)),
+            run_mode=run_mode,
             session_hours=_session_hours(),
             public_url=public_url,
             **sso,

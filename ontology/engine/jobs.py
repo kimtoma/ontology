@@ -995,6 +995,15 @@ ENGINE_LEASE = "*engine*"
 BUSY_PHRASE = "already has an active"
 
 
+#: The global build gate a worker already holds for the run it claimed (set in the run's
+#: thread by :func:`ontology.engine.runner.execute`): :func:`hold_engine` then uses it
+#: instead of taking the lease a second time, so no other worker can slip in between the
+#: claim and the job.
+preheld_engine: contextvars.ContextVar[Lease | None] = contextvars.ContextVar(
+    "ontology_preheld_engine", default=None
+)
+
+
 @contextmanager
 def hold_engine(
     store: Store | ProjectStore, operation: str, *, log_path: Path | None = None
@@ -1003,6 +1012,14 @@ def hold_engine(
     apply of another project (in any process) is refused with a :class:`JobError` while one
     runs. Taken before the project's own leases."""
     root = root_store(store)
+    held = preheld_engine.get()
+    if held is not None:
+        reset = _HELD.set((*_HELD.get(), held))
+        try:
+            yield
+        finally:
+            _HELD.reset(reset)
+        return
     label = operation
     if isinstance(store, ProjectStore):
         label = f"{operation} of project {store.slug!r}"

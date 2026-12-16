@@ -36,6 +36,22 @@ HEARTBEAT_AGE = (
     "extract(epoch FROM coalesce(heartbeat_at, started_at)::timestamptz))"
 )
 ACTIVE = "('pending', 'running')"
+#: Every status that keeps a project busy: the above plus a run waiting for a worker
+#: (``ONTOLOGY_RUN_MODE=queue``).
+BUSY = "('pending', 'queued', 'running')"
+#: ``store_meta`` key a worker refreshes (database clock) every poll: ``onto doctor`` warns
+#: when nobody did in :data:`WORKER_SEEN_TTL_S`.
+WORKER_SEEN_KEY = "worker:last_seen"
+WORKER_SEEN_TTL_S = 120.0
+
+
+class QueueBusy(RuntimeError):
+    """The project already has a queued run (one waits per project)."""
+
+    def __init__(self, run_id: str, kind: str) -> None:
+        super().__init__(f"the project already has a queued {kind} run {run_id}")
+        self.run_id = run_id
+        self.kind = kind
 
 
 class RunFenced(RuntimeError):
@@ -165,6 +181,141 @@ class SharedState:
             ).rowcount
         return bool(done)
 
+    # --- the run queue (ONTOLOGY_RUN_MODE=queue) -----------------------------------------
+
+    def enqueue_run(
+        self, *, kind: str, project_id: str, params: dict[str, Any], resume: bool = False
+    ) -> Any:
+        """Queue a run of *kind* for *project_id*; *params* (the request) is kept as the
+        run's ``params["request"]``. One run waits per project: :class:`QueueBusy` when one
+        does. With *resume* (a build) the project's latest project-wide build run is queued
+        again instead of a new row, exactly the row an inline ``--resume`` continues, so its
+        id is the one the caller follows. A queued row's ``heartbeat_at`` is the time it was
+        queued (the worker takes the oldest first)."""
+        import json
+        import uuid
+        from datetime import datetime, timezone
+
+        from ontology.store.db import _run, now_iso
+
+        with self._immediate() as conn:  # type: ignore[attr-defined]
+            waiting = conn.execute(
+                "SELECT id, kind FROM runs WHERE project_id = ? AND status = 'queued'",
+                (project_id,),
+            ).fetchone()
+            if waiting is not None:
+                raise QueueBusy(waiting["id"], waiting["kind"])
+            previous = None
+            if resume and kind == "build":
+                previous = conn.execute(
+                    "SELECT * FROM runs WHERE project_id = ? AND kind = 'build' "
+                    "AND source_id IS NULL ORDER BY started_at DESC NULLS LAST, rowid DESC "
+                    "LIMIT 1",
+                    (project_id,),
+                ).fetchone()
+                if previous is not None and previous["status"] in ("pending", "running"):
+                    previous = None
+            if previous is not None:
+                merged = {**json.loads(previous["params_json"] or "{}"), "request": params}
+                conn.execute(
+                    "UPDATE runs SET status = 'queued', error = NULL, finished_at = NULL, "
+                    f"owner = NULL, heartbeat_at = {DB_NOW_ISO}, cancel_requested = 0, "
+                    "params_json = ? WHERE id = ?",
+                    (json.dumps(merged, ensure_ascii=False, default=str), previous["id"]),
+                )
+                run_id = previous["id"]
+            else:
+                run_id = (
+                    datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                    + "-"
+                    + uuid.uuid4().hex[:6]
+                )
+                conn.execute(
+                    "INSERT INTO runs (id, kind, source_id, status, started_at, params_json, "
+                    f"project_id, heartbeat_at) VALUES (?, ?, NULL, 'queued', ?, ?, ?, {DB_NOW_ISO})",
+                    (
+                        run_id,
+                        kind,
+                        now_iso(),
+                        json.dumps({"request": params}, ensure_ascii=False, default=str),
+                        project_id,
+                    ),
+                )
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return _run(row)
+
+    def claim_queued_run(self) -> Any:
+        """Take the oldest queued run (any project) for this owner: ``running``, owner and a
+        fresh heartbeat, in one statement (``FOR UPDATE SKIP LOCKED``: two workers never get
+        the same row). None when nothing waits."""
+        from ontology.store.db import _run
+
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            row = conn.execute(
+                "UPDATE runs SET status = 'running', owner = ?, "
+                f"heartbeat_at = {DB_NOW_ISO} WHERE id = (SELECT id FROM runs "
+                "WHERE status = 'queued' ORDER BY heartbeat_at, rowid LIMIT 1 "
+                "FOR UPDATE SKIP LOCKED) RETURNING *",
+                (self.owner_id,),
+            ).fetchone()
+        return _run(row) if row is not None else None
+
+    def cancel_queued_run(self, run_id: str, *, project_id: str | None = None) -> bool:
+        """Cancel a run that has not started: ``cancelled`` without ever running. False when
+        the run is not (or no longer) queued."""
+        sql = (
+            f"UPDATE runs SET status = 'cancelled', error = 'cancelled while queued', "
+            f"finished_at = {DB_NOW_ISO} WHERE id = ? AND status = 'queued'"
+        )
+        args: list[Any] = [run_id]
+        if project_id is not None:
+            sql += " AND project_id = ?"
+            args.append(project_id)
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            return bool(conn.execute(sql, args).rowcount)
+
+    def queued_runs(self, project_id: str | None = None) -> list[Any]:
+        """The queued runs (of one project), oldest first."""
+        from ontology.store.db import _run
+
+        sql = "SELECT * FROM runs WHERE status = 'queued'"
+        args: list[Any] = []
+        if project_id is not None:
+            sql += " AND project_id = ?"
+            args.append(project_id)
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            rows = conn.execute(sql + " ORDER BY heartbeat_at, rowid", args).fetchall()
+        return [_run(r) for r in rows]
+
+    def set_run_params(self, run_id: str, params: dict[str, Any]) -> None:
+        """Replace a run's params without touching its status, owner or cancel flag."""
+        import json
+
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            conn.execute(
+                "UPDATE runs SET params_json = ? WHERE id = ?",
+                (json.dumps(params, ensure_ascii=False, default=str), run_id),
+            )
+
+    def worker_beat(self) -> None:
+        """Record that a worker is alive (database clock)."""
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            conn.execute(
+                f"INSERT INTO store_meta (key, value) VALUES (?, {DB_NOW_ISO}) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (WORKER_SEEN_KEY,),
+            )
+
+    def worker_seen_age(self) -> float | None:
+        """Seconds since a worker last beat (database clock); None when none ever did."""
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            row = conn.execute(
+                "SELECT extract(epoch FROM clock_timestamp()) - "
+                "extract(epoch FROM value::timestamptz) FROM store_meta WHERE key = ?",
+                (WORKER_SEEN_KEY,),
+            ).fetchone()
+        return None if row is None or row[0] is None else float(row[0])
+
     # --- leases others hold ------------------------------------------------------------
 
     def live_leases(self) -> list[Any]:
@@ -191,7 +342,7 @@ class SharedState:
             if row is not None:
                 raise SourceBusy(row["source_name"], row["operation"], row["pid"])
             active = conn.execute(
-                f"SELECT kind FROM runs WHERE status IN {ACTIVE} LIMIT 1"
+                f"SELECT kind FROM runs WHERE status IN {BUSY} LIMIT 1"
             ).fetchone()
             if active is not None:
                 raise SourceBusy("*runs*", active["kind"], 0)

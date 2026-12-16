@@ -355,7 +355,7 @@ class Api:
             "error": (RUN_ERROR_REDACTED if run.error else run.error)
             if redact
             else mask(run.error),
-            "params": mask({k: v for k, v in run.params.items() if k != "pid"}),
+            "params": mask({k: v for k, v in run.params.items() if k not in ("pid", "request")}),
             "managed": self.runs.is_managed(run.id),
         }
         if steps:
@@ -1020,28 +1020,22 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             req = RunIn.model_validate(body)
         except ValidationError as exc:
             raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
-        call = _job_call(api, req, ctx.store, ctx)
+        request = _job_request(api, req, ctx.store, ctx)
         from ontology import model_route
+        from ontology.engine import runner
 
         def after_run(run_id: str) -> None:
-            # grade routing refused a model call of the build: one audit row per run
-            if api.settings.model_routing:
-                found = model_route.build_refusal(ctx.store, api.settings, run_id)
-                if found is not None and req.kind == "build":
-                    ctx.audit_refusal(api.settings, found[1], found[0], "build")
-            if req.kind in ("build", "apply"):
-                # a candidate made under publish approval: score it (and the published one)
-                from ontology.web.eval_api import auto_evaluate
-
-                auto_evaluate(api, ctx, run_id)
+            # grade routing refused a model call of the build (one audit row per run); a
+            # candidate made under publish approval is scored (a worker runs the same hooks)
+            runner.after_run(api, ctx, req.kind, run_id)
 
         try:
             run_id = api.runs.start(
                 req.kind,
                 WORKSPACE,
-                call,
                 project=ctx.id,
                 after=after_run,
+                request=request,
             )
         except RunStartError as exc:
             refused = str(exc).split(":", 1)[0]
@@ -1077,6 +1071,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             }
             | ({"sources": req.sources} if req.sources else {}),
         )
+        if api.runs.queued_mode:
+            return {"run_id": run_id, "status": "queued"}
         return {"run_id": run_id}
 
     @router.get("/runs")
@@ -1838,7 +1834,6 @@ def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[st
     miss is a live call), an empty project."""
     from ontology import onboarding
     from ontology.ontology import evaluation as core
-    from ontology.web.providers.replay import replay_scope
     from ontology.web.providers.router import Registry
 
     view = ctx.store
@@ -1874,15 +1869,9 @@ def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[st
     claims = core.load_claims(core.sample_path(name))
     made = view.evaluation().import_items(claims, ctx.actor)
     added = {"added": made["added"], "skipped": made["skipped"]}
-    inner = _job_call(api, RunIn(kind="build"), view, ctx)
-    home = api.settings.home
-
-    def call(fn: Any, store: Any) -> Any:
-        with replay_scope(home, name):
-            return inner(fn, store)
-
+    request = _job_request(api, RunIn(kind="build"), view, ctx, replay=name)
     try:
-        run_id = api.runs.start("build", WORKSPACE, call, project=ctx.id)
+        run_id = api.runs.start("build", WORKSPACE, project=ctx.id, request=request)
     except RunStartError as exc:
         code = {409: "run_active", 503: "backend_unavailable"}.get(exc.status, "run_not_started")
         raise ApiError(exc.status, code, mask(str(exc))) from exc
@@ -2071,37 +2060,48 @@ def run_permission(kind: Any) -> str:
     return {"apply": "review.apply"}.get(kind, "runs.start")
 
 
-def _job_call(api: Api, req: RunIn, view: ProjectStore, creator: ProjectContext | None = None):
-    """``call(job_fn, store)`` for the run manager, after validating the request: the job
-    gets project *view* over the manager's (tracking) store. *creator* (the request's
-    context) is recorded on the snapshot a build or apply makes."""
-    who = (
-        {"created_by": creator.actor, "created_by_user_id": creator.user_id}
+def _job_request(
+    api: Api,
+    req: RunIn,
+    view: ProjectStore,
+    creator: ProjectContext | None = None,
+    *,
+    replay: str | None = None,
+) -> dict[str, Any]:
+    """The run described as data (:func:`ontology.engine.runner.request_of`), after
+    validating the request; the run manager (or a worker) rebuilds the call from it. The
+    job gets project *view* over the manager's (tracking) store. *creator* (the request's
+    context) is recorded on the snapshot a build or apply makes, and kept to audit as."""
+    from ontology.engine import runner
+
+    who: dict[str, Any] = (
+        {
+            "created_by": creator.actor,
+            "created_by_user_id": creator.user_id,
+            "requester": runner.requester_of(creator),
+        }
         if creator is not None
         else {}
     )
-    settings = api.settings
-    pid = view.id
     if req.force and req.kind != "apply":
         raise ApiError(400, "invalid_request", "`force` is for apply runs only")
     if req.kind == "build":
         sources = [api.source(n, project=view).name for n in req.sources] if req.sources else None
         if not view.list_sources():
             raise ApiError(400, "no_sources", "no sources: add one first")
-        return lambda fn, store: fn(
-            store.project(pid), settings, sources=sources, resume=req.resume, **who
-        )
+        return runner.request_of("build", sources=sources, resume=req.resume, replay=replay, **who)
     if req.kind == "apply":
         if req.sources or req.resume or req.revision or req.format:
             raise ApiError(400, "invalid_request", "apply takes only `force`")
         if view.latest_revision() is None:  # apply works on the latest revision, not the served
             raise ApiError(404, "no_snapshot", "no ontology yet: run a build (`onto build`)")
-        return lambda fn, store: fn(store.project(pid), settings, force=req.force, **who)
+        return runner.request_of("apply", force=req.force, **who)
     if req.sources or req.resume:
         raise ApiError(400, "invalid_request", "export takes only `revision` and `format`")
     api.snapshot(req.revision, project=view)  # 404 before a thread starts
-    fmt = req.format or "all"
-    return lambda fn, store: fn(store.project(pid), settings, revision=req.revision, format=fmt)
+    return runner.request_of(
+        "export", revision=req.revision, format=req.format or "all", requester=who.get("requester")
+    )
 
 
 async def _events(

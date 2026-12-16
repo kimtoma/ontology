@@ -59,7 +59,7 @@ def source_problems(conn: sqlite3.Connection) -> list[str]:
             " (open it once with the current version, e.g. `onto doctor`)"
         )
     active = conn.execute(
-        "SELECT count(*) FROM runs WHERE status IN ('pending', 'running')"
+        "SELECT count(*) FROM runs WHERE status IN ('pending', 'queued', 'running')"
     ).fetchone()[0]
     if active:
         out.append(f"{active} run(s) are active: wait for them or cancel them first")

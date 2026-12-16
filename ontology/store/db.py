@@ -62,10 +62,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger("ontology.store")
 
 SourceKind = Literal["files", "database", "documents"]
-RunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
+RunStatus = Literal["pending", "queued", "running", "succeeded", "failed", "cancelled"]
 #: Step statuses are free text in the schema; these are the ones Ontology writes.
 StepStatus = Literal["pending", "running", "succeeded", "failed", "skipped"]
-ACTIVE_RUN_STATUSES: tuple[str, ...] = ("pending", "running")
+#: ``queued``: waiting for a worker (``ONTOLOGY_RUN_MODE=queue``); it keeps its project busy.
+ACTIVE_RUN_STATUSES: tuple[str, ...] = ("pending", "queued", "running")
 
 #: A migration is SQL (statements separated by ``;``) or a function run on the migrating
 #: connection inside the migration's transaction (``PRAGMA foreign_keys`` is OFF there).
@@ -675,6 +676,9 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # ``rate_windows`` (failed logins), ``seen_tokens`` (SAML assertions), and the index
     # the ``lower(email) = lower(?)`` lookup uses.
     (25, lambda conn: _migrate_v25(conn)),
+    # Schema v26: the ``queued`` run status (a run waiting for a worker,
+    # ``ONTOLOGY_RUN_MODE=queue``) and the one-queued-run-per-project partial index.
+    (26, lambda conn: _migrate_v26(conn)),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -1421,6 +1425,42 @@ def _migrate_v25(conn: sqlite3.Connection) -> None:
         "NOT NULL)"
     )
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_uidx ON users (lower(email))")
+
+
+def _migrate_v26(conn: sqlite3.Connection) -> None:
+    """Schema v26 (see :data:`MIGRATIONS`): ``runs.status`` also allows ``queued``. A CHECK
+    cannot be altered on SQLite, so the table is rebuilt. Safe to re-run."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'runs'").fetchone()[0]
+    if "'queued'" not in sql:
+        _rebuild(
+            conn,
+            "runs",
+            """CREATE TABLE {t} (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            source_id TEXT,
+            status TEXT NOT NULL
+                CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'failed',
+                                  'cancelled')),
+            started_at TEXT,
+            finished_at TEXT,
+            error TEXT,
+            params_json TEXT NOT NULL DEFAULT '{}',
+            project_id TEXT NOT NULL REFERENCES projects (id),
+            owner TEXT,
+            heartbeat_at TEXT,
+            cancel_requested INTEGER NOT NULL DEFAULT 0
+        )""",
+            project_expr="project_id",
+            indexes=(
+                "CREATE INDEX runs_source_idx ON runs (source_id, started_at)",
+                "CREATE INDEX runs_project_idx ON runs (project_id, kind, started_at)",
+            ),
+        )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS runs_queued_project_uidx ON runs (project_id) "
+        "WHERE status = 'queued'"
+    )
 
 
 def _migrate_v20(conn: sqlite3.Connection) -> None:
@@ -2743,8 +2783,8 @@ class Store(SharedState):
     def active_runs(
         self, source_id: str | None = None, *, project_id: str | None = None
     ) -> list[Run]:
-        """Pending/running runs (of *source_id*); *project_id* None = every project."""
-        sql = "SELECT * FROM runs WHERE status IN ('pending', 'running')"
+        """Pending/queued/running runs (of *source_id*); *project_id* None = every project."""
+        sql = "SELECT * FROM runs WHERE status IN ('pending', 'queued', 'running')"
         args: list[Any] = []
         if source_id is not None:
             sql += " AND source_id = ?"

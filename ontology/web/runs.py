@@ -38,14 +38,22 @@ from pathlib import Path
 from typing import Any
 
 from ontology.config import Settings
+from ontology.engine import runner
 from ontology.engine.build import WORKSPACE_LEASE
 from ontology.engine.jobs import ENGINE_LEASE
-from ontology.store.backend import Backend, backend_for
-from ontology.store.db import DEFAULT_PROJECT_ID, Run, Store, home_db_path
+from ontology.engine.runner import (  # noqa: F401 - re-exported: the names tests and callers know
+    TOP_STEPS,
+    RunCancelled,
+    TrackingStore,
+    default_jobs,
+    is_top_step,
+)
+from ontology.engine.runner import RunLogHandler as _RunLogHandler  # noqa: F401
+from ontology.store.db import DEFAULT_PROJECT_ID, Store
 
 logger = logging.getLogger("ontology.web.runs")
 
-RUN_KINDS: tuple[str, ...] = ("build", "export", "apply")
+RUN_KINDS: tuple[str, ...] = runner.RUN_KINDS
 #: The run manager's key for project-wide runs (build, export, apply), per project.
 WORKSPACE = "*workspace*"
 #: The "project" of an installation-wide :meth:`RunManager.claim_idle`.
@@ -55,10 +63,6 @@ GATED_KINDS: frozenset[str] = frozenset(RUN_KINDS)
 RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{6}$")
 #: How long ``start`` waits for the job to create its run row.
 START_TIMEOUT_S = 60.0
-
-
-class RunCancelled(BaseException):  # noqa: N818 - BaseException so jobs never swallow it
-    """Raised inside the run's thread when a cancelled run reaches its next step."""
 
 
 class RunStartError(RuntimeError):
@@ -71,106 +75,6 @@ def run_log_path(settings: Settings, run_id: str) -> Path:
     if not RUN_ID_RE.fullmatch(run_id):
         raise ValueError(f"invalid run id {run_id!r}")
     return settings.logs_dir / "runs" / f"{run_id}.log"
-
-
-class TrackingStore(Store):
-    """A :class:`Store` that reports the run id the job creates or resumes, and raises
-    :class:`RunCancelled` at the next top-level step once the run is cancelled."""
-
-    def __init__(
-        self,
-        path: Path,
-        on_run: Callable[[str], None],
-        cancelled: Callable[[], bool],
-        is_top: Callable[[str], bool],
-        *,
-        backend: Backend | None = None,
-        owner_id: str | None = None,
-    ) -> None:
-        super().__init__(path, backend=backend)
-        if owner_id:
-            self.owner_id = owner_id
-        self._on_run = on_run
-        self._cancelled = cancelled
-        self._is_top = is_top
-        self.run_id: str | None = None
-
-    def _seen(self, run_id: str) -> None:
-        if self.run_id is None:
-            self.run_id = run_id
-            self._on_run(run_id)
-
-    def create_run(self, **kw: Any) -> Run:
-        run = super().create_run(**kw)
-        self._seen(run.id)
-        return run
-
-    def update_run(self, run_id: str, **kw: Any) -> None:
-        super().update_run(run_id, **kw)
-        if kw.get("status") == "running":  # --resume reuses an earlier run row
-            self._seen(run_id)
-
-    def start_step(self, run_id: str, name: str) -> None:
-        if self._is_top(name) and self._cancelled():
-            raise RunCancelled(name)
-        super().start_step(run_id, name)
-
-
-class _RunLogHandler(logging.Handler):
-    """Root handler keeping the records of one run's threads, buffered until the run id
-    (and so the file name) is known."""
-
-    def __init__(self, thread_name: str) -> None:
-        super().__init__(logging.INFO)
-        self.thread_name = thread_name
-        self.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
-        self._buffer: list[str] = []
-        self._sink: Any = None
-
-    def owns(self, record: logging.LogRecord) -> bool:
-        name = record.threadName or ""
-        # extraction pool threads are "<run thread>:extract_<n>" (extractor.pool_thread_prefix)
-        return name == self.thread_name or name.startswith(self.thread_name + ":")
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if not self.owns(record):
-            return
-        try:
-            line = self.format(record).replace("\r", "")
-            if record.exc_info:  # tracebacks stay in jobs.log
-                line = line.split("\n", 1)[0]
-            self.acquire()
-            try:
-                if self._sink is None:
-                    self._buffer.append(line)
-                else:
-                    self._sink.write(line)
-            finally:
-                self.release()
-        except Exception:  # noqa: BLE001 - logging must never break the job
-            self.handleError(record)
-
-    def open(self, sink: Any) -> None:
-        """Send the lines kept so far, and every later one, to *sink* (a run-log writer:
-        a file or the store, see :mod:`ontology.web.runlog`)."""
-        self.acquire()
-        try:
-            self._sink = sink
-            for line in self._buffer:
-                sink.write(line)
-            self._buffer.clear()
-        finally:
-            self.release()
-
-    def close(self) -> None:
-        self.acquire()
-        try:
-            sink, self._sink = self._sink, None
-        finally:
-            self.release()
-        if sink is not None:
-            sink.close()  # flushes what is still batched
-        super().close()
 
 
 @dataclass
@@ -186,33 +90,7 @@ class _Active:
     error_status: int = 400
 
 
-JobFn = Callable[..., Any]
-
-
-def default_jobs() -> dict[str, JobFn]:
-    """The job entry points by run kind, looked up at call time (tests monkeypatch them)."""
-    from ontology.engine import apply, build, export_job
-
-    return {
-        "build": build.run_build,
-        "export": export_job.run_export,
-        "apply": apply.run_apply,
-    }
-
-
-#: Fixed top-level steps per kind (a build's steps depend on its sources).
-TOP_STEPS: dict[str, tuple[str, ...]] = {
-    "build": (),
-    "export": ("collect", "serialize", "upstream", "ossie", "okf", "report"),
-    "apply": ("decisions", "merge", "snapshot"),
-}
-
-
-def is_top_step(name: str) -> bool:
-    """A step the run manager can cancel before (not a per-chunk/per-concept row)."""
-    from ontology.engine.build import is_top_step as top
-
-    return top(name)
+JobFn = runner.JobFn
 
 
 class RunManager:
@@ -241,6 +119,11 @@ class RunManager:
         self._seq = 0
         self._shared_store: Store | None = None
         self._claims = _SharedClaims(self)
+
+    @property
+    def queued_mode(self) -> bool:
+        """Do runs go to a worker (``ONTOLOGY_RUN_MODE=queue``) instead of a thread?"""
+        return self.settings.run_mode == "queue"
 
     @property
     def shared(self) -> bool:
@@ -323,20 +206,32 @@ class RunManager:
         self,
         kind: str,
         source: str,
-        call: Callable[[JobFn, Store], Any],
+        call: Callable[[JobFn, Store], Any] | None = None,
         *,
         timeout: float = START_TIMEOUT_S,
         project: str | None = None,
         after: Callable[[str], None] | None = None,
+        request: dict[str, Any] | None = None,
     ) -> str:
         """Start *call(job_fn, store)* for *source* of *project* (None = the default
         project) in a thread; return the run id. *after(run_id)* runs in the thread once the
         run is over (whatever its outcome), e.g. to audit how it ended. *store* is the whole (tracking) store:
         the call picks the project (``store.project(id)``). A run of another project
-        behind the global build gate is a 409."""
+        behind the global build gate is a 409.
+
+        *request* (:func:`ontology.engine.runner.request_of`) describes the job as data:
+        *call* defaults to the call it rebuilds, and in queue mode (``ONTOLOGY_RUN_MODE=queue``)
+        the run is queued for a worker instead of started here (:meth:`enqueue`); the
+        returned id is then that of the ``queued`` row."""
         if kind not in RUN_KINDS:
             raise RunStartError(f"unknown run kind {kind!r}")
         pid = self._pid(project)
+        if self.queued_mode and request is not None:
+            return self.enqueue(kind, source, request, project=pid)
+        if call is None:
+            if request is None:
+                raise RunStartError("a run needs a call or a request")
+            call = runner.call_for(kind, request, self.settings, pid)
         key = (pid, source)
         with self._lock:
             busy = self._by_source.get(key) or self._global_claim()
@@ -362,86 +257,32 @@ class RunManager:
                 project=pid,
             )
             self._by_source[key] = active
-        handler = _RunLogHandler(active.thread_name)
-        logging.getLogger().addHandler(handler)
 
         def on_run(run_id: str) -> None:
-            from ontology.web import runlog
-
-            handler.open(runlog.open_writer(self.settings, store, run_id, pid))
             with self._lock:
                 active.run_id = run_id
                 self._by_run[run_id] = active
                 self._threads[run_id] = threading.current_thread()
             active.started.set()
 
-        def cancelled() -> bool:
-            if active.cancel.is_set():
-                return True
-            # shared mode: the cancel may have been requested by another process
-            return bool(self.shared and store.run_id and store.run_cancel_requested(store.run_id))
-
-        store = TrackingStore(
-            home_db_path(self.settings.home),
-            on_run,
-            cancelled,
-            is_top_step,
-            backend=backend_for(self.settings, home_db_path(self.settings.home)),
+        job = runner.JobRun(
+            self.settings,
+            kind,
+            source,
+            thread_name=active.thread_name,
+            project=pid,
             owner_id=self.owner_id,
+            jobs=self._jobs,
+            on_run=on_run,
+            cancel=active.cancel,
         )
 
         def body() -> None:
-            from ontology.engine.jobs import JobError, setup_job_logging
-
-            setup_job_logging(self.settings)
             try:
-                result = call(self._jobs()[kind], store)
-                logger.info(
-                    "%s run %s for %s: %s",
-                    kind,
-                    store.run_id,
-                    source,
-                    getattr(result, "status", "done"),
-                )
-            except RunCancelled as exc:
-                if store.run_id:
-                    store.update_run(
-                        store.run_id, status="cancelled", error=f"cancelled before step {exc}"
-                    )
-                logger.info(
-                    "%s run %s for %s: cancelled before step %s", kind, store.run_id, source, exc
-                )
-            except JobError as exc:
-                if store.run_id is None:  # failed its pre-checks: no run row
-                    active.error = str(exc)
-                    active.error_status = 409 if "already has an active" in str(exc) else 400
-                logger.error("%s run %s for %s failed: %s", kind, store.run_id, source, exc)
-            except Exception as exc:  # noqa: BLE001 - the run row (if any) holds the error
-                from ontology.engine.client import BackendError
-                from ontology.engine.jobs import short_error
-
-                if store.run_id is None:
-                    active.error = short_error(exc)
-                    active.error_status = 503 if isinstance(exc, BackendError) else 500
-                elif (run := store.get_run(store.run_id)) and run.status == "running":
-                    store.update_run(store.run_id, status="failed", error=short_error(exc))
-                logger.error(
-                    "%s run %s for %s failed: %s",
-                    kind,
-                    store.run_id,
-                    source,
-                    short_error(exc),
-                    exc_info=exc,
-                )
+                job.run(call, after)
             finally:
-                if after is not None and store.run_id:
-                    try:
-                        after(store.run_id)
-                    except Exception:  # noqa: BLE001 - a follow-up must never mask the run
-                        logger.warning("after-run hook failed", exc_info=True)
+                active.error, active.error_status = job.error, job.error_status
                 active.started.set()
-                logging.getLogger().removeHandler(handler)
-                handler.close()
                 with self._lock:
                     self._by_source.pop(key, None)
                     if active.run_id:
@@ -459,6 +300,33 @@ class RunManager:
                 status=active.error_status,
             )
         return active.run_id
+
+    def enqueue(
+        self, kind: str, source: str, request: dict[str, Any], *, project: str | None = None
+    ) -> str:
+        """Queue the run *request* describes for a worker (queue mode); return the id of the
+        ``queued`` row. Refused (409) while an upload, rename, delete or restart holds the
+        project, and when the project already has a queued run (one waits per project)."""
+        from ontology.store.shared import QueueBusy
+
+        pid = self._pid(project)
+        with self._lock:
+            busy = self._holder(pid, source)
+        if busy is None:
+            busy = self._claims.claim_holder(pid)
+        if busy is not None:
+            raise RunStartError(
+                f"source {source!r} already has an active {busy.kind} run"
+                + (f" {busy.run_id}" if busy.run_id else ""),
+                status=409,
+            )
+        try:
+            row = runner.enqueue(self.claim_store(), kind, request, project=pid)
+        except QueueBusy as exc:
+            raise RunStartError(
+                f"source {source!r} already has an active {exc.kind} run {exc.run_id}", status=409
+            ) from exc
+        return row.id
 
     def claim(self, source: str, kind: str, *, project: str | None = None) -> None:
         """Hold *source* of *project* for a non-run operation (an upload): runs and other
@@ -528,7 +396,10 @@ class RunManager:
             active.cancel.set()
             return True
         if self.shared:
-            return self.claim_store().request_run_cancel(run_id, project_id=project)
+            store = self.claim_store()
+            if store.cancel_queued_run(run_id, project_id=project):
+                return True  # waiting for a worker: it never runs
+            return store.request_run_cancel(run_id, project_id=project)
         return False
 
 
@@ -558,7 +429,30 @@ class _SharedClaims:
             row = store.lease_holder(name, project_id=project)
             if row is not None:
                 return self._active(row, project, source)
-        return self.busy(None, idle_only=True)
+        return self.busy(None, idle_only=True) or self._queued(project)
+
+    def _queued(self, project: str | None) -> _Active | None:
+        """A run waiting for a worker holds its project like a running one."""
+        for run in self.m.claim_store().queued_runs(project):
+            return _Active(
+                source=WORKSPACE,
+                kind=run.kind,
+                thread_name="queued",
+                project=run.project_id,
+                run_id=run.id,
+            )
+        return None
+
+    def claim_holder(self, project: str) -> _Active | None:
+        """What stops a run being queued for *project*: a claim (upload, rename, delete,
+        restart) of this or another node. A run (running or queued) does not."""
+        store = self.m.claim_store()
+        for row in store.live_leases():
+            if not str(row["operation"]).startswith("claim:"):
+                continue
+            if row["project_id"] in (project, ALL_PROJECTS) or row["source_name"] == ENGINE_LEASE:
+                return self._active(row, row["project_id"], row["source_name"])
+        return None
 
     def busy(self, project: str | None, *, idle_only: bool = False) -> _Active | None:
         for row in self.m.claim_store().live_leases():
@@ -572,7 +466,7 @@ class _SharedClaims:
                 continue
             if project is None or row["project_id"] in (project, ALL_PROJECTS):
                 return self._active(row, row["project_id"], row["source_name"])
-        return None
+        return None if idle_only else self._queued(project)
 
     def _active(self, row: Any, project: str, source: str) -> _Active:
         kind = str(row["operation"]).removeprefix("claim:").split(" ")[0]
@@ -602,6 +496,9 @@ class _SharedClaims:
         idle = self.busy(None, idle_only=True)  # an installation-wide claim of another node
         if idle is not None:
             raise RunStartError(f"source {source!r} is busy ({idle.kind})", status=409)
+        queued = self._queued(project)  # a run waiting for a worker takes every source
+        if queued is not None:
+            raise RunStartError(f"source {source!r} is busy ({queued.kind} queued)", status=409)
         name = CLAIM_WORKSPACE_LEASE if source == WORKSPACE else source
         try:
             token = store.acquire_leases([name], f"claim:{kind}", project_id=project)

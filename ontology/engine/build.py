@@ -570,8 +570,11 @@ def refuse_if_active(store: Store | ProjectStore, *, log_path: Path | None = Non
     v1 global build gate -- is really active (runs left 'running' by a dead process are
     reaped first)."""
     root = root_store(store)
+    own = getattr(root, "adopted", None)  # the queued run a worker is running right now
     for run in root.active_runs():
         if run.kind not in (BUILD_KIND, EXPORT_KIND, APPLY_KIND):
+            continue
+        if run.status == "queued" or run.id == own:  # waiting, or this very run
             continue
         reason = jobs.stale_reason(root, run)
         if reason is not None and jobs.reap_run(root, run, reason):

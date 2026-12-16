@@ -712,6 +712,15 @@ _PG_V25_RAW: tuple[str, ...] = (
 )""",
 )
 
+#: v26: the ``queued`` run status and the one-queued-run-per-project partial index.
+_PG_V26_RAW: tuple[str, ...] = (
+    "ALTER TABLE runs DROP CONSTRAINT runs_status_check",
+    """ALTER TABLE runs ADD CONSTRAINT runs_status_check CHECK (status IN ('pending', 'queued',
+    'running', 'succeeded', 'failed', 'cancelled'))""",
+    "CREATE UNIQUE INDEX runs_queued_project_uidx ON runs (project_id) WHERE status = 'queued'",
+)
+
 PG_MIGRATIONS: dict[int, tuple[str, ...]] = {
     25: tuple(_binary_collation(s) for s in _PG_V25_RAW),
+    26: tuple(_binary_collation(s) for s in _PG_V26_RAW),
 }

@@ -263,7 +263,7 @@ def test_diff_detects_a_missing_column_index_fk_check_and_default(schemas):
 def test_the_checks_and_partial_indexes_are_really_compared(schemas):
     sq, pg = schemas
     partial = {(t, i) for t, v in sq.items() for i in v["indexes"] if i[2]}
-    assert len(partial) == 3  # alignments_review_idx, agent_proposals_pending_uidx, users_sso_idx
+    assert len(partial) == 4  # alignments_review_idx, agent_proposals_pending_uidx, users_sso_idx, runs_queued_project_uidx
     assert sum(len(v["checks"]) for v in sq.values()) > 25
 
 

@@ -310,7 +310,7 @@ def test_a_pristine_postgres_store_is_a_valid_target(tmp_path, target):
     copy_store(empty.path, target)
     moved = Store(tmp_path / "unused.db", backend=target)
     assert [p.slug for p in moved.list_projects()] == ["default"]
-    assert moved.schema_version() == 25
+    assert moved.schema_version() == 26
 
 
 def test_an_active_run_blocks_the_migration(populated, target):
