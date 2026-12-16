@@ -25,9 +25,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import psycopg
+
 from ontology import grades
+from ontology.store.backend import (  # noqa: F401  (re-exported: tests import StoreLocked from here)
+    BUSY_TIMEOUT_MS,
+    PROCESS_OWNER,
+    Backend,
+    PostgresBackend,
+    SqliteBackend,
+    StoreLocked,
+    _ensure_wal,
+    _retry_locked,
+    _SessionState,
+    backend_for,
+    store_lock_timeout_s,
+)
 
 if TYPE_CHECKING:
+    from ontology.config import Settings
     from ontology.playground.store import PlaygroundStore
     from ontology.store.agent_proposals import AgentProposals
     from ontology.store.agent_tokens import AgentTokens
@@ -1665,7 +1681,8 @@ def _source(row: sqlite3.Row) -> Source:
 
 
 def _run(row: sqlite3.Row) -> Run:
-    data = {k: row[k] for k in row.keys() if k != "params_json"}
+    # ``rowid`` (the Postgres baseline's insertion-order column) is not a Run field
+    data = {k: row[k] for k in row.keys() if k not in ("params_json", "rowid")}
     return Run(**data, params=json.loads(row["params_json"] or "{}"))
 
 
@@ -1680,129 +1697,57 @@ def _step(row: sqlite3.Row) -> Step:
     )
 
 
-#: Busy timeout of every store connection (ms) and the bounded retry for lock errors
-#: SQLite does not route through the busy handler (switching a new database to WAL).
-BUSY_TIMEOUT_MS = 30_000
-LOCK_RETRIES = 60
-#: Total wait for a store lock across all attempts (``ONTOLOGY_STORE_LOCK_TIMEOUT_S``).
-DEFAULT_LOCK_TIMEOUT_S = 120.0
-
-
-class StoreLocked(sqlite3.OperationalError):
-    """The store stayed locked past ``ONTOLOGY_STORE_LOCK_TIMEOUT_S``."""
-
-
-def store_lock_timeout_s() -> float:
-    raw = os.environ.get("ONTOLOGY_STORE_LOCK_TIMEOUT_S", "").strip()
-    try:
-        value = float(raw) if raw else DEFAULT_LOCK_TIMEOUT_S
-    except ValueError:
-        return DEFAULT_LOCK_TIMEOUT_S
-    return value if value > 0 else DEFAULT_LOCK_TIMEOUT_S
-
-
-def _locked(exc: sqlite3.OperationalError) -> bool:
-    text = str(exc).lower()
-    return "locked" in text or "busy" in text
-
-
-def _retry_locked(fn: Any, conn: sqlite3.Connection, what: str) -> Any:
-    """Run *fn*, retrying "database is locked" with capped exponential backoff, all within
-    one monotonic deadline (``ONTOLOGY_STORE_LOCK_TIMEOUT_S``): each attempt's
-    busy_timeout is capped to the time left, so a lock that never clears fails after the
-    deadline (:class:`StoreLocked`) instead of after every attempt's full busy timeout."""
-    timeout = store_lock_timeout_s()
-    deadline = time.monotonic() + timeout
-    last: sqlite3.OperationalError | None = None
-    for attempt in range(LOCK_RETRIES):
-        left = deadline - time.monotonic()
-        if left <= 0:
-            break
-        conn.execute(f"PRAGMA busy_timeout={max(1, min(BUSY_TIMEOUT_MS, int(left * 1000)))}")
-        try:
-            return fn()
-        except sqlite3.OperationalError as exc:
-            if not _locked(exc):
-                raise
-            last = exc
-        time.sleep(max(0.0, min(0.5, 0.005 * 2**attempt, deadline - time.monotonic())))
-    raise StoreLocked(
-        f"the Ontology store is locked ({what}) for more than {timeout:.0f}s: another "
-        "process holds a write transaction on ontology.db (see `onto status` / running "
-        "jobs); retry later or raise ONTOLOGY_STORE_LOCK_TIMEOUT_S"
-    ) from last
-
-
-def _ensure_wal(conn: sqlite3.Connection) -> None:
-    """WAL mode, set once per database. Changing the journal mode needs an exclusive lock
-    and fails with "database is locked" *without* waiting on the busy handler when another
-    connection is opening the same fresh database, so it is retried."""
-
-    def apply() -> None:
-        if str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
-            conn.execute("PRAGMA journal_mode=WAL")
-
-    _retry_locked(apply, conn, "switching to WAL")
-
-
-class _SessionState:
-    """One thread's :meth:`Store.session`: an idle connection per mode, and the modes
-    whose connection a call is using right now (a nested call opens its own)."""
-
-    def __init__(self) -> None:
-        self.depth = 0
-        self.idle: dict[str, sqlite3.Connection] = {}
-        self.busy: set[str] = set()
-
-    def take(self, mode: str, opener: Callable[[], sqlite3.Connection]) -> sqlite3.Connection:
-        conn = self.idle.pop(mode, None) or opener()
-        self.busy.add(mode)
-        return conn
-
-    def give_back(self, mode: str, conn: sqlite3.Connection, *, keep: bool) -> None:
-        self.busy.discard(mode)
-        if keep and self.depth > 0:
-            self.idle[mode] = conn
-        else:
-            _close_quietly(conn)
-
-    def close_all(self) -> None:
-        for conn in self.idle.values():
-            _close_quietly(conn)
-        self.idle.clear()
-
-
-def _close_quietly(conn: sqlite3.Connection) -> None:
-    try:
-        if conn.in_transaction:
-            conn.rollback()
-    except sqlite3.Error:
-        pass
-    finally:
-        conn.close()
-
-
 class Store:
     """Thin typed wrapper. Opens a short-lived connection per call (safe across threads);
     inside :meth:`session` a thread reuses its connections (still a transaction per call)."""
 
-    def __init__(self, path: Path, *, default_project_slug: str | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        default_project_slug: str | None = None,
+        backend: Backend | None = None,
+    ) -> None:
         """Open (and migrate) the store. *default_project_slug* = the workspace name
         (``Settings.workspace``): the first open that passes it gives the default project
         that slug (slugified, :func:`project_slug_from_workspace`) and the workspace name
         as its display name, once; later opens and user renames are never overridden."""
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.migrate()
-        # The store can hold external DB credentials (database sources): owner-only.
-        os.chmod(self.path, 0o600)
+        #: Who holds a lease taken through this instance (``<host>:<pid>:<start uuid>``).
+        self.owner_id = PROCESS_OWNER
+        if isinstance(backend, PostgresBackend):
+            self._backend: Backend = backend
+            self.path = Path(f"postgres:{backend.schema}")  # nominal: there is no file
+            self.migrate()
+        else:
+            self._backend = backend or SqliteBackend(self.path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.migrate()
+            # The store can hold external DB credentials (database sources): owner-only.
+            os.chmod(self.path, 0o600)
         self.default_project_id = self._read_default_project_id()
         if default_project_slug:
             self._settle_default_slug(default_project_slug)
 
     @classmethod
-    def for_home(cls, home: Path, *, default_project_slug: str | None = None) -> Store:
-        return cls(home_db_path(home), default_project_slug=default_project_slug)
+    def for_home(
+        cls,
+        home: Path,
+        *,
+        default_project_slug: str | None = None,
+        backend: Backend | None = None,
+    ) -> Store:
+        return cls(home_db_path(home), default_project_slug=default_project_slug, backend=backend)
+
+    @classmethod
+    def for_settings(cls, settings: Settings) -> Store:
+        """The store ``ONTOLOGY_STORE`` selects (SQLite in ``settings.home`` by default)."""
+        path = home_db_path(settings.home)
+        return cls(
+            path,
+            default_project_slug=settings.workspace,
+            backend=backend_for(settings, path),
+        )
 
     def _read_default_project_id(self) -> str:
         try:
@@ -1831,6 +1776,19 @@ class Store:
                     (slug, workspace.strip()[:200] or slug, self.default_project_id),
                 )
             conn.execute("DELETE FROM store_meta WHERE key = ?", (META_SLUG_PENDING,))
+
+    def get_meta(self, key: str) -> str | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT value FROM store_meta WHERE key = ?", (key,)).fetchone()
+        return str(row[0]) if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO store_meta (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
 
     def _pid(self, project_id: str | None) -> str:
         return project_id or self.default_project_id
@@ -2039,84 +1997,18 @@ class Store:
             if state.depth == 0:
                 state.close_all()
 
-    def _open(self, *, autocommit: bool) -> sqlite3.Connection:
-        """A new store connection: busy timeout, WAL, foreign keys on."""
-        if autocommit:
-            conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-        else:
-            conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000)
-        conn.row_factory = sqlite3.Row
-        try:
-            conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            if not autocommit:
-                _ensure_wal(conn)
-            conn.execute("PRAGMA foreign_keys=ON")
-        except BaseException:
-            conn.close()
-            raise
-        return conn
+    @contextmanager
+    def _conn(self) -> Iterator[Any]:
+        with self._backend.conn(self._session_state()) as conn:
+            yield conn
 
     @contextmanager
-    def _conn(self) -> Iterator[sqlite3.Connection]:
-        state = self._session_state()
-        mode = "deferred"
-        if state is not None and mode not in state.busy:
-            conn = state.take(mode, lambda: self._open(autocommit=False))
-            ok = False
-            try:
-                with conn:  # one transaction per call
-                    yield conn
-                ok = not conn.in_transaction
-            except sqlite3.Error:
-                raise
-            except BaseException:
-                ok = not conn.in_transaction
-                raise
-            finally:
-                state.give_back(mode, conn, keep=ok)
-            return
-        conn = self._open(autocommit=False)
-        try:
-            with conn:  # one transaction per call
-                yield conn
-        finally:
-            conn.close()
-
-    @contextmanager
-    def _immediate(self) -> Iterator[sqlite3.Connection]:
-        """A connection inside ``BEGIN IMMEDIATE`` (write lock up front): check-then-write
-        sequences in it are atomic across threads and processes."""
-        state = self._session_state()
-        mode = "immediate"
-        shared = state is not None and mode not in state.busy
-        if shared:
-            assert state is not None
-            conn = state.take(mode, lambda: self._open(autocommit=True))
-        else:
-            conn = self._open(autocommit=True)
-        ok = False
-        try:
-            _retry_locked(lambda: conn.execute("BEGIN IMMEDIATE"), conn, "write transaction")
-            conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            try:
-                yield conn
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
-            ok = True
-        except sqlite3.Error:
-            raise
-        except BaseException:
-            ok = not conn.in_transaction
-            raise
-        finally:
-            if shared:
-                assert state is not None
-                state.give_back(mode, conn, keep=ok)
-            else:
-                conn.close()
+    def _immediate(self) -> Iterator[Any]:
+        """A connection inside a write transaction taken up front (SQLite ``BEGIN
+        IMMEDIATE``, Postgres a transaction holding the store-wide advisory lock):
+        check-then-write sequences in it are atomic across threads and processes."""
+        with self._backend.immediate(self._session_state()) as conn:
+            yield conn
 
     # --- schema ---------------------------------------------------------------
 
@@ -2135,6 +2027,10 @@ class Store:
         transactional) and the write lock taken by ``BEGIN IMMEDIATE`` serialises
         concurrent migrators, which re-read the version inside the transaction.
         """
+        if isinstance(self._backend, PostgresBackend):
+            return self._backend.migrate_baseline(
+                default_project_id=DEFAULT_PROJECT_ID, now=now_iso()
+            )
         conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
         try:
             conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
@@ -2745,7 +2641,7 @@ class Store:
         if kind:
             sql += " AND kind = ?"
             args.append(kind)
-        sql += " ORDER BY started_at DESC, rowid DESC LIMIT 1"
+        sql += " ORDER BY started_at DESC NULLS LAST, rowid DESC LIMIT 1"
         with self._conn() as conn:
             row = conn.execute(sql, args).fetchone()
         return _run(row) if row else None
@@ -2763,14 +2659,14 @@ class Store:
             sql += " AND project_id = ?"
             args.append(project_id)
         with self._conn() as conn:
-            rows = conn.execute(sql + " ORDER BY started_at", args).fetchall()
+            rows = conn.execute(sql + " ORDER BY started_at NULLS FIRST", args).fetchall()
         return [_run(r) for r in rows]
 
     def latest_project_run(self, kind: str, *, project_id: str | None = None) -> Run | None:
         """The project's newest project-wide run (no source) of *kind*, whatever its
         status."""
         sql = "SELECT * FROM runs WHERE project_id = ? AND kind = ? AND source_id IS NULL"
-        sql += " ORDER BY started_at DESC, rowid DESC LIMIT 1"
+        sql += " ORDER BY started_at DESC NULLS LAST, rowid DESC LIMIT 1"
         with self._conn() as conn:
             row = conn.execute(sql, (self._pid(project_id), kind)).fetchone()
         return _run(row) if row is not None else None
@@ -2787,7 +2683,7 @@ class Store:
         if project_id is not None:
             sql += " AND project_id = ?"
             args.append(project_id)
-        sql += " ORDER BY started_at DESC, rowid DESC LIMIT ?"
+        sql += " ORDER BY started_at DESC NULLS LAST, rowid DESC LIMIT ?"
         args.append(limit)
         with self._conn() as conn:
             rows = conn.execute(sql, args).fetchall()
@@ -2874,6 +2770,8 @@ class Store:
         now = time.time()
         wanted = sorted(set(names))
         pid = self._pid(project_id)
+        if self._backend.dialect == "postgres":
+            return self._acquire_leases_db_clock(token, wanted, operation, ttl, pid)
         with self._immediate() as conn:
             for name in wanted:
                 row = conn.execute(
@@ -2894,14 +2792,64 @@ class Store:
                 )
         return token
 
+    def _acquire_leases_db_clock(
+        self, token: str, wanted: list[str], operation: str, ttl: float, pid: str
+    ) -> str:
+        """Postgres: a lease is live until ``expires_at``, judged by the database clock
+        (``clock_timestamp()``: ``now()`` is the transaction's start, stale after a wait
+        on the write lock). Only an expired lease can be taken over."""
+        with self._immediate() as conn:
+            for name in wanted:
+                row = conn.execute(
+                    "SELECT operation, pid, expires_at > extract(epoch FROM clock_timestamp()) "
+                    "AS live FROM source_leases WHERE project_id = ? AND source_name = ?",
+                    (pid, name),
+                ).fetchone()
+                if row is not None and row["live"]:
+                    raise SourceBusy(name, row["operation"], row["pid"])
+            for name in wanted:
+                conn.execute(
+                    "INSERT INTO source_leases (project_id, source_name, token, operation, "
+                    "pid, acquired_at, expires_at, owner) VALUES (?, ?, ?, ?, ?, ?, "
+                    "extract(epoch FROM clock_timestamp()) + ?, ?) "
+                    "ON CONFLICT (project_id, source_name) DO UPDATE SET "
+                    "token = excluded.token, operation = excluded.operation, "
+                    "pid = excluded.pid, acquired_at = excluded.acquired_at, "
+                    "expires_at = excluded.expires_at, owner = excluded.owner",
+                    (pid, name, token, operation, os.getpid(), now_iso(), ttl, self.owner_id),
+                )
+        return token
+
     def heartbeat_lease(self, token: str, *, ttl: float = LEASE_TTL_S) -> bool:
         """Extend the lease; False when it was lost (reclaimed by someone else)."""
         with self._conn() as conn:
-            cur = conn.execute(
-                "UPDATE source_leases SET expires_at = ? WHERE token = ?",
-                (time.time() + ttl, token),
-            )
+            if self._backend.dialect == "postgres":
+                cur = conn.execute(
+                    "UPDATE source_leases SET expires_at = extract(epoch FROM clock_timestamp()) "
+                    "+ ? WHERE token = ? AND owner = ?",
+                    (ttl, token, self.owner_id),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE source_leases SET expires_at = ? WHERE token = ?",
+                    (time.time() + ttl, token),
+                )
         return cur.rowcount > 0
+
+    def still_mine(self, lease: Lease) -> bool:
+        """Fencing check, made before a step and before a snapshot is saved: does the
+        store still list *lease* (this token, and on Postgres this owner) on every name it
+        reserved? False once another owner took the lease over."""
+        if self._backend.dialect != "postgres":
+            return lease.owned()
+        with self._conn() as conn:
+            n = conn.execute(
+                "SELECT count(*) FROM source_leases WHERE token = ? AND owner = ?",
+                (lease.token, self.owner_id),
+            ).fetchone()[0]
+        if n != len(lease.names):
+            lease.lost.set()
+        return not lease.lost.is_set()
 
     def release_lease(self, token: str) -> None:
         with self._conn() as conn:
@@ -2914,7 +2862,17 @@ class Store:
                 "SELECT * FROM source_leases WHERE project_id = ? AND source_name = ?",
                 (self._pid(project_id), name),
             ).fetchone()
-        if row is None or not pid_alive(row["pid"]):
+        if row is None:
+            return None
+        if self._backend.dialect == "postgres":
+            with self._conn() as conn:
+                live = conn.execute(
+                    "SELECT expires_at > extract(epoch FROM clock_timestamp()) FROM "
+                    "source_leases WHERE token = ?",
+                    (row["token"],),
+                ).fetchone()
+            return dict(row) if live is not None and live[0] else None
+        if not pid_alive(row["pid"]):
             return None
         return dict(row)
 
@@ -2939,7 +2897,7 @@ class Store:
                 try:
                     if not self.heartbeat_lease(token, ttl=ttl):
                         held.lost.set()
-                except sqlite3.Error:  # busy store: the next beat retries
+                except (sqlite3.Error, psycopg.Error):  # busy store: the next beat retries
                     pass
 
         thread = threading.Thread(target=beat, name=f"ontology-lease-{operation}", daemon=True)

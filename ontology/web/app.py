@@ -52,7 +52,7 @@ def _run_ingest(database: str, settings: Settings) -> None:
         result = jobs.run_ingest_job(
             database,
             settings=settings,
-            store=Store.for_home(settings.home, default_project_slug=settings.workspace),
+            store=Store.for_settings(settings),
         )
         if result is not None:
             logger.info("ingest run %s for %r: %s", result.run_id, database, result.status)

@@ -561,6 +561,8 @@ def _tailscale_hosts(raw: str) -> tuple[str, ...]:
 
 #: ONTOLOGY_AUTH values (the first is the default).
 AUTH_MODES = ("off", "accounts")
+#: ONTOLOGY_STORE values (the first is the default): where the job/source store lives.
+STORE_BACKENDS = ("sqlite", "postgres")
 #: ONTOLOGY_ARCHIVED_PLAYGROUND values (the first is the default).
 ARCHIVED_PLAYGROUND_MODES = ("allow", "deny")
 #: ONTOLOGY_SSO values (the first is the default).
@@ -749,6 +751,9 @@ class Settings:
     #: Sign-in (ONTOLOGY_AUTH): ``off`` (no accounts; everyone past the host guard may
     #: do everything) or ``accounts`` (users, sessions, project memberships).
     auth_mode: str = "off"
+    #: Store backend (ONTOLOGY_STORE): ``sqlite`` (``<home>/ontology.db``, the default) or
+    #: ``postgres`` (schema ``onto_store`` of the catalog database, ``POSTGRES_*``).
+    store_backend: str = "sqlite"
     #: Session lifetime in hours (ONTOLOGY_SESSION_HOURS).
     session_hours: int = 12
     #: The public base URL login links point at (ONTOLOGY_PUBLIC_URL; empty = the
@@ -852,6 +857,7 @@ class Settings:
             tailscale_hosts=_tailscale_hosts(env.get("ONTOLOGY_TAILSCALE_HOSTS", "")),
             tailscale_logins=_csv_env(env.get("ONTOLOGY_TAILSCALE_LOGINS", "")),
             auth_mode=auth_mode,
+            store_backend=_choice_env(env, "ONTOLOGY_STORE", STORE_BACKENDS),
             session_hours=_session_hours(),
             public_url=public_url,
             **sso,

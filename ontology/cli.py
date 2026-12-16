@@ -531,7 +531,7 @@ def _root_store(settings):
     """The whole store (installation-wide commands)."""
     from ontology.store.db import Store
 
-    return Store.for_home(settings.home, default_project_slug=settings.workspace)
+    return Store.for_settings(settings)
 
 
 def _store(settings, *, write: bool = False):
