@@ -444,7 +444,8 @@ def up(
     if settings.compose_services:
         _up_containers(settings)
     try:
-        Supervisor.from_settings(settings, echo=typer.echo, role=role).up()
+        extra = {} if role == "all" else {"role": role}
+        Supervisor.from_settings(settings, echo=typer.echo, **extra).up()
     except SupervisorError as exc:
         _fail(str(exc))
 

@@ -1033,6 +1033,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             run_id = api.runs.start(
                 req.kind,
                 WORKSPACE,
+                runner.call_for(req.kind, request, api.settings, ctx.id),
                 project=ctx.id,
                 after=after_run,
                 request=request,
@@ -1869,9 +1870,17 @@ def _try_samples(api: Api, body: dict[str, Any], ctx: ProjectContext) -> dict[st
     claims = core.load_claims(core.sample_path(name))
     made = view.evaluation().import_items(claims, ctx.actor)
     added = {"added": made["added"], "skipped": made["skipped"]}
+    from ontology.engine import runner
+
     request = _job_request(api, RunIn(kind="build"), view, ctx, replay=name)
     try:
-        run_id = api.runs.start("build", WORKSPACE, project=ctx.id, request=request)
+        run_id = api.runs.start(
+            "build",
+            WORKSPACE,
+            runner.call_for("build", request, api.settings, ctx.id),
+            project=ctx.id,
+            request=request,
+        )
     except RunStartError as exc:
         code = {409: "run_active", 503: "backend_unavailable"}.get(exc.status, "run_not_started")
         raise ApiError(exc.status, code, mask(str(exc))) from exc
