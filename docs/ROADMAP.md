@@ -4,7 +4,8 @@ Ontology is growing from a tool one person runs on a laptop into a platform an o
 can run on its own servers: who may see which data, which model may read it, who approves what
 goes live, and how people sign in. Five phases shipped on 2026-12-05 and 2026-12-06. Each was
 folded into a page that already existed, and each is off by default: an installation that
-changes no setting behaves as before.
+changes no setting behaves as before. A sixth phase, scaling out to several nodes, is in
+progress.
 
 ## Principles
 
@@ -17,7 +18,7 @@ changes no setting behaves as before.
 - **Closed by default.** A source whose grade nobody confirmed counts as Restricted. A request
   with no allowed model is refused with the reason, never silently sent to another model.
 
-## The five phases
+## The phases
 
 | Phase | What it adds | Where it lives | Setting | Status |
 |---|---|---|---|---|
@@ -26,6 +27,7 @@ changes no setting behaves as before.
 | 3. Publish approval and restore | A new revision stays a candidate until an owner publishes it; an earlier one can be restored | Ontology page, project dialog | per project, `onto project approval` | shipped 2026-12-05 |
 | 4. Column summaries and lineage | Per-column summaries and the origin of each table in the source panel | Sources side panel, `onto source profile` | `ONTOLOGY_DATA_GRADES=1` | shipped 2026-12-06 |
 | 5. Single sign-on, clearance and offline install | OpenID Connect or SAML 2.0 sign-in; each user may read up to a grade; an install bundle for servers with no internet | Login page, Users and Members pages, `install.sh` | `ONTOLOGY_SSO`, `ONTOLOGY_SSO_DOMAINS`, `ONTOLOGY_PASSWORD_LOGIN`; clearance is active when `ONTOLOGY_DATA_GRADES=1` with `ONTOLOGY_AUTH=accounts` | shipped 2026-12-06 |
+| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page; `onto store migrate`, `onto worker` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | in progress |
 
 ### Phase 1: data grades
 
@@ -90,6 +92,26 @@ See [Column summaries and lineage](../README.md#column-summaries-and-lineage).
 
 See [Single sign-on](../README.md#single-sign-on), [Clearance](../README.md#clearance) and
 [Offline (air-gapped) install](../README.md#offline-air-gapped-install).
+
+### Phase 6: scale-out (in progress)
+
+- Not a split into microservices. It does the three things such a split would need first: the
+  store can run on PostgreSQL, state held in one process's memory or on its local disk moves to
+  where every node sees it, and builds move to a queue and a separate worker process.
+- Store: a single SQLite file stays the default. With `ONTOLOGY_STORE=postgres` the store lives
+  in its own schema inside the existing `ontology` database, and a command copies an existing
+  SQLite store over.
+- Shared state (PostgreSQL mode only): cancelling a run, run logs, locks and the sign-in limiter
+  move into the store; a dead build is detected by a heartbeat instead of a process id; uploads
+  and exports live in a shared directory. The markers that decide model routing by grade stay on
+  the node that runs the build, so an expired heartbeat can never lower a grade.
+- Worker: with `ONTOLOGY_RUN_MODE=queue` a build is queued and a worker process runs it.
+- What it gives and what it does not: several API nodes (one can fail) and builds that cannot
+  slow the API down. The engine still allows one build at a time per installation, so build
+  throughput does not grow.
+- Out of scope: one service per function, concurrent builds, S3-compatible object storage,
+  container or Kubernetes packaging.
+- Names of settings and commands may change until it ships.
 
 ## Known limits
 
