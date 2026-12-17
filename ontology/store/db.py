@@ -2946,8 +2946,21 @@ class Store(SharedState):
         """Postgres: a lease is live until ``expires_at``, judged by the database clock
         (``clock_timestamp()``: ``now()`` is the transaction's start, stale after a wait
         on the write lock). Only an expired lease can be taken over."""
+        claim = operation.startswith("claim:")
         with self._immediate() as conn:
+            # a project-wide claim and a build of the project exclude each other (one holds
+            # ``*claim:workspace*``, the other ``*workspace*``); a source claim waits for
+            # a project-wide one; a claim waits for a queued or running run of the project:
+            # all judged here, under the lock an enqueue also takes
+            guards = []
             for name in wanted:
+                if claim and name == "*claim:workspace*":
+                    guards.append("*workspace*")
+                elif not claim and name == "*workspace*":
+                    guards.append("*claim:workspace*")
+                elif claim and name not in ("*claim:workspace*", "*engine*"):
+                    guards.append("*claim:workspace*")
+            for name in [*wanted, *guards]:
                 row = conn.execute(
                     "SELECT operation, pid, expires_at > extract(epoch FROM clock_timestamp()) "
                     "AS live FROM source_leases WHERE project_id = ? AND source_name = ?",
@@ -2955,6 +2968,15 @@ class Store(SharedState):
                 ).fetchone()
                 if row is not None and row["live"]:
                     raise SourceBusy(name, row["operation"], row["pid"])
+            if claim and "*engine*" not in wanted:
+                active = conn.execute(
+                    "SELECT kind FROM runs WHERE project_id = ? AND kind IN "
+                    "('build', 'export', 'apply') AND status IN ('pending', 'queued', 'running') "
+                    "LIMIT 1",
+                    (pid,),
+                ).fetchone()
+                if active is not None:
+                    raise SourceBusy("*runs*", active["kind"], 0)
             for name in wanted:
                 conn.execute(
                     "INSERT INTO source_leases (project_id, source_name, token, operation, "

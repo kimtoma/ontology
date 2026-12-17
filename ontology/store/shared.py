@@ -251,9 +251,19 @@ class SharedState:
         import uuid
         from datetime import datetime, timezone
 
-        from ontology.store.db import _run, now_iso
+        from ontology.store.db import SourceBusy, _run, now_iso
 
         with self._immediate() as conn:  # type: ignore[attr-defined]
+            # re-checked here, under the write lock a claim's acquisition also takes: of a
+            # concurrent claim and enqueue exactly one wins
+            claim = conn.execute(
+                "SELECT source_name, operation, pid FROM source_leases WHERE operation LIKE "
+                "'claim:%' AND expires_at > extract(epoch FROM clock_timestamp()) AND "
+                "(project_id IN (?, '*') OR source_name = '*engine*') LIMIT 1",
+                (project_id,),
+            ).fetchone()
+            if claim is not None:
+                raise SourceBusy(claim["source_name"], claim["operation"], claim["pid"])
             waiting = conn.execute(
                 "SELECT id, kind FROM runs WHERE project_id = ? AND status = 'queued'",
                 (project_id,),

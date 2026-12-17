@@ -320,8 +320,16 @@ class RunManager:
                 + (f" {busy.run_id}" if busy.run_id else ""),
                 status=409,
             )
+        from ontology.store.db import SourceBusy
+
         try:
             row = runner.enqueue(self.claim_store(), kind, request, project=pid)
+        except SourceBusy as exc:  # a claim won the race
+            raise RunStartError(
+                f"source {source!r} already has an active "
+                f"{exc.operation.removeprefix('claim:')} run",
+                status=409,
+            ) from exc
         except QueueBusy as exc:
             raise RunStartError(
                 f"source {source!r} already has an active {exc.kind} run {exc.run_id}", status=409

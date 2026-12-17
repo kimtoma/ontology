@@ -125,3 +125,91 @@ def test_busy_answers_match_between_inline_and_shared(kind, building, tmp_path, 
     finally:
         hold2.gate.set()
         drop(schema)
+
+
+# --- F4: enqueue vs claim, claim vs build ---------------------------------------------------
+
+
+@pytest.fixture
+def queue_nodes(tmp_path, monkeypatch):
+    schema = new_schema()
+    a = make_node(monkeypatch, tmp_path, schema, "node-a", run_mode="queue")
+    b = make_node(monkeypatch, tmp_path, schema, "node-b", run_mode="queue")
+    try:
+        yield a, b
+    finally:
+        drop(schema)
+
+
+def _race(first, second, rounds=12):
+    """Run two callables at the same instant, *rounds* times; yield (ok1, ok2) per round."""
+    out = []
+    for _ in range(rounds):
+        barrier = threading.Barrier(2)
+        res = {}
+
+        def go(name, fn):
+            barrier.wait()
+            try:
+                fn()
+                res[name] = True
+            except RunStartError:
+                res[name] = False
+
+        ts = [
+            threading.Thread(target=go, args=("1", first)),
+            threading.Thread(target=go, args=("2", second)),
+        ]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(20)
+        out.append((res["1"], res["2"]))
+        yield out[-1]
+
+
+@pytest.mark.parametrize("source", [WORKSPACE, "shop"])
+def test_exactly_one_of_a_claim_and_an_enqueue_wins(queue_nodes, source):
+    a, b = queue_nodes
+    ra, rb = a.app.state.api.runs, b.app.state.api.runs
+    pid = a.app.state.api.store.default_project_id
+    request = runner.request_of("build")
+    for claimed, queued in _race(
+        lambda: ra.claim(source, "rename", project=pid),
+        lambda: rb.enqueue("build", WORKSPACE, request, project=pid),
+    ):
+        assert claimed != queued  # exactly one side wins
+        if claimed:
+            ra.release(source, project=pid)
+        else:
+            for run in ra.claim_store().queued_runs(pid):
+                ra.claim_store().cancel_queued_run(run.id)
+
+
+def test_a_project_wide_claim_and_a_build_exclude_each_other(queue_nodes):
+    from ontology.store.db import SourceBusy
+
+    a, _ = queue_nodes
+    store = a.app.state.api.store
+    pid = store.default_project_id
+    token = store.acquire_leases(["*claim:workspace*"], "claim:rename", project_id=pid)
+    with pytest.raises(SourceBusy):
+        store.acquire_leases([WORKSPACE_LEASE], "build", project_id=pid)
+    with pytest.raises(SourceBusy):
+        store.acquire_leases(["shop"], "claim:upload", project_id=pid)  # a source claim waits too
+    store.release_lease(token)
+    build = store.acquire_leases([WORKSPACE_LEASE], "build", project_id=pid)
+    with pytest.raises(SourceBusy):
+        store.acquire_leases(["*claim:workspace*"], "claim:rename", project_id=pid)
+    store.release_lease(build)
+
+
+def test_rename_is_refused_while_a_build_runs_on_another_node(queue_nodes):
+    a, b = queue_nodes
+    ra, rb = a.app.state.api.runs, b.app.state.api.runs
+    store = a.app.state.api.store
+    pid = store.default_project_id
+    store.create_run(kind="build", source_id=None)  # a running build row of the project
+    with pytest.raises(RunStartError):
+        rb.claim(WORKSPACE, "rename", project=pid)
+    _ = ra
