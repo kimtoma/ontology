@@ -66,6 +66,20 @@ def source_problems(conn: sqlite3.Connection) -> list[str]:
     return out
 
 
+#: ``store_meta`` keys a shared-mode start creates by itself (the default project's markers,
+#: the key material every node derives its local keys from, the worker's "seen" beat): a
+#: target holding only these is still empty.
+SELF_CREATED_META = frozenset(
+    {
+        "default_project_id",
+        "default_project_slug_pending",
+        "secret:internal_key",
+        "worker:last_seen",
+    }
+)
+INTERNAL_KEY_META = "secret:internal_key"
+
+
 def target_has_data(raw: Any, schema: str) -> bool:
     """Does the Postgres store schema hold anything beyond the seeded default project?"""
     have = raw.execute("SELECT to_regclass('schema_version')").fetchone()[0]
@@ -82,7 +96,7 @@ def target_has_data(raw: Any, schema: str) -> bool:
     if [tuple(p) for p in projects] not in ([], [("prj_default", "default", "default", None)]):
         return True
     keys = {r[0] for r in raw.execute("SELECT key FROM store_meta").fetchall()}
-    return not keys <= {"default_project_id", "default_project_slug_pending"}
+    return not keys <= SELF_CREATED_META
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
@@ -126,8 +140,13 @@ def _identity_columns(raw: Any, table: str) -> list[str]:
     ]
 
 
-def copy_store(sqlite_path: Path, backend: PostgresBackend) -> list[TableReport]:
+def copy_store(
+    sqlite_path: Path, backend: PostgresBackend, *, internal_key: str | None = None
+) -> list[TableReport]:
     """Copy the SQLite store at *sqlite_path* into *backend* (see the module docstring).
+    *internal_key*: the SQLite installation's ``run/internal.key``; it becomes the shared
+    internal key (replacing one the target created by itself), so the engine, agent and
+    CLI keys derived from it keep working. Without it the target's own key is kept.
     Raises :class:`MigrateError` when the source is not migratable, the target holds data, or
     the verification fails (the target is then unchanged)."""
     src = sqlite_readonly(Path(sqlite_path))
@@ -149,6 +168,9 @@ def copy_store(sqlite_path: Path, backend: PostgresBackend) -> list[TableReport]
                     f"the Postgres store (schema {backend.schema}) already holds data; "
                     "migrate into an empty store"
                 )
+            kept = raw.execute(
+                "SELECT value FROM store_meta WHERE key = %s", (INTERNAL_KEY_META,)
+            ).fetchone()
             for table in reversed(_SEED_TABLES):  # drop the seeded rows (children first)
                 raw.execute(psycopg.sql.SQL("DELETE FROM {}").format(psycopg.sql.Identifier(table)))
             have = {
@@ -169,6 +191,14 @@ def copy_store(sqlite_path: Path, backend: PostgresBackend) -> list[TableReport]
             )
             for table in PG_TABLE_ORDER:
                 reports.append(_copy_table(src, raw, table, seq))
+            key = internal_key if internal_key and len(internal_key) >= 32 else None
+            key = key or (kept[0] if kept else None)
+            if key:  # the SQLite installation's key wins; else the target's own survives
+                raw.execute(
+                    "INSERT INTO store_meta (key, value) VALUES (%s, %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    (INTERNAL_KEY_META, key),
+                )
             bad = [r for r in reports if r.source_rows != r.target_rows or not r.sample_ok]
             if bad:
                 raise MigrateError(

@@ -614,7 +614,10 @@ uv run onto up
 ```
 
 The SQLite file is left untouched: it is the way back (set `ONTOLOGY_STORE=sqlite` again; what
-was done on Postgres since is not copied back).
+was done on Postgres since is not copied back). The migration keeps the SQLite installation's
+`run/internal.key` as the shared internal key (replacing one a node had already created), so keys
+derived from it keep working; a target that holds only what a shared-mode start creates itself
+(that key, the worker beat) still counts as empty.
 
 **Every node must mount the shared directory.** It can be mounted at any path, on each node
 separately: an uploaded source records its files relative to the uploads directory (`uploads/`

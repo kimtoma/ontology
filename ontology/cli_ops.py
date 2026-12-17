@@ -2900,7 +2900,7 @@ def store_migrate(
             _error("aborted", msg("ops.store_migrate_aborted"), 1)
     backend = PostgresBackend.from_settings(settings, schema=schema)
     try:
-        reports = copy_store(path, backend)
+        reports = copy_store(path, backend, internal_key=_sqlite_internal_key(settings))
     except MigrateError as exc:
         _error("migrate_refused", str(exc), 1)
     except Exception as exc:  # noqa: BLE001 - a connection or data error: nothing was committed
@@ -2941,6 +2941,17 @@ def store_migrate(
         if pending:
             typer.echo(msg("ops.store_migrate_pending", count=len(pending)))
         typer.echo(msg("ops.store_migrate_verify", shared=shared_dir))
+
+
+def _sqlite_internal_key(settings: Any) -> str | None:
+    """The SQLite installation's ``run/internal.key`` (None when it never had one)."""
+    from ontology.config import INTERNAL_KEY_FILE
+
+    try:
+        raw = (Path(settings.run_dir) / INTERNAL_KEY_FILE).read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return None
+    return raw if len(raw) >= 32 else None
 
 
 def _shared_dir_plan(

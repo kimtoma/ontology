@@ -361,3 +361,32 @@ def test_the_cli_migrates_and_refuses(populated, tmp_path, monkeypatch):
         cleanup = make_pg_backend(schema)
         cleanup.drop_schema()
         cleanup.close()
+
+
+def test_a_target_that_only_holds_what_shared_start_creates_is_empty(tmp_path, target):
+    """Starting a node in shared mode creates ``secret:internal_key`` and the worker beat:
+    migrating into that store is not refused."""
+    empty = Store(tmp_path / "empty.db")
+    node = Store(tmp_path / "unused.db", backend=target)
+    node.shared_secret("internal_key")
+    node.worker_beat()
+    copy_store(empty.path, target)  # no MigrateError
+
+
+def test_the_sqlite_installations_internal_key_becomes_the_shared_one(tmp_path, target):
+    """Decision: the SQLite home's ``run/internal.key`` wins over the key the target made
+    for itself, so engine/agent/CLI keys derived from it keep working after the move."""
+    empty = Store(tmp_path / "empty.db")
+    node = Store(tmp_path / "unused.db", backend=target)
+    made = node.shared_secret("internal_key")
+    old = "k" * 48
+    copy_store(empty.path, target, internal_key=old)
+    assert node.shared_secret("internal_key") == old != made
+
+
+def test_the_targets_own_key_survives_when_the_sqlite_home_has_none(tmp_path, target):
+    empty = Store(tmp_path / "empty.db")
+    node = Store(tmp_path / "unused.db", backend=target)
+    made = node.shared_secret("internal_key")
+    copy_store(empty.path, target)
+    assert node.shared_secret("internal_key") == made
