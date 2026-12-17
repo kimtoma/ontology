@@ -279,9 +279,17 @@ class SharedState:
                     (project_id,),
                 ).fetchone()
                 if previous is not None and previous["status"] in ("pending", "running"):
-                    previous = None
+                    # inline answers 409 while the latest build is still running: so do we
+                    raise QueueBusy(previous["id"], previous["kind"])
+                if previous is not None and previous["status"] == "succeeded":
+                    previous = None  # a finished build is never queued again: a fresh row
             if previous is not None:
-                merged = {**json.loads(previous["params_json"] or "{}"), "request": params}
+                merged = {
+                    **json.loads(previous["params_json"] or "{}"),
+                    "request": params,
+                    "requeued": True,
+                    "fresh": False,
+                }
                 conn.execute(
                     "UPDATE runs SET status = 'queued', error = NULL, finished_at = NULL, "
                     f"owner = NULL, heartbeat_at = {DB_NOW_ISO}, cancel_requested = 0, "
@@ -302,7 +310,11 @@ class SharedState:
                         run_id,
                         kind,
                         now_iso(),
-                        json.dumps({"request": params}, ensure_ascii=False, default=str),
+                        json.dumps(
+                            {"request": params, **({"fresh": True} if resume else {})},
+                            ensure_ascii=False,
+                            default=str,
+                        ),
                         project_id,
                     ),
                 )

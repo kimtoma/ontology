@@ -563,6 +563,18 @@ def snapshot_sources(
 
 
 def _previous_build(store: ProjectStore) -> Run | None:
+    """The build a ``--resume`` continues: the latest project-wide build run -- except in a
+    worker, where the row it adopted IS the run being resumed (a re-queued earlier row) or
+    a fresh one with nothing to resume (the earlier build had succeeded, or none existed):
+    the adopted row must never be mistaken for an earlier build."""
+    adopted = getattr(root_store(store), "adopted", None)
+    if adopted:
+        row = root_store(store).get_run(adopted)
+        if row is not None:
+            if row.params.get("requeued"):
+                return row
+            if row.params.get("fresh"):
+                return None
     return store.latest_project_run(BUILD_KIND)
 
 

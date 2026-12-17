@@ -385,3 +385,75 @@ def test_a_stream_gives_up_waiting_for_a_dead_writer(nodes, tmp_path, monkeypatc
     a.update_run(run.id, status="failed")
     seen = _log_events(api, run.id, b)
     assert [d for e, d in seen if e == "log"] == ["only line"] and seen[-1][0] == "end"
+
+
+# --- F8: resume in queue mode --------------------------------------------------------------
+
+
+def _resume(store, project_id):
+    return store.enqueue_run(
+        kind="build", project_id=project_id, params={"resume": True}, resume=True
+    )
+
+
+def test_resume_while_the_latest_build_runs_is_refused_like_inline(nodes):
+    from ontology.store.shared import QueueBusy
+
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)  # running
+    with pytest.raises(QueueBusy) as err:
+        _resume(b, a.default_project_id)
+    assert err.value.run_id == run.id
+
+
+def test_resume_never_requeues_a_succeeded_build(nodes):
+    a, _ = nodes
+    done = a.create_run(kind="build", source_id=None)
+    a.update_run(done.id, status="succeeded")
+    queued = _resume(a, a.default_project_id)
+    assert queued.id != done.id and queued.status == "queued"
+    assert a.get_run(done.id).status == "succeeded"
+
+
+def test_resume_requeues_the_failed_row_and_the_worker_resolves_it(nodes):
+    from ontology.engine.build import _previous_build
+    from ontology.engine.runner import TrackingStore
+
+    a, b = nodes
+    failed = a.create_run(kind="build", source_id=None)
+    a.update_run(failed.id, status="failed", error="boom")
+    queued = _resume(a, a.default_project_id)
+    assert queued.id == failed.id  # the same row, queued again
+    claimed = b.claim_queued_run()
+    worker = TrackingStore(
+        b.path,
+        lambda r: None,
+        lambda: False,
+        lambda n: False,
+        backend=b._backend,
+        owner_id=B_OWNER,
+        adopt=claimed.id,
+    )
+    assert _previous_build(worker.project(a.default_project_id)).id == failed.id
+
+
+def test_a_fresh_queued_resume_has_nothing_to_resume(nodes):
+    from ontology.engine.build import _previous_build
+    from ontology.engine.runner import TrackingStore
+
+    a, b = nodes
+    old = a.create_run(kind="build", source_id=None)
+    a.update_run(old.id, status="succeeded")
+    queued = _resume(a, a.default_project_id)
+    claimed = b.claim_queued_run()
+    assert claimed.id == queued.id
+    worker = TrackingStore(
+        b.path,
+        lambda r: None,
+        lambda: False,
+        lambda n: False,
+        backend=b._backend,
+        owner_id=B_OWNER,
+        adopt=claimed.id,
+    )
+    assert _previous_build(worker.project(a.default_project_id)) is None
