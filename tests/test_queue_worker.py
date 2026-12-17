@@ -565,6 +565,20 @@ def test_close_orphans_spares_the_current_run(cluster, monkeypatch):
     assert store.get_run(current.id).status == "running"
 
 
+def test_close_orphans_writes_a_timestamp_and_the_given_error_on_the_steps(cluster, monkeypatch):
+    a, _, _ = cluster
+    store = _store(a, monkeypatch)
+    stray = store.create_run(kind="apply", source_id=None)
+    store.start_step(stray.id, "load")
+    assert store.close_own_orphans("shutdown: test") == [stray.id]
+    with store._conn() as conn:
+        row = conn.execute(
+            "SELECT finished_at, detail_json FROM steps WHERE run_id = ?", (stray.id,)
+        ).fetchone()
+    assert row["finished_at"].startswith("20") and "T" in row["finished_at"]
+    assert json.loads(row["detail_json"]) == {"error": "shutdown: test"}
+
+
 def _eval_store(store):
     return store.project(store.default_project_id).evaluation()
 

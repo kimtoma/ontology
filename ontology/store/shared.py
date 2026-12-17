@@ -13,6 +13,7 @@ was suspended) cannot judge another node's lease or run wrongly.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import secrets
 from typing import Any
@@ -252,10 +253,9 @@ class SharedState:
             ids = [r[0] for r in rows]
             for run_id in ids:
                 conn.execute(
-                    "UPDATE steps SET status = 'failed', finished_at = ?, "
-                    'detail_json = \'{"error": "worker_orphan"}\' '
-                    "WHERE run_id = ? AND status = 'running'",
-                    (error, run_id),
+                    f"UPDATE steps SET status = 'failed', finished_at = {DB_NOW_ISO}, "
+                    "detail_json = ? WHERE run_id = ? AND status = 'running'",
+                    (json.dumps({"error": error}), run_id),
                 )
         return ids
 
