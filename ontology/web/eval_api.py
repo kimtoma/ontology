@@ -76,6 +76,42 @@ def wait_runs(api: Any, timeout: float = 30.0) -> bool:
     return True
 
 
+#: How long a worker that is leaving waits for the automatic evaluation that follows its
+#: run (a build or apply) before it cancels it.
+EVAL_DRAIN_S = 600.0
+
+
+def drain(
+    api: Any, root: Any, stop: threading.Event | None = None, timeout: float | None = None
+) -> list[str]:
+    """Let the evaluation runs this process works on finish (at most *timeout*, default
+    :data:`EVAL_DRAIN_S`); a stop request (SIGTERM) or the timeout cancels them instead,
+    each with a reason on its row (``worker_stopped`` / ``evaluation_timeout``), so none is
+    left ``running`` for the stale sweep. *root*: the shared store. The ids not finished."""
+    jobs = jobs_of(api)
+    end = time.monotonic() + (EVAL_DRAIN_S if timeout is None else timeout)
+    while jobs.ids():
+        if (stop is not None and stop.is_set()) or time.monotonic() > end:
+            break
+        time.sleep(0.05)
+    left = sorted(jobs.ids())
+    if not left:
+        return []
+    reason = (
+        "worker_stopped: the worker was stopped before the evaluation finished"
+        if stop is not None and stop.is_set()
+        else "evaluation_timeout: the worker did not wait any longer for the evaluation"
+    )
+    with jobs.lock:
+        for run_id in left:
+            entry = jobs.live.get(run_id)
+            if entry is not None:
+                entry[0].set()
+    wait_runs(api, 15.0)  # a cancelled run ends itself at its next item
+    root.end_own_eval_runs(left, reason)
+    return left
+
+
 def _row(item: dict[str, Any], found: dict[str, Any] | None, model: Any, ms: int) -> dict[str, Any]:
     base = {"item_id": item["id"], "claim": item["claim"], "expected": item["expected"], "ms": ms}
     if found is None:

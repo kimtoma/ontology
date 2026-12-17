@@ -111,6 +111,16 @@ def work(
             stop.wait(poll)
     finally:
         beat_stop.set()
+        # the automatic evaluation after a run lives in this process: wait for it (bounded),
+        # or cancel it with a reason -- never leave it for the stale sweep
+        try:
+            from ontology.web import eval_api
+
+            left = eval_api.drain(api, store, stop)
+            if left:
+                logger.warning("worker: evaluation run(s) %s did not finish: cancelled", left)
+        except Exception:  # noqa: BLE001 - leaving must not raise
+            logger.warning("worker: draining the evaluation runs failed", exc_info=True)
     return executed
 
 

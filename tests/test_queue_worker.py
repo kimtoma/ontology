@@ -563,3 +563,63 @@ def test_close_orphans_spares_the_current_run(cluster, monkeypatch):
     stray = store.create_run(kind="apply", source_id=None)
     assert store.close_own_orphans("worker_orphan", keep=current.id) == [stray.id]
     assert store.get_run(current.id).status == "running"
+
+
+def _eval_store(store):
+    return store.project(store.default_project_id).evaluation()
+
+
+def test_a_zombie_cannot_end_an_evaluation_run_it_lost(cluster, monkeypatch):
+    a, _, _ = cluster
+    mine = _store(a, monkeypatch)
+    ev = _eval_store(mine)
+    run = ev.start_run(1, 3, "t")
+    with mine._conn() as conn:  # another process took the run over
+        conn.execute(
+            "UPDATE eval_runs SET owner = 'other:2:" + "e" * 32 + "' WHERE id = ?", (run["id"],)
+        )
+    assert ev.finish_run(run["id"], "succeeded", metrics={}) is False
+    assert ev.get_run(run["id"])["status"] == "running"
+
+
+def test_leaving_cancels_an_unfinished_evaluation_with_a_reason(cluster, monkeypatch):
+    from ontology.web import eval_api
+
+    a, _, _ = cluster
+    store = _store(a, monkeypatch)
+    ev = _eval_store(store)
+    run = ev.start_run(1, 3, "t")
+    api = type("A", (), {})()
+    jobs = eval_api.jobs_of(api)
+    cancel = threading.Event()
+
+    def body():  # what execute() does on a cancel
+        cancel.wait(30)
+        ev.finish_run(run["id"], "cancelled", metrics={})
+        jobs.live.pop(run["id"], None)
+
+    thread = threading.Thread(target=body, daemon=True)
+    jobs.live[run["id"]] = (cancel, thread)
+    thread.start()
+    stop = threading.Event()
+    stop.set()  # SIGTERM
+    assert eval_api.drain(api, store, stop, timeout=30) == [run["id"]]
+    row = ev.get_run(run["id"])
+    assert row["status"] == "cancelled" and row["error"].startswith("worker_stopped")
+
+
+def test_a_stuck_evaluation_is_cancelled_at_the_timeout(cluster, monkeypatch):
+    from ontology.web import eval_api
+
+    a, _, _ = cluster
+    store = _store(a, monkeypatch)
+    ev = _eval_store(store)
+    run = ev.start_run(1, 3, "t")
+    api = type("A", (), {})()
+    jobs = eval_api.jobs_of(api)
+    cancel = threading.Event()
+    jobs.live[run["id"]] = (cancel, None)  # a thread that never ends
+    monkeypatch.setattr(eval_api, "wait_runs", lambda api, timeout=0: True)
+    assert eval_api.drain(api, store, None, timeout=0.1) == [run["id"]]
+    row = ev.get_run(run["id"])
+    assert row["status"] == "cancelled" and row["error"].startswith("evaluation_timeout")

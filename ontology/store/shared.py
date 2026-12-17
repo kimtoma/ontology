@@ -259,6 +259,26 @@ class SharedState:
                 )
         return ids
 
+    def end_own_eval_runs(self, ids: list[str], reason: str) -> int:
+        """Close the still ``running`` evaluation runs *ids* of this owner as ``cancelled``
+        with *reason*; and give a cancelled one that carries none the same *reason*. The
+        count changed."""
+        if not ids:
+            return 0
+        marks = ", ".join("?" for _ in ids)
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            closed = conn.execute(
+                f"UPDATE eval_runs SET status = 'cancelled', error = ?, finished_at = {DB_NOW_ISO} "
+                f"WHERE owner = ? AND status = 'running' AND id IN ({marks})",
+                (reason, self.owner_id, *ids),
+            ).rowcount
+            noted = conn.execute(
+                "UPDATE eval_runs SET error = ? WHERE owner = ? AND status = 'cancelled' "
+                f"AND (error IS NULL OR error = '') AND id IN ({marks})",
+                (reason, self.owner_id, *ids),
+            ).rowcount
+        return int(closed + noted)
+
     # --- the run queue (ONTOLOGY_RUN_MODE=queue) -----------------------------------------
 
     def enqueue_run(

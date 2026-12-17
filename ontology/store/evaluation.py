@@ -313,10 +313,14 @@ class EvalStore:
         """Close a ``running`` run as *status* (False when it was not running any more)."""
         if status not in STATUSES or status == "running":
             raise ValueError(f"bad final status {status!r}")
+        shared = self.store.shared
         with self.store._immediate() as conn:
+            # shared mode: only the run's own owner writes its end (a run reaped, or taken
+            # over by another process, is not overwritten as succeeded by its zombie)
             cur = conn.execute(
                 "UPDATE eval_runs SET status = ?, finished_at = ?, error = ?, "
-                "metrics_json = ? WHERE id = ? AND project_id = ? AND status = 'running'",
+                "metrics_json = ? WHERE id = ? AND project_id = ? AND status = 'running'"
+                + (" AND owner = ?" if shared else ""),
                 (
                     status,
                     now_iso(),
@@ -324,6 +328,7 @@ class EvalStore:
                     json.dumps(metrics or {}, ensure_ascii=False),
                     run_id,
                     self.project_id,
+                    *((self.store.owner_id,) if shared else ()),
                 ),
             )
         return cur.rowcount > 0
