@@ -4,8 +4,8 @@ Ontology is growing from a tool one person runs on a laptop into a platform an o
 can run on its own servers: who may see which data, which model may read it, who approves what
 goes live, and how people sign in. Five phases shipped on 2026-12-05 and 2026-12-06. Each was
 folded into a page that already existed, and each is off by default: an installation that
-changes no setting behaves as before. A sixth phase, scaling out to several nodes, is in
-progress.
+changes no setting behaves as before. A sixth phase, scaling out to several nodes, shipped
+on 2026-12-17.
 
 ## Principles
 
@@ -27,7 +27,7 @@ progress.
 | 3. Publish approval and restore | A new revision stays a candidate until an owner publishes it; an earlier one can be restored | Ontology page, project dialog | per project, `onto project approval` | shipped 2026-12-05 |
 | 4. Column summaries and lineage | Per-column summaries and the origin of each table in the source panel | Sources side panel, `onto source profile` | `ONTOLOGY_DATA_GRADES=1` | shipped 2026-12-06 |
 | 5. Single sign-on, clearance and offline install | OpenID Connect or SAML 2.0 sign-in; each user may read up to a grade; an install bundle for servers with no internet | Login page, Users and Members pages, `install.sh` | `ONTOLOGY_SSO`, `ONTOLOGY_SSO_DOMAINS`, `ONTOLOGY_PASSWORD_LOGIN`; clearance is active when `ONTOLOGY_DATA_GRADES=1` with `ONTOLOGY_AUTH=accounts` | shipped 2026-12-06 |
-| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page (a run can read "Queued"); `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | built 2026-12-17, not yet released |
+| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page (a run can read "Queued"); `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | shipped 2026-12-17 |
 
 ### Phase 1: data grades
 
@@ -93,7 +93,7 @@ See [Column summaries and lineage](../README.md#column-summaries-and-lineage).
 See [Single sign-on](../README.md#single-sign-on), [Clearance](../README.md#clearance) and
 [Offline (air-gapped) install](../README.md#offline-air-gapped-install).
 
-### Phase 6: scale-out (built, not yet released)
+### Phase 6: scale-out
 
 - Not a split into microservices. It does the three things such a split would need first: the
   store can run on PostgreSQL, state held in one process's memory or on its local disk moves to
