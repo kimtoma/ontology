@@ -29,10 +29,24 @@ KEEP = ("계약", "연체는 언제 되나요?", "한국어")
 HANGUL = re.compile(r"[가-힣]")
 
 GUIDE = {
-    "ko": (f"{REPO}/blob/main/docs/GUIDE.ko.md",
-           {"data": "6-내-데이터-넣기", "export": "내보내기", "agents": "다른-에이전트-연결하기", "accounts": "9-로그인과-계정"}),
-    "en": (f"{REPO}/blob/main/docs/GUIDE.md",
-           {"data": "6-bring-your-own-data", "export": "exports", "agents": "connect-other-agents", "accounts": "9-sign-in-and-accounts"}),
+    "ko": (
+        f"{REPO}/blob/main/docs/GUIDE.ko.md",
+        {
+            "data": "6-내-데이터-넣기",
+            "export": "내보내기",
+            "agents": "다른-에이전트-연결하기",
+            "accounts": "9-로그인과-계정",
+        },
+    ),
+    "en": (
+        f"{REPO}/blob/main/docs/GUIDE.md",
+        {
+            "data": "6-bring-your-own-data",
+            "export": "exports",
+            "agents": "connect-other-agents",
+            "accounts": "9-sign-in-and-accounts",
+        },
+    ),
 }
 
 
@@ -51,6 +65,7 @@ class Translator(HTMLParser):
             if HANGUL.search(value):
                 self.missing.append(value)
             return m.group(0)
+
         return re.sub(r'\b(%s)="([^"]*)"' % "|".join(ATTRS), swap, tag_text)
 
     def handle_starttag(self, tag, attrs):
@@ -105,11 +120,17 @@ def fill(page: str, lang: str, marks: dict) -> str:
     guide, anchors = GUIDE[lang]
     agent = (SRC / "prompts" / f"agent.{lang}.txt").read_text().strip()
     values = {
-        "L": lang, "otherL": other, "other": "/en/" if other == "en" else "/",
-        "canonical": ORIGIN + ("/" if lang == "ko" else "/en/"), "guide": guide,
+        "L": lang,
+        "locale": "ko_KR" if lang == "ko" else "en_US",
+        "otherL": other,
+        "other": "/en/" if other == "en" else "/",
+        "canonical": ORIGIN + ("/" if lang == "ko" else "/en/"),
+        "guide": guide,
         "prompt.claude": html.escape(agent.replace("{{provider}}", "claude"), quote=False),
         "prompt.codex": html.escape(agent.replace("{{provider}}", "codex"), quote=False),
-        "prompt.shell": html.escape((SRC / "prompts" / "shell.txt").read_text().strip(), quote=False),
+        "prompt.shell": html.escape(
+            (SRC / "prompts" / "shell.txt").read_text().strip(), quote=False
+        ),
         **{f"a.{k}": v for k, v in anchors.items()},
         **{f"marks.{s}": ",".join(str(x) for x in marks[lang][s]) for s in STOPS},
     }
@@ -127,11 +148,19 @@ def main() -> None:
     shutil.copytree(MEDIA, DIST / "_site", ignore=shutil.ignore_patterns("marks.json", ".*"))
     (DIST / "index.html").write_text(fill(template, "ko", marks))
     (DIST / "en" / "index.html").write_text(fill(translate(template, table), "en", marks))
-    missing = [m for m in re.findall(r'/_site/[^"\s]+', (DIST / "index.html").read_text() + (DIST / "en" / "index.html").read_text())
-               if not (DIST / m.lstrip("/")).exists()]
+    missing = [
+        m
+        for m in re.findall(
+            r'/_site/[^"\s]+',
+            (DIST / "index.html").read_text() + (DIST / "en" / "index.html").read_text(),
+        )
+        if not (DIST / m.lstrip("/")).exists()
+    ]
     if missing:
         sys.exit("missing media: " + ", ".join(sorted(set(missing))))
-    print(f"built {DIST} ({sum(f.stat().st_size for f in DIST.rglob('*') if f.is_file()) / 1e6:.1f} MB)")
+    print(
+        f"built {DIST} ({sum(f.stat().st_size for f in DIST.rglob('*') if f.is_file()) / 1e6:.1f} MB)"
+    )
 
 
 if __name__ == "__main__":
