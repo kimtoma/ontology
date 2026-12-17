@@ -41,7 +41,8 @@ nav .steps{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width
 nav .steps a{display:flex;align-items:center;gap:6px;text-decoration:none;color:var(--muted);font-size:13px;padding:6px 10px;border-radius:999px;white-space:nowrap;transition:background .2s,color .2s}
 nav .steps a b{display:inline-flex;width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:11px;border:1px solid var(--line);font-weight:600}
 nav .steps a.on{color:var(--ink);background:var(--bg2)}nav .steps a.on b{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-@media (max-width:860px){nav .steps a span{display:none}nav .steps a{padding:6px 4px}}
+@media (max-width:860px){nav .steps a span{display:none}nav .steps a,:root[lang=en] nav .steps a{padding:6px 4px}}
+@media (max-width:560px){nav .wrap{gap:8px;padding:0 14px}nav .steps,:root[lang=en] nav .steps{gap:1px}}
 .hero{text-align:center;padding:96px 0 40px}
 .eyebrow{font-size:17px;font-weight:600;color:var(--accent);margin:0 0 10px}
 .eyebrow span{color:var(--muted);font-weight:500;margin-left:6px}
@@ -128,8 +129,26 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 .f3{width:42%;right:-11%;bottom:-7%;animation-delay:-5s}
 .f4{width:36%;left:-9%;bottom:-9%;animation-delay:-2s}
 @keyframes fl{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
-@media (max-width:1180px){.stage{max-width:78%}}
-@media (max-width:760px){.stage{max-width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;perspective:none}.win.main{grid-column:1/-1;transform:none}.fl{position:relative;inset:auto;width:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;margin-top:46px}.fl figcaption{font-size:13px;padding:6px 11px 6px 10px}.f1{display:none}.f2{display:none}.glow{inset:0}}
+@media (max-width:1180px){.stage{max-width:74%}.f1{width:21%;left:-14%;top:22%}.f2{width:28%;right:-15%;top:-3%}.f3{width:35%;right:-14%;bottom:-10%}.f4{width:30%;left:-13%;bottom:-11%}.fl figcaption{font-size:14px;padding:6px 12px 6px 10px}}
+@media (min-width:641px) and (max-width:1000px){.next{grid-template-columns:1fr 1fr}}
+.crops{display:contents}
+.fs{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .2s}.canvas:hover .fs,.fs:focus-visible{opacity:1}
+@media (hover:none){.fs{opacity:1;width:32px;height:32px;right:8px;top:8px;background:rgba(0,0,0,.45)}}
+.canvas video:fullscreen{object-fit:contain;background:#000}.canvas video:-webkit-full-screen{object-fit:contain;background:#000}
+/* phones: the product window runs edge to edge, detail crops and step captions become swipe rows */
+@media (max-width:760px){.stage{max-width:100%;perspective:none;margin-top:44px}.win.main{transform:none}.glow{inset:0}
+ .crops{display:flex;align-items:flex-start;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -22px;padding:62px 22px 6px;-webkit-overflow-scrolling:touch}.crops::-webkit-scrollbar{display:none}
+ .fl,.f1,.f2,.f3,.f4{position:relative;inset:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;flex:0 0 80%;width:auto;scroll-snap-align:center}.f1{flex-basis:54%}
+ .fl figcaption{font-size:13.5px;padding:6px 12px 6px 10px}}
+@media (max-width:640px){
+ .hero{padding:76px 0 48px}.hero .sub{font-size:17.5px}.hero .flow{margin-top:36px;flex-wrap:nowrap;gap:2px;font-size:12px}.hero .flow li{gap:2px;white-space:nowrap}.hero .flow li span{padding:5px 8px}.hero .flow li:not(:last-child)::after{font-size:10px}:root[lang=en] .hero .flow{font-size:11px}:root[lang=en] .hero .flow li span{padding:5px 6px}
+ .prep{padding:44px 0 64px}.cards{gap:10px}.card{display:grid;grid-template-columns:auto 1fr;column-gap:16px;align-items:start;padding:18px 20px 20px;border-radius:18px}.card .t{grid-row:1/3;font-size:32px;min-width:1.9em}.card .t small{font-size:14px}.card b{margin:2px 0 4px;font-size:16px}.card p{font-size:14.5px}
+ .stop,.install{padding:68px 0}.stop .sub{margin-bottom:28px;font-size:17px}.install .sub{font-size:17px;margin-bottom:28px}
+ .shot{margin:0 -22px}.shot .win{border-radius:0;border-left:0;border-right:0;box-shadow:none}.shot .chrome{display:none}
+ .caps{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:14px -22px 0;padding:2px 22px 4px;-webkit-overflow-scrolling:touch}.caps::-webkit-scrollbar{display:none}
+ .caps li{flex:0 0 84%;scroll-snap-align:center;padding:14px 16px}
+ .tabs button{padding:7px 13px}.prompt{border-radius:14px}.prompt pre{font-size:12px;line-height:1.55}
+ .end{padding:76px 0}.end .sub{margin-bottom:32px}.next{gap:10px}.next a{padding:16px 18px}}
 @media (prefers-reduced-motion:reduce){.fl{animation:none}nav,nav.show{transition:none}}
 </style>
 </head>
@@ -147,10 +166,12 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <div class="glow" aria-hidden="true"></div>
     <div class="win main"><div class="chrome"><i></i><i></i><i></i><span>Ontology · 그래프</span></div>
       <div class="canvas"><video id="herov" autoplay muted loop playsinline preload="auto" poster="/_site/hero.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 개념을 탐색하고 3D 맵으로 바꾸는 영상"><source src="/_site/hero.{{L}}.mp4" type="video/mp4"></video></div></div>
+    <div class="crops">
     <figure class="fl f1"><img src="/_site/hero-answer.{{L}}.png" width="352" height="470" alt="근거 번호가 붙은 플레이그라운드 답변"><figcaption>근거와 함께 답합니다</figcaption></figure>
     <figure class="fl f2"><img src="/_site/hero-concept.{{L}}.png" width="512" height="345" alt="정의와 동의어가 보이는 개념 상세"><figcaption>개념마다 출처까지</figcaption></figure>
     <figure class="fl f3"><img src="/_site/hero-review.{{L}}.png" width="640" height="292" alt="수락과 거절 버튼이 있는 검토 카드"><figcaption>결정은 사람이</figcaption></figure>
     <figure class="fl f4"><img src="/_site/hero-eval.{{L}}.png" width="560" height="204" alt="정확도 95퍼센트가 보이는 평가 결과"><figcaption>믿을 수 있는지, 숫자로</figcaption></figure>
+    </div>
   </div>
   <ol class="flow" aria-label="전체 흐름"><li><span>소스 추가</span></li><li><span>빌드</span></li><li><span>검토</span></li><li><span>적용</span></li><li><span>질문·내보내기</span></li></ol>
 </div></header>
@@ -172,7 +193,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">경고, 확인할 항목, 믿을 수 있는 정도가 첫 화면에 모여 있습니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-overview.{{L}}.jpg" width="1280" height="800" aria-label="개요 화면에서 직접 해 보는 영상" data-marks="{{marks.overview}}"><source src="/_site/tour-overview.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-overview.{{L}}.jpg" width="1280" height="800" aria-label="개요 화면에서 직접 해 보는 영상" data-marks="{{marks.overview}}"><source src="/_site/tour-overview.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>운영 알림부터</b><p>오래된 빌드나 아직 내보내지 않은 리비전처럼 챙길 일이 맨 위에 뜹니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>신뢰도 막대</b><p>개념 중 얼마가 표 데이터에서 왔고 얼마를 모델이 뽑았는지 한 줄로 봅니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>아래로 내리기</b><p>확인이 필요한 항목이 이어집니다. 그 자리에서 수락하거나 거절할 수 있습니다.</p></div></li></ol>
   </div>
@@ -184,7 +205,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">샘플은 표 3개와 문서 5개입니다. 내 데이터도 같은 자리로 들어옵니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-sources.{{L}}.jpg" width="1280" height="800" aria-label="소스 화면에서 직접 해 보는 영상" data-marks="{{marks.sources}}"><source src="/_site/tour-sources.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-sources.{{L}}.jpg" width="1280" height="800" aria-label="소스 화면에서 직접 해 보는 영상" data-marks="{{marks.sources}}"><source src="/_site/tour-sources.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>표 소스</b><p>고객·계약·청구 표가 든 quick입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>문서 소스</b><p>규정 문서 5개가 든 quick-docs입니다. 개념 122개를 찾았습니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘소스 추가’ 누르기</b><p>정형인지 문서인지 고르고 업로드, 폴더, DB URL 중 하나로 내 데이터를 등록합니다.</p></div></li></ol>
   </div>
@@ -196,7 +217,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">검색 칸에 ‘계약’을 입력하고 ‘매칭됨’ 개념을 하나 열어 보세요.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-ontology.{{L}}.jpg" width="1280" height="800" aria-label="온톨로지 화면에서 직접 해 보는 영상" data-marks="{{marks.ontology}}"><source src="/_site/tour-ontology.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-ontology.{{L}}.jpg" width="1280" height="800" aria-label="온톨로지 화면에서 직접 해 보는 영상" data-marks="{{marks.ontology}}"><source src="/_site/tour-ontology.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>‘계약’ 검색</b><p>이름, 동의어, 정의에서 찾습니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>개념 열기</b><p>‘매칭됨’은 표의 용어와 문서의 개념이 같은 것으로 합쳐졌다는 표시입니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>근거까지 내리기</b><p>정의, 동의어, 표 컬럼, 관계를 지나면 근거가 된 원문 문장이 문서 이름과 함께 나옵니다.</p></div></li></ol>
   </div>
@@ -208,7 +229,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">이웃 개념을 두 번 누르면 그 개념이 가운데로 옵니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-graph.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 직접 해 보는 영상" data-marks="{{marks.graph}}"><source src="/_site/tour-graph.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-graph.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 직접 해 보는 영상" data-marks="{{marks.graph}}"><source src="/_site/tour-graph.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>가운데 개념</b><p>지금 보고 있는 개념과 그 이웃이 보입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이웃을 두 번 누르기</b><p>누른 개념이 가운데로 오고 그 이웃이 다시 펼쳐집니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>마인드맵으로 전환</b><p>전체를 트리로 한눈에 봅니다. 왼쪽 트리에서 가지를 펼칩니다.</p></div></li></ol>
   </div>
@@ -220,7 +241,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">‘연체는 언제 되나요?’라고 써 보세요. 화면의 예시 질문을 눌러도 됩니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-playground.{{L}}.jpg" width="1280" height="800" aria-label="플레이그라운드 화면에서 직접 해 보는 영상" data-marks="{{marks.playground}}"><source src="/_site/tour-playground.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-playground.{{L}}.jpg" width="1280" height="800" aria-label="플레이그라운드 화면에서 직접 해 보는 영상" data-marks="{{marks.playground}}"><source src="/_site/tour-playground.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>질문 쓰고 Enter</b><p>평소 말로 묻습니다. 온톨로지에서 찾아 문장으로 답합니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>인용 번호 누르기</b><p>문장마다 붙은 번호가 그 문장의 출처입니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>근거 확인</b><p>그 개념의 정의와, 답이 나온 문서의 원문 문장이 옆에 열립니다.</p></div></li></ol>
   </div>
@@ -232,7 +253,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">모델은 제안만 합니다. 수락한 것만 ‘적용’을 눌렀을 때 새 리비전이 됩니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-review.{{L}}.jpg" width="1280" height="800" aria-label="검토와 적용 화면에서 직접 해 보는 영상" data-marks="{{marks.review}}"><source src="/_site/tour-review.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-review.{{L}}.jpg" width="1280" height="800" aria-label="검토와 적용 화면에서 직접 해 보는 영상" data-marks="{{marks.review}}"><source src="/_site/tour-review.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>숫자가 붙은 탭 열기</b><p>기다리는 항목이 있는 분류입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이유와 근거 읽기</b><p>모델이 왜 그렇게 이었는지와 근거 문장 세 개까지 보여 줍니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>수락, 그리고 적용</b><p>수락하면 위에 ‘적용되지 않은 결정’ 배너가 뜹니다. ‘적용’을 누르면 새 리비전이 만들어집니다.</p></div></li></ol>
   </div>
@@ -244,7 +265,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <p class="sub">정답을 붙여 둔 주장 20건으로 온톨로지를 채점합니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-eval.{{L}}.jpg" width="1280" height="800" aria-label="평가 화면에서 직접 해 보는 영상" data-marks="{{marks.eval}}"><source src="/_site/tour-eval.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-eval.{{L}}.jpg" width="1280" height="800" aria-label="평가 화면에서 직접 해 보는 영상" data-marks="{{marks.eval}}"><source src="/_site/tour-eval.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 20건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
   </div>
@@ -281,12 +302,13 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 {const hv=document.getElementById('herov');if(reduce){hv.pause();hv.controls=true;}else{new IntersectionObserver(es=>es.forEach(e=>{e.isIntersecting?hv.play().catch(()=>{}):hv.pause();}),{threshold:.2}).observe(hv);}}
 document.querySelectorAll('.stop').forEach(s=>{
   const v=s.querySelector('video'),c=s.querySelector('.canvas'),bar=s.querySelector('.bar i'),pp=s.querySelector('.pp'),lis=[...s.querySelectorAll('.caps li')];
-  const marks=v.dataset.marks.split(',').map(Number);let user=false;
-  const sync=()=>{const t=v.currentTime;let n=0;marks.forEach((m,i)=>{if(t>=m-0.05)n=i});lis.forEach((l,i)=>l.classList.toggle('hi',i===n));if(v.duration)bar.style.width=(t/v.duration*100)+'%';};
+  const marks=v.dataset.marks.split(',').map(Number);let user=false,last=-1;const caps=s.querySelector('.caps'),fs=s.querySelector('.fs');
+  const sync=()=>{const t=v.currentTime;let n=0;marks.forEach((m,i)=>{if(t>=m-0.05)n=i});lis.forEach((l,i)=>l.classList.toggle('hi',i===n));if(n!==last){last=n;const l=lis[n];if(caps.scrollWidth>caps.clientWidth+4)caps.scrollTo({left:l.offsetLeft-(caps.clientWidth-l.offsetWidth)/2,behavior:reduce?'auto':'smooth'});}if(v.duration)bar.style.width=(t/v.duration*100)+'%';};
   const state=()=>{c.classList.toggle('paused',v.paused);pp.textContent=v.paused?'▶':'❚❚';};
   v.addEventListener('timeupdate',sync);v.addEventListener('play',state);v.addEventListener('pause',state);state();
   const toggle=()=>{user=true;v.paused?v.play().catch(()=>{}):v.pause();};
   pp.addEventListener('click',toggle);v.addEventListener('click',toggle);
+  fs.addEventListener('click',()=>{const req=v.requestFullscreen||v.webkitRequestFullscreen;if(req){Promise.resolve(req.call(v)).then(()=>{try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}).catch(()=>{});}else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();});
   lis.forEach((l,i)=>{const go=()=>{v.currentTime=marks[i];v.play().catch(()=>{});};l.addEventListener('click',go);l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});
   new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){if(!reduce&&!(user&&v.paused))v.play().catch(()=>{});}else v.pause();}),{threshold:.55}).observe(c);
 });
