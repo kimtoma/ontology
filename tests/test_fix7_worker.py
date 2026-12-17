@@ -197,3 +197,36 @@ def test_a_stop_before_the_first_step_requeues_a_run_the_job_had_started(cluster
     runner.execute(store, cluster.settings, row, jobs=fake.table, stop=None)
     got = store.get_run(run_id)
     assert got.status == "queued" and fake.ran == []
+
+
+# --- G6 -----------------------------------------------------------------------------------
+
+
+def test_a_finished_runs_heartbeat_thread_ends_at_once(cluster):
+    import time
+
+    store = Store.for_settings(cluster.settings)
+    store.owner_id = "a:1:" + "a" * 32
+    run = store.create_run(kind="build", source_id=None)  # starts the run heartbeat thread
+    thread = store.__dict__["_beat_thread"]
+    assert thread.is_alive()
+    store.stop_run_heartbeat()
+    thread.join(5)  # the beat interval is minutes: only the wake-up can end it this fast
+    assert not thread.is_alive()
+    # and a new run starts a new one
+    store.create_run(kind="export", source_id=None)
+    assert store.__dict__["_beat_thread"].is_alive()
+    store.stop_run_heartbeat()
+    time.sleep(0.05)
+    _ = run
+
+
+def test_cancel_refuses_a_local_run_of_another_project(cluster):
+    from ontology.web.runs import RunManager, _Active
+
+    runs = RunManager(cluster.settings)
+    active = _Active(source="*workspace*", kind="build", thread_name="t", project="prj_a")
+    runs._by_run["r1"] = active
+    assert runs.cancel("r1", project="prj_b") is False
+    assert not active.cancel.is_set()
+    assert runs.cancel("r1", project="prj_a") is True and active.cancel.is_set()

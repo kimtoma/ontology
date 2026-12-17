@@ -151,20 +151,27 @@ class SharedState:
             self.__dict__["_beat_thread"] = thread
             thread.start()
 
+    def _beat_event(self) -> Any:
+        import threading
+
+        return self.__dict__.setdefault("_beat_wake", threading.Event())
+
     def untrack_run(self, run_id: str) -> None:
         with self.__dict__.setdefault("_beat_lock", __import__("threading").Lock()):
             self.__dict__.setdefault("_beat_ids", set()).discard(run_id)
+        self._beat_event().set()  # the thread looks again: with no run left it ends at once
 
     def stop_run_heartbeat(self) -> None:
         """Stop beating for every run of this handle (the job that owned them ended)."""
         with self.__dict__.setdefault("_beat_lock", __import__("threading").Lock()):
             self.__dict__.setdefault("_beat_ids", set()).clear()
+        self._beat_event().set()
 
     def _beat_runs(self, interval: float) -> None:
-        import time
-
+        wake = self._beat_event()
         while True:
-            time.sleep(interval)
+            wake.wait(interval)
+            wake.clear()
             with self.__dict__["_beat_lock"]:
                 ids = sorted(self.__dict__["_beat_ids"])
                 if not ids:

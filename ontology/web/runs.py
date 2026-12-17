@@ -409,6 +409,8 @@ class RunManager:
         with self._lock:
             active = self._by_run.get(run_id)
         if active is not None:
+            if project is not None and active.project != project:
+                return False  # a run of another project is not this project's to cancel
             active.cancel.set()
             return True
         if self.shared:
