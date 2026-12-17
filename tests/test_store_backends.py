@@ -756,3 +756,166 @@ def test_doctor_store_check_reports_an_unreachable_postgres(tmp_path, monkeypatc
     monkeypatch.setenv("POSTGRES_PORT", "1")
     check = check_store(Settings.from_env())
     assert check.status == "FAIL" and "not reachable" in check.detail
+
+
+# --- F15: the Postgres backend's nesting, pool sharing and small fixes -----------------------
+
+
+def _scratch(conn):
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS f15 (k INTEGER PRIMARY KEY, v TEXT)")
+
+
+def test_a_nested_unit_that_fails_rolls_back_only_itself(pg_store):
+    store, _ = pg_store
+    with store._immediate() as conn:
+        _scratch(conn)
+        conn.execute("INSERT INTO f15 VALUES (1, 'outer')")
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            with store._conn() as inner:
+                inner.execute("INSERT INTO f15 VALUES (2, 'inner')")
+                inner.execute("INSERT INTO f15 VALUES (1, 'dup')")
+        conn.execute("INSERT INTO f15 VALUES (3, 'outer again')")  # the outer is not aborted
+        rows = conn.execute("SELECT k FROM f15 ORDER BY k").fetchall()
+    assert [r[0] for r in rows] == [1, 3]  # the nested unit's own row (2) is gone
+
+
+def test_nesting_works_with_a_pool_of_one(tmp_path):
+    from ontology.store.db import Store
+
+    backend = make_pg_backend(pool_size=1)
+    try:
+        store = Store(tmp_path / "unused.db", backend=backend)
+        with store._conn() as outer:
+            with store._immediate() as inner:  # takes the lock on the same transaction
+                assert inner is outer
+            with store._conn() as again:
+                assert again is outer
+        with store._immediate() as outer:
+            with store._conn() as inner:
+                assert inner is outer
+            with store._immediate() as again:
+                assert again is outer
+    finally:
+        backend.drop_schema()
+        backend.close()
+
+
+def test_a_nested_immediate_on_an_unlocked_connection_waits_for_the_lock(tmp_path, monkeypatch):
+    from ontology.store.backend import StoreLocked
+    from ontology.store.db import Store
+
+    backend = make_pg_backend()
+    try:
+        store = Store(tmp_path / "unused.db", backend=backend)
+        monkeypatch.setenv("ONTOLOGY_STORE_LOCK_TIMEOUT_S", "0.3")
+        holder_in, holder_out = threading.Event(), threading.Event()
+
+        def hold():
+            with store._immediate():
+                holder_in.set()
+                holder_out.wait(10)
+
+        t = threading.Thread(target=hold)
+        t.start()
+        holder_in.wait(10)
+        try:
+            with store._conn():
+                with pytest.raises(StoreLocked):
+                    with store._immediate():
+                        pass
+        finally:
+            holder_out.set()
+            t.join(10)
+    finally:
+        backend.drop_schema()
+        backend.close()
+
+
+def test_two_stores_on_one_schema_nest_into_one_connection(tmp_path):
+    """Two Store objects (two backend instances, one shared pool) in one thread must not
+    wait on each other's advisory lock."""
+    from ontology.store.backend import PostgresBackend
+    from ontology.store.db import Store
+
+    first = make_pg_backend()
+    second = PostgresBackend(
+        host=PG_HOST, port=PG_PORT, user="ontology", password="", database="ontology",
+        schema=first.schema, pool_size=8,
+    )  # fmt: skip
+    try:
+        a = Store(tmp_path / "a.db", backend=first)
+        b = Store(tmp_path / "b.db", backend=second)
+        with a._immediate() as outer:
+            start = time.monotonic()
+            with b._immediate() as inner:
+                assert inner is outer
+            assert time.monotonic() - start < 5
+    finally:
+        first.drop_schema()
+        first.close()
+        second.close()
+
+
+def test_closing_one_backend_keeps_the_pool_of_the_others(tmp_path):
+    from ontology.store.backend import PostgresBackend
+
+    first = make_pg_backend()
+    second = PostgresBackend(
+        host=PG_HOST, port=PG_PORT, user="ontology", password="", database="ontology",
+        schema=first.schema, pool_size=8,
+    )  # fmt: skip
+    try:
+        first.close()
+        with second.pool.connection() as raw:  # the shared pool is still open
+            assert raw.execute("SELECT 1").fetchone()[0] == 1
+    finally:
+        second.drop_schema()
+        second.close()
+
+
+def test_the_lock_timeout_is_never_zero(pg_store, monkeypatch):
+    store, backend = pg_store
+    monkeypatch.setenv("ONTOLOGY_STORE_LOCK_TIMEOUT_S", "0.0004")
+    with store._immediate() as conn:
+        value = conn.execute("SHOW lock_timeout").fetchone()[0]
+    assert value != "0"
+
+
+def test_migrate_baseline_refuses_an_empty_schema_version_clearly(pg_store):
+    store, backend = pg_store
+    with store._immediate() as conn:
+        conn.execute("DELETE FROM schema_version")
+    with pytest.raises(RuntimeError, match="schema_version.*empty"):
+        backend.migrate_baseline(default_project_id="prj_default", now="2026-01-01T00:00:00+00:00")
+
+
+def test_insert_returning_id_tolerates_a_semicolon_and_names_a_missing_row(pg_store):
+    from ontology.store.backend import insert_returning_id
+
+    store, _ = pg_store
+    with store._conn() as conn:
+        conn.execute("CREATE TEMP TABLE t_semi (id SERIAL PRIMARY KEY, v TEXT)")
+        assert insert_returning_id(conn, "INSERT INTO t_semi (v) VALUES (?);", ("a",)) >= 1
+        with pytest.raises(RuntimeError, match="no row"):
+            insert_returning_id(conn, "INSERT INTO t_semi (v) SELECT 'x' WHERE false", ())
+
+
+def test_a_missing_table_is_the_same_error_class_on_both_backends(store_for, tmp_path):
+    from ontology.store.backend import MissingObject
+
+    store = store_for()
+    with pytest.raises(MissingObject):
+        with store._conn() as conn:
+            conn.execute("SELECT 1 FROM no_such_table_f15")
+
+
+def test_no_runtime_sql_has_comments_or_odd_quoted_identifiers():
+    """``translate_sql`` toggles on every ``'`` and counts every ``?``: a ``'`` or ``?`` in a
+    comment, or inside a double-quoted identifier, would be misread."""
+    bad = []
+    for item in collect_sql():
+        text = item["sql"].replace("\x00", " ")
+        bare = re.sub(r"'(?:[^']|'')*'", "''", text)  # string literals out
+        if "--" in bare or "/*" in bare or re.search(r'"[^"]*[?\'][^"]*"', text):
+            bad.append(f"{item['file']}:{item['line']}")
+    assert bad == []

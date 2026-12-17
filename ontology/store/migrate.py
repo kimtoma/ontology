@@ -3,8 +3,10 @@
 
 The SQLite file is opened read-only and never changed (it stays the backup to go back to).
 Every table is copied, parents first (:data:`~ontology.store.pg_schema.PG_TABLE_ORDER`), in
-ONE Postgres transaction: row counts and a hash of a deterministic sample are compared per
-table before it commits, so a mismatch (or any error) leaves the target as it was.
+ONE Postgres transaction, reading the SQLite file in ONE snapshot (a read transaction): row
+counts and an order-independent hash of EVERY row (the ``rowid`` shim value included) are
+compared per table before it commits, so a mismatch (or any error) leaves the target as it
+was.
 Identity sequences are set past the copied ids (and past SQLite's AUTOINCREMENT
 high-water mark), the ``rowid`` shim columns keep SQLite's rowid order.
 """
@@ -23,9 +25,11 @@ import psycopg.sql
 from ontology.store.backend import SCHEMA_VERSION, PostgresBackend
 from ontology.store.pg_schema import PG_ONLY_COLUMNS, PG_TABLE_ORDER
 
-#: Rows per table hashed on both sides (ordered by primary key).
-SAMPLE_ROWS = 200
 BATCH = 500
+#: Seconds a writer of the SQLite file is waited for while the snapshot starts.
+SQLITE_BUSY_S = 30.0
+#: Test hook: ``(raw connection, table)`` called after a table is copied, before it is verified.
+_before_verify: Any = None
 #: Rows the freshly created baseline holds (the default project and its meta keys): an
 #: otherwise empty target may hold only these.
 _SEED_TABLES = ("schema_version", "projects", "store_meta")
@@ -44,7 +48,11 @@ class TableReport:
 
 
 def sqlite_readonly(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    """The SQLite store, read-only, in autocommit mode: :func:`copy_store` opens one read
+    transaction (``BEGIN``) so every read sees the same snapshot."""
+    conn = sqlite3.connect(
+        f"file:{path}?mode=ro", uri=True, isolation_level=None, timeout=SQLITE_BUSY_S
+    )
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -104,12 +112,17 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
 
 
 def _pk(conn: sqlite3.Connection, table: str) -> list[str]:
+    """The table's identity columns: its PRIMARY KEY, else its first plain UNIQUE index
+    (partial and expression indexes do not identify rows), else every column."""
     cols = sorted((r[5], r[1]) for r in conn.execute(f"PRAGMA table_info({table})") if r[5])
     if cols:
         return [c for _, c in cols]
     for r in conn.execute(f"PRAGMA index_list({table})"):
-        if r[2]:
-            return [c[2] for c in conn.execute(f"PRAGMA index_info({r[1]})")]
+        if not r[2] or r[4]:  # not unique, or partial
+            continue
+        info = [c[2] for c in conn.execute(f"PRAGMA index_info({r[1]})")]
+        if info and all(c is not None for c in info):  # a None name is an expression
+            return info
     return _columns(conn, table)
 
 
@@ -151,6 +164,7 @@ def copy_store(
     the verification fails (the target is then unchanged)."""
     src = sqlite_readonly(Path(sqlite_path))
     try:
+        src.execute("BEGIN")  # one snapshot for the problem check, the copy and the verification
         problems = source_problems(src)
         if problems:
             raise MigrateError("; ".join(problems))
@@ -242,25 +256,42 @@ def _copy_table(src: sqlite3.Connection, raw: Any, table: str, seq: dict[str, in
     target_rows = raw.execute(
         psycopg.sql.SQL("SELECT count(*) FROM {}").format(psycopg.sql.Identifier(table))
     ).fetchone()[0]
-    return TableReport(table, source_rows, target_rows, _sample_equal(src, raw, table, cols))
+    if _before_verify is not None:
+        _before_verify(raw, table)
+    return TableReport(table, source_rows, target_rows, _all_rows_equal(src, raw, table, cols))
 
 
-def _sample_equal(src: sqlite3.Connection, raw: Any, table: str, cols: list[str]) -> bool:
-    order = _pk(src, table)
-    col_sql = ", ".join(f'"{c}"' for c in cols)
-    order_sql = ", ".join(f'"{c}"' for c in order)
-    a = src.execute(
-        f"SELECT {col_sql} FROM {table} ORDER BY {order_sql} LIMIT {SAMPLE_ROWS}"
-    ).fetchall()
-    b = raw.execute(
-        psycopg.sql.SQL("SELECT {} FROM {} ORDER BY {} LIMIT %s").format(
-            psycopg.sql.SQL(", ").join(psycopg.sql.Identifier(c) for c in cols),
+def _row_hash(row: Any) -> int:
+    payload = json.dumps([_norm(v) for v in row], ensure_ascii=False, default=str)
+    return int.from_bytes(hashlib.sha256(payload.encode()).digest(), "big")
+
+
+def _all_rows_equal(src: sqlite3.Connection, raw: Any, table: str, cols: list[str]) -> bool:
+    """Compare EVERY row of *table* on both sides without any ordering (SQLite and Postgres
+    order NULLs and text differently): the sum, modulo 2**256, of each row's hash plus the
+    row count, read in chunks. Includes the ``rowid`` shim value where the table has one."""
+    shim = any(t == table and c == "rowid" for (t, c) in PG_ONLY_COLUMNS)
+    names = ["rowid", *cols] if shim else cols
+    mod = 1 << 256
+    total_a = total_b = count_a = count_b = 0
+    select = ", ".join(c if c == "rowid" else f'"{c}"' for c in names)
+    cur = src.execute(f"SELECT {select} FROM {table}")
+    while batch := cur.fetchmany(BATCH):
+        for row in batch:
+            total_a = (total_a + _row_hash(tuple(row))) % mod
+        count_a += len(batch)
+    pg = raw.cursor()
+    pg.execute(
+        psycopg.sql.SQL("SELECT {} FROM {}").format(
+            psycopg.sql.SQL(", ").join(psycopg.sql.Identifier(c) for c in names),
             psycopg.sql.Identifier(table),
-            psycopg.sql.SQL(", ").join(psycopg.sql.Identifier(c) for c in order),
-        ),
-        (SAMPLE_ROWS,),
-    ).fetchall()
-    return _digest([tuple(r) for r in a]) == _digest([tuple(r) for r in b])
+        )
+    )
+    while batch := pg.fetchmany(BATCH):
+        for row in batch:
+            total_b = (total_b + _row_hash(tuple(row))) % mod
+        count_b += len(batch)
+    return count_a == count_b and total_a == total_b
 
 
 def table_counts(path: Path) -> dict[str, int]:

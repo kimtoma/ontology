@@ -324,9 +324,9 @@ def test_an_active_run_blocks_the_migration(populated, target):
 def test_a_failed_verification_leaves_the_target_untouched(populated, target, monkeypatch):
     from ontology.store import migrate
 
-    real = migrate._sample_equal
+    real = migrate._all_rows_equal
     monkeypatch.setattr(
-        migrate, "_sample_equal", lambda s, r, t, c: t != "chunks" and real(s, r, t, c)
+        migrate, "_all_rows_equal", lambda s, r, t, c: t != "chunks" and real(s, r, t, c)
     )
     with pytest.raises(MigrateError, match="chunks"):
         copy_store(populated.path, target)
@@ -390,3 +390,63 @@ def test_the_targets_own_key_survives_when_the_sqlite_home_has_none(tmp_path, ta
     made = node.shared_secret("internal_key")
     copy_store(empty.path, target)
     assert node.shared_secret("internal_key") == made
+
+
+# --- F15h: the whole table is verified, from one snapshot -----------------------------------
+
+
+def test_a_difference_beyond_the_first_200_rows_is_caught(populated, target, monkeypatch):
+    from ontology.store import migrate
+
+    accounts = Accounts(populated)
+    for i in range(300):
+        accounts.record("bulk", detail={"i": i})
+
+    def corrupt(raw, table):
+        if table == "audit_log":  # row ~250 only: a sample of 200 never saw it
+            raw.execute(
+                "UPDATE audit_log SET action = 'tampered' WHERE id = "
+                "(SELECT id FROM audit_log ORDER BY id OFFSET 250 LIMIT 1)"
+            )
+
+    monkeypatch.setattr(migrate, "_before_verify", corrupt)
+    with pytest.raises(MigrateError, match="verification failed"):
+        copy_store(populated.path, target)
+
+
+def test_a_table_with_nullable_columns_verifies(populated, target):
+    """The comparison does not depend on how either database orders NULLs or text."""
+    reports = copy_store(populated.path, target)
+    assert all(r.sample_ok for r in reports)
+
+
+def test_pk_ignores_partial_and_expression_unique_indexes(tmp_path):
+    import sqlite3
+
+    from ontology.store.migrate import _pk
+
+    conn = sqlite3.connect(tmp_path / "x.db")
+    conn.execute("CREATE TABLE t (a TEXT, b TEXT, c TEXT)")
+    conn.execute("CREATE UNIQUE INDEX p ON t (a) WHERE b IS NOT NULL")
+    conn.execute("CREATE UNIQUE INDEX e ON t (lower(b))")
+    assert _pk(conn, "t") == ["a", "b", "c"]  # neither identifies a row: every column
+    conn.execute("CREATE UNIQUE INDEX good ON t (c, b)")
+    assert _pk(conn, "t") == ["c", "b"]
+
+
+def test_the_source_is_read_in_one_snapshot(populated, target, monkeypatch):
+    """A writer that commits while the copy runs is not seen half-way."""
+    import sqlite3
+
+    from ontology.store import migrate
+
+    def writer(raw, table):
+        if table == PG_TABLE_ORDER[0]:
+            w = sqlite3.connect(populated.path, timeout=1)
+            w.execute("INSERT INTO audit_log (at, action) VALUES ('2026-01-01', 'late')")
+            w.commit()
+            w.close()
+
+    monkeypatch.setattr(migrate, "_before_verify", writer)
+    reports = copy_store(populated.path, target)
+    assert all(r.source_rows == r.target_rows and r.sample_ok for r in reports)

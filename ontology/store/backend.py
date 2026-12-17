@@ -20,6 +20,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -53,6 +54,13 @@ class StoreLocked(sqlite3.OperationalError):
 IntegrityError = (sqlite3.IntegrityError, pg_errors.IntegrityError)
 OperationalError = (sqlite3.OperationalError, pg_errors.OperationalError)
 DatabaseError = (sqlite3.Error, psycopg.Error)
+#: "the table or column is not there (yet)": SQLite says OperationalError, Postgres raises
+#: UndefinedTable / UndefinedColumn (ProgrammingError subclasses).
+MissingObject = (
+    sqlite3.OperationalError,
+    pg_errors.UndefinedTable,
+    pg_errors.UndefinedColumn,
+)
 
 
 def is_unique_violation(exc: BaseException) -> bool:
@@ -333,7 +341,10 @@ def insert_returning_id(conn: Any, sql: str, params: Any = ()) -> int:
     """Run an INSERT and return the new row's ``id``. SQLite: the plain statement and
     ``lastrowid`` (no ``RETURNING``, which needs SQLite 3.35); Postgres: ``RETURNING id``."""
     if getattr(conn, "dialect", "sqlite") == "postgres":
-        row = conn.execute(f"{sql.rstrip()} RETURNING id", params).fetchone()
+        text = sql.rstrip().rstrip(";").rstrip()
+        row = conn.execute(f"{text} RETURNING id", params).fetchone()
+        if row is None:
+            raise RuntimeError(f"the statement returned no row to read an id from: {text[:80]!r}")
         return int(row[0])
     cur = conn.execute(sql, params)
     return int(cur.lastrowid)
@@ -386,6 +397,32 @@ def _pool_for(conninfo: str, schema: str, size: int) -> Any:
         return pool
 
 
+#: The backends (instances) using each pool: closing one backend closes the shared pool only
+#: when no other live instance uses it.
+_POOL_USERS: dict[tuple[str, str], weakref.WeakSet[Any]] = {}
+
+#: The connection this thread holds, per (conninfo, schema): a pooled connection is shared by
+#: every backend instance of the same store, so is the nesting.
+_HELD = threading.local()
+
+
+class _Held:
+    """A connection a thread holds inside :meth:`PostgresBackend.conn` / ``immediate``;
+    *locked*: the store-wide advisory lock is held by its transaction."""
+
+    __slots__ = ("conn", "locked")
+
+    def __init__(self, conn: Any, locked: bool) -> None:
+        self.conn, self.locked = conn, locked
+
+
+def _held_map() -> dict[tuple[str, str], _Held]:
+    found = getattr(_HELD, "map", None)
+    if found is None:
+        found = _HELD.map = {}
+    return found
+
+
 def close_pools() -> None:
     with _POOLS_LOCK:
         pools = list(_POOLS.values())
@@ -420,9 +457,10 @@ class PostgresBackend:
             host=host, port=port, user=user, password=password, dbname=database
         )
         self._size = pool_size or int(os.environ.get("ONTOLOGY_STORE_POOL", "10") or 10)
+        self._key = (self._conninfo, schema)
         self.pool = _pool_for(self._conninfo, schema, self._size)
-        #: the connection this thread holds inside :meth:`immediate` (see :meth:`conn`)
-        self._held = threading.local()
+        with _POOLS_LOCK:
+            _POOL_USERS.setdefault(self._key, weakref.WeakSet()).add(self)
 
     @classmethod
     def from_settings(cls, settings: Settings, *, schema: str = PG_SCHEMA) -> PostgresBackend:
@@ -436,54 +474,97 @@ class PostgresBackend:
             pool_size=settings.store_pool,
         )
 
+    def _take_lock(self, raw: Any, timeout: float) -> None:
+        """The store-wide advisory lock for the rest of *raw*'s transaction; a wait past the
+        lock timeout raises ``LockNotAvailable``."""
+        raw.execute(
+            "SELECT set_config('lock_timeout', %s, true)", (f"{max(1, int(timeout * 1000))}ms",)
+        )
+        raw.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK_KEY,))
+
+    @staticmethod
+    def _locked_error(timeout: float) -> StoreLocked:
+        return StoreLocked(
+            f"the Ontology store is locked (write transaction) for more than "
+            f"{timeout:.0f}s: another node holds the store write lock; retry later or "
+            "raise ONTOLOGY_STORE_LOCK_TIMEOUT_S"
+        )
+
     @contextmanager
     def conn(self, state: _SessionState | None) -> Iterator[Any]:
         """One transaction per call (a pooled connection; never ``with conn:``, which
-        would close it). A thread inside :meth:`immediate` reuses the connection it holds
-        instead of taking a second one from the pool (with a small pool, every thread
-        holding one and waiting for another would wait for ever)."""
-        held = getattr(self._held, "conn", None)
+        would close it). A thread already inside :meth:`conn` / :meth:`immediate` of this
+        store (through any backend instance) reuses the connection it holds as a nested
+        unit -- a savepoint, so a nested unit that raises rolls back only itself, like
+        sqlite3's per-unit transactions -- instead of taking a second one from the pool (with
+        a small pool, every thread holding one and waiting for another would wait for ever)."""
+        held = _held_map().get(self._key)
         if held is not None:
-            yield held
+            with held.conn.savepoint():
+                yield held.conn
             return
         with self.pool.connection() as raw, raw.transaction():
-            yield PgConn(raw)
+            conn = PgConn(raw)
+            _held_map()[self._key] = _Held(conn, False)
+            try:
+                yield conn
+            finally:
+                _held_map().pop(self._key, None)
 
     @contextmanager
     def immediate(self, state: _SessionState | None) -> Iterator[Any]:
         """A transaction holding the store-wide advisory lock: check-then-write sequences
         are atomic across threads, processes and nodes. A wait past
-        ``ONTOLOGY_STORE_LOCK_TIMEOUT_S`` is a :class:`StoreLocked`."""
-        held = getattr(self._held, "conn", None)
-        if held is not None:  # nested: the advisory lock is already held by this transaction
-            yield held
-            return
+        ``ONTOLOGY_STORE_LOCK_TIMEOUT_S`` is a :class:`StoreLocked`. Nested in a unit this
+        thread already holds, it takes the lock on that same transaction (when it does not
+        hold it yet) and runs as a savepoint."""
         timeout = store_lock_timeout_s()
+        held = _held_map().get(self._key)
+        if held is not None:
+            if not held.locked:
+                try:
+                    with held.conn.savepoint():
+                        self._take_lock(held.conn._raw, timeout)
+                except pg_errors.LockNotAvailable as exc:
+                    raise self._locked_error(timeout) from exc
+                held.locked = True
+            with held.conn.savepoint():
+                yield held.conn
+            return
         try:
             with self.pool.connection() as raw, raw.transaction():
-                raw.execute(
-                    "SELECT set_config('lock_timeout', %s, true)", (f"{int(timeout * 1000)}ms",)
-                )
-                raw.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK_KEY,))
+                self._take_lock(raw, timeout)
                 conn = PgConn(raw)
-                self._held.conn = conn
+                _held_map()[self._key] = _Held(conn, True)
                 try:
                     yield conn
                 finally:
-                    self._held.conn = None
+                    _held_map().pop(self._key, None)
         except pg_errors.LockNotAvailable as exc:
-            raise StoreLocked(
-                f"the Ontology store is locked (write transaction) for more than "
-                f"{timeout:.0f}s: another node holds the store write lock; retry later or "
-                "raise ONTOLOGY_STORE_LOCK_TIMEOUT_S"
-            ) from exc
+            raise self._locked_error(timeout) from exc
 
     def migrate_baseline(self, *, default_project_id: str, now: str) -> int:
         """Create the v24 baseline once and bring it to the current version. Concurrent
         starters queue on an advisory lock; the later ones find the tables (and the version)
         and return. A store created at v24 migrates here too."""
         schema = psycopg.sql.Identifier(self.schema)
+        timeout = store_lock_timeout_s()
+        try:
+            return self._migrate_baseline(schema, default_project_id, now, timeout)
+        except pg_errors.LockNotAvailable as exc:
+            raise StoreLocked(
+                f"another node holds the store migration lock for more than {timeout:.0f}s; "
+                "retry later or raise ONTOLOGY_STORE_LOCK_TIMEOUT_S"
+            ) from exc
+
+    def _migrate_baseline(
+        self, schema: Any, default_project_id: str, now: str, timeout: float
+    ) -> int:
         with self.pool.connection() as raw, raw.transaction():
+            raw.execute(
+                "SELECT set_config('lock_timeout', %s, true)",
+                (f"{max(1, int(timeout * 1000))}ms",),
+            )
             raw.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATE_LOCK_KEY,))
             raw.execute(psycopg.sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(schema))
             have = raw.execute("SELECT to_regclass('schema_version')").fetchone()[0]  # type: ignore[index]
@@ -510,6 +591,11 @@ class PostgresBackend:
                     "VALUES ('default_project_slug_pending', '1') ON CONFLICT (key) DO NOTHING"
                 )
             version = raw.execute("SELECT max(version) FROM schema_version").fetchone()[0]  # type: ignore[index]
+            if version is None:
+                raise RuntimeError(
+                    f"the schema_version table of the store schema {self.schema!r} is empty: "
+                    "the baseline was never completed; drop the schema and start again"
+                )
             for target in sorted(PG_MIGRATIONS):
                 if target <= version:
                     continue
@@ -544,8 +630,17 @@ class PostgresBackend:
             )
 
     def close(self) -> None:
+        """Stop using the store. The pool is shared by every backend instance of the same
+        store, so it is closed only when no other live instance uses it (the rest wait for
+        :func:`close_pools` at exit)."""
         with _POOLS_LOCK:
-            pool = _POOLS.pop((self._conninfo, self.schema), None)
+            users = _POOL_USERS.get(self._key)
+            if users is not None:
+                users.discard(self)
+            if users:
+                return
+            _POOL_USERS.pop(self._key, None)
+            pool = _POOLS.pop(self._key, None)
         if pool is not None:
             pool.close()
 

@@ -33,6 +33,7 @@ from ontology.store.backend import (  # noqa: F401  (re-exported: tests import S
     Backend,
     DatabaseError,
     IntegrityError,
+    MissingObject,
     OperationalError,
     PostgresBackend,
     SqliteBackend,
@@ -1862,7 +1863,7 @@ class Store(SharedState):
                 row = conn.execute(
                     "SELECT value FROM store_meta WHERE key = ?", (META_DEFAULT_PROJECT,)
                 ).fetchone()
-        except OperationalError:  # a store held below v8 (tests)
+        except MissingObject:  # a store held below v8 (tests)
             return DEFAULT_PROJECT_ID
         return str(row[0]) if row else DEFAULT_PROJECT_ID
 
