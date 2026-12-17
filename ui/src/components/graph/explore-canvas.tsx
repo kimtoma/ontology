@@ -9,7 +9,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } fro
 
 import { geist, type GeistTheme, SANS_STACK } from "@/lib/geist-colors"
 import { graphColors } from "@/lib/graph-data"
-import { frameScene, type ExploreElement, type XY } from "@/lib/graph-explore"
+import { frameScene, ringSeed, type ExploreElement, type XY } from "@/lib/graph-explore"
 
 cytoscape.use(fcose)
 cytoscape.use(dagre)
@@ -114,7 +114,8 @@ function layoutOptions(name: "fcose" | "dagre", fresh: boolean, centerId: string
     return { name, rankDir: "BT", nodeSep: 24, rankSep: 80, fit: false, animate: false }
   }
   return {
-    name, quality: "default", randomize: fresh, animate: false, fit: false,
+    // never randomized: a new scene starts from ringSeed, a grown one from where it is
+    name, quality: "default", randomize: false, animate: false, fit: false,
     // a big scene packs tighter, so a fit keeps its labels readable; a small one spreads out
     nodeRepulsion: count > 40 ? 5000 : 12000, idealEdgeLength: count > 40 ? 55 : count > 15 ? 100 : 130,
     nodeSeparation: count > 40 ? 50 : 90, numIter: 2500,
@@ -177,15 +178,26 @@ export default function ExploreCanvas(props: ExploreCanvasProps) {
   useEffect(() => {
     const core = cy.current
     if (!core) return
-    const fresh = scene.current !== props.sceneKey
-    const first = scene.current === null
-    scene.current = props.sceneKey
     const old = new Map(core.nodes().map((n) => [n.id(), { ...n.position() }]))
+    // an empty canvas (the first scene, or a new Cytoscape instance) has nothing to grow from
+    const fresh = scene.current !== props.sceneKey || old.size === 0
+    const first = scene.current === null || old.size === 0
+    scene.current = props.sceneKey
     core.batch(() => {
       core.elements().remove()
       core.add(props.elements as ElementDefinition[])
       if (props.layout === "dagre") core.edges().addClass("tree")
-      if (!fresh) {
+      if (fresh) {
+        const center = core.getElementById(props.centerId)
+        const reached: { id: string; from?: string }[] = []
+        if (center.nonempty()) {
+          core.elements().bfs({ roots: center, visit: (v, _e, u) => { reached.push({ id: v.id(), from: u?.id() }) } })
+        }
+        const seen = new Set(reached.map((r) => r.id))
+        for (const n of core.nodes()) if (!seen.has(n.id())) reached.push({ id: n.id(), from: "" })
+        const at = ringSeed(reached)
+        for (const n of core.nodes()) n.position(at.get(n.id()) ?? { x: 0, y: 0 })
+      } else {
         for (const n of core.nodes()) {
           const p = old.get(n.id()) ?? n.neighborhood("node").map((m) => old.get(m.id())).find(Boolean)
           if (p) n.position({ x: p.x + (old.has(n.id()) ? 0 : Math.random() * 30 - 15), y: p.y + (old.has(n.id()) ? 0 : Math.random() * 30 - 15) })

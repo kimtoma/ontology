@@ -1,6 +1,6 @@
 import type { GraphEdgeJson, GraphJson, GraphNodeJson } from "@/lib/api"
 import {
-  adjacency, conceptDegree, DEFAULT_RELS, dimmedIds, FRAME_MARGIN, frameScene, GRAPH_VIEWS, explore, exploreElements, layoutFor, MORE_CAP, pickCenter,
+  adjacency, conceptDegree, DEFAULT_RELS, dimmedIds, FRAME_MARGIN, frameScene, GRAPH_VIEWS, explore, exploreElements, layoutFor, MORE_CAP, pickCenter, ringSeed,
   readGraphUrl, relKind, searchNodes, toggleKey, writeGraphUrl,
 } from "@/lib/graph-explore"
 import { buildGraph } from "@/lib/graph-data"
@@ -256,5 +256,26 @@ describe("frameScene", () => {
   it("leaves a hierarchy's shape alone", () => {
     const f = frameScene(round, "c", { w: 370, h: 700 }, { ...opts, stretch: false })
     expect(f.positions.get("n3")).toEqual(round.get("n3"))
+  })
+})
+
+describe("ringSeed", () => {
+  it("puts the center in the middle and its neighbours evenly around it, never on one line", () => {
+    const reached = [{ id: "c" }, ...Array.from({ length: 8 }, (_, i) => ({ id: `n${i}`, from: "c" })), { id: "m0", from: "n0" }, { id: "m1", from: "n0" }]
+    const at = ringSeed(reached)
+    expect(at.size).toBe(reached.length)
+    expect(at.get("c")).toEqual({ x: 0, y: 0 })
+    const xs = [...at.values()].map((p) => p.x), ys = [...at.values()].map((p) => p.y)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(300)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(300)
+    // no two nodes start on the same spot
+    expect(new Set([...at.values()].map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)).size).toBe(at.size)
+    // a second-step node starts further out than the node it hangs off
+    expect(Math.hypot(at.get("m0")!.x, at.get("m0")!.y)).toBeGreaterThan(Math.hypot(at.get("n0")!.x, at.get("n0")!.y))
+  })
+
+  it("places a node that nothing leads to on the first ring", () => {
+    const at = ringSeed([{ id: "c" }, { id: "a", from: "c" }, { id: "lost", from: "gone" }])
+    expect(Math.hypot(at.get("lost")!.x, at.get("lost")!.y)).toBeCloseTo(170)
   })
 })

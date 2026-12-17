@@ -44,7 +44,7 @@ export function layoutFor(rels: ReadonlySet<RelKind>): "dagre" | "fcose" {
 export interface XY { x: number; y: number }
 export interface Frame { positions: Map<string, XY>; zoom: number; pan: XY }
 /** room a node's label takes beyond its position, in model units (labels wrap at 140px) */
-export const FRAME_MARGIN = { x: 74, top: 22, bottom: 34 }
+export const FRAME_MARGIN = { x: 80, top: 22, bottom: 34 }
 
 /** Arrange laid-out positions so every node and label is inside a *w* x *h* canvas.
     With *stretch*, a force-directed scene (roughly round) is reshaped around its center
@@ -79,6 +79,34 @@ export function frameScene(
   const fx1 = f.x1 - FRAME_MARGIN.x, fx2 = f.x2 + FRAME_MARGIN.x, fy1 = f.y1 - FRAME_MARGIN.top, fy2 = f.y2 + FRAME_MARGIN.bottom
   const zoom = Math.max(opts.minZoom, Math.min(opts.maxZoom, w / (fx2 - fx1), h / (fy2 - fy1)))
   return { positions: out, zoom, pan: { x: box.w / 2 - zoom * (fx1 + fx2) / 2, y: box.h / 2 - zoom * (fy1 + fy2) / 2 } }
+}
+
+/** Starting positions for a new scene: the center in the middle, its neighbours evenly on a
+    ring around it, and every further node just outside the node it was reached from. The
+    force-directed layout then only refines this; started from random or spectral positions
+    it sometimes left a hub-and-spokes scene collapsed onto one line. *reached* lists each
+    node after the one it was reached from (breadth-first from the center, which has none). */
+export function ringSeed(reached: readonly { id: string; from?: string }[], ring = 170): Map<string, XY> {
+  const out = new Map<string, XY>(), angle = new Map<string, number>(), depth = new Map<string, number>()
+  const first = reached.filter((n) => n.from === undefined || !reached.some((m) => m.id === n.from))
+  const kids = new Map<string, string[]>()
+  for (const n of reached) if (!first.includes(n)) kids.set(n.from!, [...(kids.get(n.from!) ?? []), n.id])
+  const [center, ...loose] = first
+  if (!center) return out
+  out.set(center.id, { x: 0, y: 0 }); depth.set(center.id, 0)
+  const place = (id: string, a: number, d: number) => {
+    angle.set(id, a); depth.set(id, d); out.set(id, { x: Math.cos(a) * ring * d, y: Math.sin(a) * ring * d })
+  }
+  // the first ring, with anything unreachable sharing it
+  const ring1 = [...(kids.get(center.id) ?? []), ...loose.map((n) => n.id)]
+  ring1.forEach((id, i) => place(id, (2 * Math.PI * i) / ring1.length - Math.PI / 2, 1))
+  for (const n of reached) {
+    const mine = kids.get(n.id)
+    if (!mine || n.id === center.id || !angle.has(n.id)) continue
+    const a = angle.get(n.id)!, d = depth.get(n.id)!, spread = Math.min(Math.PI / 2, (2 * Math.PI) / Math.max(ring1.length, 1))
+    mine.forEach((id, i) => place(id, a + (mine.length === 1 ? 0 : (i / (mine.length - 1) - 0.5) * spread), d + 1))
+  }
+  return out
 }
 
 /* --- neighbourhood ----------------------------------------------------------------------- */
