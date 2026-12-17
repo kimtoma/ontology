@@ -1262,6 +1262,7 @@ def _execute(
     if first is not None:
         stale = [n for n in step_names[first + 1 :] if n in already]
         if stale:
+            _fence(ctx, f"reset of {', '.join(stale)}", log_path)  # a zombie resets nothing
             ctx.store.reset_steps(ctx.run.id, stale)
             logger.info("%s runs again: invalidated %s", step_names[first], ", ".join(stale))
             already = set(already) - set(stale)

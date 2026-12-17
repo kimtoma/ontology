@@ -31,6 +31,9 @@ from ontology.config import Settings
 from ontology.store.backend import Backend, backend_for
 from ontology.store.db import DEFAULT_PROJECT_ID, Run, Store, home_db_path
 
+#: The statuses that end a run.
+TERMINAL: tuple[str, ...] = ("succeeded", "failed", "cancelled")
+
 logger = logging.getLogger("ontology.engine.runner")
 
 RUN_KINDS: tuple[str, ...] = ("build", "export", "apply")
@@ -170,6 +173,10 @@ class TrackingStore(Store):
         self._cancelled = cancelled
         self._is_top = is_top
         self.run_id: str | None = None
+        #: shared mode: a terminal write of this process was applied / refused (the run was
+        #: reaped or taken over)
+        self.ended = False
+        self.lost = False
         #: the claimed row the job runs as (None: inline, the job creates its own)
         self.adopted: str | None = adopt
         self._adopt_pending = adopt
@@ -200,11 +207,19 @@ class TrackingStore(Store):
 
     def update_run(self, run_id: str, **kw: Any) -> bool:
         applied = super().update_run(run_id, **kw)
+        if self.shared and run_id == self.run_id and kw.get("status") in TERMINAL:
+            self.ended, self.lost = (True, self.lost) if applied else (self.ended, True)
         if kw.get("status") == "running":  # --resume reuses an earlier run row
             if self._adopt_pending == run_id:
                 self._adopt_pending = None
             self._seen(run_id)
         return applied
+
+    def finish_step(self, run_id: str, name: str, **kw: Any) -> bool:
+        written = super().finish_step(run_id, name, **kw)
+        if self.shared and not written and kw.get("fenced", True) and run_id == self.run_id:
+            self.lost = True
+        return written
 
     def start_step(self, run_id: str, name: str) -> None:
         if self._is_top(name) and self._cancelled():
@@ -258,14 +273,21 @@ class RunLogHandler(logging.Handler):
         finally:
             self.release()
 
-    def close(self) -> None:
+    def close(self, *, discard: bool = False) -> None:
+        """Close the sink, flushing what is still batched; with *discard* (the run was
+        reaped or taken over) the unflushed lines are dropped instead."""
         self.acquire()
         try:
             sink, self._sink = self._sink, None
+            if discard:
+                self._buffer.clear()
         finally:
             self.release()
         if sink is not None:
-            sink.close()  # flushes what is still batched
+            if discard and hasattr(sink, "discard"):
+                sink.discard()
+            else:
+                sink.close()
         super().close()
 
 
@@ -395,14 +417,34 @@ class JobRun:
                 exc_info=exc,
             )
         finally:
-            if after is not None and store.run_id:
+            lost = self._lost()
+            if lost:
+                logger.warning(
+                    "run %s no longer belongs to this process: no after-hook", store.run_id
+                )
+            if after is not None and store.run_id and not lost:
                 try:
                     after(store.run_id)
                 except Exception:  # noqa: BLE001 - a follow-up must never mask the run
                     logger.warning("after-run hook failed", exc_info=True)
             store.stop_run_heartbeat()  # the job ended, however: its runs stop beating
             logging.getLogger().removeHandler(self.handler)
-            self.handler.close()
+            self.handler.close(discard=lost)
+
+    def _lost(self) -> bool:
+        """Shared mode: was the run reaped or taken over (a write of ours was refused, or it
+        is no longer active and ours without our own end)? Fails closed on a store error."""
+        store = self.store
+        if not self._shared or not store.run_id:
+            return False
+        if store.lost:
+            return True
+        if store.ended:
+            return False
+        try:
+            return not store.run_still_mine(store.run_id)
+        except Exception:  # noqa: BLE001 - cannot prove the run is ours: write nothing
+            return True
 
     def _close_adopted(self, error: str) -> None:
         """A run the job left ``running`` after raising ends ``failed`` with *error*."""

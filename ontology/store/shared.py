@@ -407,14 +407,17 @@ class SharedState:
             rows = conn.execute(sql + " ORDER BY heartbeat_at, rowid", args).fetchall()
         return [_run(r) for r in rows]
 
-    def set_run_params(self, run_id: str, params: dict[str, Any]) -> None:
-        """Replace a run's params without touching its status, owner or cancel flag."""
-        import json
-
+    def set_run_params(self, run_id: str, params: dict[str, Any]) -> bool:
+        """Replace a run's params without touching its status, owner or cancel flag. Only
+        the owner of an active run writes them (a reaped or taken-over run changes nothing).
+        True when written."""
         with self._conn() as conn:  # type: ignore[attr-defined]
-            conn.execute(
-                "UPDATE runs SET params_json = ? WHERE id = ?",
-                (json.dumps(params, ensure_ascii=False, default=str), run_id),
+            return bool(
+                conn.execute(
+                    "UPDATE runs SET params_json = ? WHERE id = ? AND owner = ? "
+                    "AND status IN ('pending', 'running')",
+                    (json.dumps(params, ensure_ascii=False, default=str), run_id, self.owner_id),
+                ).rowcount
             )
 
     def worker_beat(self) -> None:

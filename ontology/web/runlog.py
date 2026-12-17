@@ -137,6 +137,7 @@ class StoreRunLogWriter:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self._discarded = False
         self._thread = threading.Thread(
             target=self._loop, name=f"ontology-runlog-{run_id}", daemon=True
         )
@@ -152,6 +153,8 @@ class StoreRunLogWriter:
 
     def _flush(self) -> bool:
         with self._lock:
+            if self._discarded:
+                return True
             batch, self._buffer = self._buffer, []
         if not batch:
             return True
@@ -171,6 +174,16 @@ class StoreRunLogWriter:
             self._wake.wait(FLUSH_EVERY_S)
             self._wake.clear()
             self._flush()
+
+    def discard(self) -> None:
+        """End without a last flush: the run was reaped or taken over, its unflushed lines
+        are not this process's to write (another owner's log of the same run continues)."""
+        with self._lock:
+            self._discarded = True
+            self._buffer = []
+        self._stop.set()
+        self._wake.set()
+        self._thread.join(timeout=10)
 
     def close(self) -> None:
         self._stop.set()

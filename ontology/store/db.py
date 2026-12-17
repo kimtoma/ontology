@@ -2886,11 +2886,17 @@ class Store(SharedState):
 
     def reset_steps(self, run_id: str, names: list[str]) -> None:
         """Mark *names* pending again (a resumed run invalidated them)."""
+        owned = (
+            " AND EXISTS (SELECT 1 FROM runs WHERE id = ? AND owner = ? "
+            "AND status IN ('pending', 'running'))"
+            if self.shared
+            else ""
+        )
         with self._conn() as conn:
             conn.executemany(
                 "UPDATE steps SET status = 'pending', started_at = NULL, finished_at = NULL "
-                "WHERE run_id = ? AND name = ?",
-                [(run_id, n) for n in names],
+                "WHERE run_id = ? AND name = ?" + owned,
+                [(run_id, n, *((run_id, self.owner_id) if self.shared else ())) for n in names],
             )
 
     def get_steps(self, run_id: str) -> list[Step]:
