@@ -292,3 +292,33 @@ def _settings_for_jobs():
     from ontology.config import Settings
 
     return Settings.from_env()
+
+
+# --- F2: a run that holds no lease keeps its own heartbeat --------------------------------
+
+
+def test_a_run_without_a_lease_is_not_reaped_while_its_process_is_alive(nodes, monkeypatch):
+    from ontology.store import shared
+
+    a, b = nodes
+    monkeypatch.setattr(shared, "RUN_HEARTBEAT_TTL_S", 0.9)
+    run = a.create_run(kind="ingest", source_id=None)  # no lease held anywhere
+    time.sleep(2.4)  # well past the TTL: only the run's own heartbeat keeps it fresh
+    assert b.reap_if_stale(run.id, "stale", ttl=0.9) is False
+    assert a.get_run(run.id).status == "running"
+    a.stop_run_heartbeat()  # the job ended without closing the row
+    time.sleep(1.3)
+    assert b.reap_if_stale(run.id, "stale", ttl=0.9) is True
+    assert a.get_run(run.id).status == "failed"
+
+
+def test_a_finished_run_stops_beating(nodes, monkeypatch):
+    from ontology.store import shared
+
+    a, _ = nodes
+    monkeypatch.setattr(shared, "RUN_HEARTBEAT_TTL_S", 0.6)
+    run = a.create_run(kind="ingest", source_id=None)
+    a.update_run(run.id, status="succeeded")
+    time.sleep(0.8)
+    assert a.__dict__["_beat_ids"] == set()
+    assert a.__dict__.get("_beat_thread") is None

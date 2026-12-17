@@ -125,6 +125,61 @@ class SharedState:
             ).rowcount
         return total
 
+    # --- the run's own heartbeat (independent of any lease) ------------------------------
+
+    def track_run(self, run_id: str) -> None:
+        """Keep *run_id*'s heartbeat fresh from a thread of its own until the run ends
+        (:meth:`untrack_run`, a terminal :meth:`update_run`, or :meth:`stop_run_heartbeat`).
+        A run may hold no lease (an ingest of an unregistered database), so the lease's
+        heartbeat thread cannot be what keeps it alive. A no-op outside shared mode."""
+        if not self.shared:
+            return
+        import threading
+
+        lock = self.__dict__.setdefault("_beat_lock", threading.Lock())
+        with lock:
+            ids = self.__dict__.setdefault("_beat_ids", set())
+            ids.add(run_id)
+            thread = self.__dict__.get("_beat_thread")
+            if thread is not None and thread.is_alive():
+                return
+            interval = RUN_HEARTBEAT_TTL_S / 3
+            thread = threading.Thread(
+                target=self._beat_runs, args=(interval,), name="ontology-run-heartbeat", daemon=True
+            )
+            self.__dict__["_beat_thread"] = thread
+            thread.start()
+
+    def untrack_run(self, run_id: str) -> None:
+        with self.__dict__.setdefault("_beat_lock", __import__("threading").Lock()):
+            self.__dict__.setdefault("_beat_ids", set()).discard(run_id)
+
+    def stop_run_heartbeat(self) -> None:
+        """Stop beating for every run of this handle (the job that owned them ended)."""
+        with self.__dict__.setdefault("_beat_lock", __import__("threading").Lock()):
+            self.__dict__.setdefault("_beat_ids", set()).clear()
+
+    def _beat_runs(self, interval: float) -> None:
+        import time
+
+        while True:
+            time.sleep(interval)
+            with self.__dict__["_beat_lock"]:
+                ids = sorted(self.__dict__["_beat_ids"])
+                if not ids:
+                    self.__dict__["_beat_thread"] = None
+                    return
+            try:
+                marks = ", ".join("?" for _ in ids)
+                with self._conn() as conn:  # type: ignore[attr-defined]
+                    conn.execute(
+                        f"UPDATE runs SET heartbeat_at = {DB_NOW_ISO} "
+                        f"WHERE owner = ? AND status IN {ACTIVE} AND id IN ({marks})",
+                        (self.owner_id, *ids),
+                    )
+            except Exception as exc:  # noqa: BLE001 - a busy store: the next beat retries
+                logger.warning("run heartbeat failed: %s", type(exc).__name__)
+
     def run_state(self, run_id: str) -> dict[str, Any] | None:
         """``owner``, ``status``, ``cancel_requested`` and ``age_s`` (seconds since the
         owner's last heartbeat, by the database clock) of a run; None when unknown."""

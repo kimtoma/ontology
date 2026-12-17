@@ -840,7 +840,7 @@ also runs a local service (for the engine's `/v1` and `/ingest` calls) and an en
 and sweeps stale runs on every cycle. `SIGTERM` sets a stop flag: the run ends `failed`
 (`worker_stopped`) at its next step boundary.
 
-**Fencing.** A run's owner heartbeats through the lease heartbeat thread. When the heartbeat
+**Fencing.** A run's owner heartbeats through the lease heartbeat thread, and every run also has a heartbeat thread of its own (started by `create_run`/a resumed `update_run`, stopped by a terminal status or when the job ends), so a run that holds no lease (an ingest of an unregistered database) is not reaped while alive. When the heartbeat
 is older than the TTL, any node may fail the run (`reap_if_stale`, one atomic statement; an
 owner that heartbeats right then keeps it). A process that was only paused and wakes up is
 stopped by the fence: before each step starts, before the final status and in `save_snapshot`

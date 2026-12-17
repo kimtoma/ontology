@@ -2489,6 +2489,8 @@ class Store(SharedState):
                     *((self.owner_id,) if self.shared else ()),
                 ),
             )
+        if status in ACTIVE_RUN_STATUSES:
+            self.track_run(run_id)
         return self.get_run(run_id)  # type: ignore[return-value]
 
     def get_run(self, run_id: str) -> Run | None:
@@ -2522,6 +2524,10 @@ class Store(SharedState):
                     "UPDATE runs SET params_json = ? WHERE id = ?",
                     (json.dumps(params, ensure_ascii=False, default=str), run_id),
                 )
+        if status in ACTIVE_RUN_STATUSES:
+            self.track_run(run_id)
+        else:
+            self.untrack_run(run_id)
 
     # --- ontology snapshots --------------------------------------------------------
 

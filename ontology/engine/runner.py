@@ -192,6 +192,7 @@ class TrackingStore(Store):
             if row is not None:
                 self.set_run_params(run_id, {**row.params, **(kw.get("params") or {})})
                 self._seen(run_id)
+                self.track_run(run_id)
                 return self.get_run(run_id)  # type: ignore[return-value]
         run = super().create_run(**kw)
         self._seen(run.id)
@@ -398,6 +399,7 @@ class JobRun:
                     after(store.run_id)
                 except Exception:  # noqa: BLE001 - a follow-up must never mask the run
                     logger.warning("after-run hook failed", exc_info=True)
+            store.stop_run_heartbeat()  # the job ended, however: its runs stop beating
             logging.getLogger().removeHandler(self.handler)
             self.handler.close()
 
