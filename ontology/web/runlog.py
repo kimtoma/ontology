@@ -33,6 +33,11 @@ logger = logging.getLogger("ontology.web.runlog")
 FLUSH_EVERY_S = 0.5
 FLUSH_LINES = 50
 DEFAULT_KEEP = 50
+#: The last row a store writer appends (after its final flush): a reader that has delivered
+#: everything up to it knows no line of the run is still on its way. Never shown.
+CLOSE_MARKER = "\x01log-closed"
+#: How long a reader waits for the marker of a finished run whose writer died.
+CLOSE_WAIT_S = 5.0
 
 
 def keep_runs() -> int:
@@ -52,6 +57,9 @@ class RunLogWriter(Protocol):
 
 
 class RunLogReader(Protocol):
+    #: has the writer said it wrote its last line? (a file is flushed per line: always)
+    closed: bool
+
     def read(self, final: bool = False) -> list[tuple[int, bytes]]:
         """New ``(event id, line)`` pairs since the last call (*final*: also a trailing
         partial line)."""
@@ -78,6 +86,8 @@ class FileRunLogWriter:
 
 class FileRunLogReader:
     """Tail a run's log file; an event id is the byte offset just after the line."""
+
+    closed = True
 
     def __init__(self, path: Path, offset: int = 0) -> None:
         self.path = path
@@ -171,6 +181,18 @@ class StoreRunLogWriter:
                 break
         else:
             logger.error("the last log lines of run %s could not be written", self.run_id)
+            self._prune()
+            return
+        with self._lock:
+            self._seq += 1
+            marker = (self._seq, self._now(), CLOSE_MARKER)
+        try:
+            self.store.append_run_logs(self.run_id, [marker])
+        except Exception as exc:  # noqa: BLE001 - a reader times out instead
+            logger.warning("closing the log of run %s failed: %s", self.run_id, exc)
+        self._prune()
+
+    def _prune(self) -> None:
         try:
             if self.project_id:
                 self.store.prune_run_logs(self.project_id, keep_runs())
@@ -183,14 +205,22 @@ class StoreRunLogReader:
 
     def __init__(self, store: Any, run_id: str, after: int = 0) -> None:
         self.store, self.run_id, self.after = store, run_id, max(0, after)
+        self.closed = False
+
+    # a marker is followed by more lines when the run was resumed: only a marker that is the
+    # last row read counts
 
     def read(self, final: bool = False) -> list[tuple[int, bytes]]:
         out: list[tuple[int, bytes]] = []
         while True:
             rows = self.store.read_run_logs(self.run_id, self.after, 1000)
             for seq, line in rows:
-                out.append((seq, line.encode("utf-8")))
                 self.after = seq
+                if line == CLOSE_MARKER:
+                    self.closed = True
+                    continue
+                self.closed = False
+                out.append((seq, line.encode("utf-8")))
             if len(rows) < 1000:
                 return out
 

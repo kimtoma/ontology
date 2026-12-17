@@ -801,7 +801,7 @@ With Postgres, several service processes (nodes) share one store. What lives whe
 | Owner and heartbeat of a run (`runs.owner`, `heartbeat_at`) | the store | `<host>:<pid>:<start uuid>`; heartbeats and every staleness decision use the DATABASE clock (`clock_timestamp()`), TTL 120 s (`RUN_HEARTBEAT_TTL_S`) |
 | Cancel request (`runs.cancel_requested`) | the store | any node sets it; the owner sees it at its next top-level step |
 | Leases (`source_leases`) and claims (upload, rename, delete, restart) | the store | the `*engine*` build gate, `*workspace*` and per-source leases; claims are leases with a heartbeat |
-| Run log | the store (`run_logs`) | `web/runlog.py`: batched writer, retention `ONTOLOGY_RUN_LOG_KEEP` (50 runs per project); SQLite mode keeps `<home>/logs/runs/<id>.log` |
+| Run log | the store (`run_logs`) | `web/runlog.py`: batched writer, a closing marker row after the last flush (a stream of a finished run ends once it has read it, or after 5 s when the writer died), retention `ONTOLOGY_RUN_LOG_KEEP` (50 runs per project); SQLite mode keeps `<home>/logs/runs/<id>.log` |
 | Failed-sign-in windows, SAML assertion replay | the store (`rate_windows`, `seen_tokens`) | the sign-in limiter's check-then-record is not atomic across nodes |
 | Internal key | the store (`store_meta`), cached 0600 in `run/internal.key` per node | every node derives the same local, engine and ingest keys |
 | Queued runs | the store (`runs.status = 'queued'`) | see below |

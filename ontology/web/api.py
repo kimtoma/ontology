@@ -2134,6 +2134,7 @@ async def _events(
     last_steps: dict[str, str] = {}
     last_progress: Any = None
     last_status: str | None = None
+    finished_at: float | None = None
 
     next_stale_check = 0.0
     view = api._view(view)
@@ -2195,8 +2196,18 @@ async def _events(
                     ensure_ascii=False,
                 ),
             }
-        if finished and not api.runs.is_managed(run_id):
-            # the run thread may have written its last lines after the read above
+        if not finished:
+            finished_at = None
+        elif finished_at is None:
+            finished_at = time.monotonic()
+        if (
+            finished
+            and not api.runs.is_managed(run_id)
+            and (log_reader.closed or time.monotonic() - (finished_at or 0) >= runlog.CLOSE_WAIT_S)
+        ):
+            # the run thread may have written its last lines after the read above; in the
+            # store a finished run's stream ends only once the writer's closing marker was
+            # read (or its writer is presumed dead after CLOSE_WAIT_S)
             for pos, raw in [] if redact else read_lines(final=True):
                 yield log_event(pos, raw)
             yield {"event": "end", "data": json.dumps({"status": last_status})}

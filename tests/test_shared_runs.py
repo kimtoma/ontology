@@ -322,3 +322,66 @@ def test_a_finished_run_stops_beating(nodes, monkeypatch):
     time.sleep(0.8)
     assert a.__dict__["_beat_ids"] == set()
     assert a.__dict__.get("_beat_thread") is None
+
+
+# --- F6: the stream ends only after the writer's last line -------------------------------
+
+
+def _log_events(api, run_id, view) -> list[tuple[str, str]]:
+    from ontology.web.api import _events
+
+    class _Request:
+        headers: dict = {}  # noqa: RUF012
+
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def go():
+        seen = []
+        gen = _events(api, run_id, _Request(), view)
+        try:
+            async with asyncio.timeout(20):
+                async for event in gen:
+                    seen.append((event["event"], event["data"]))
+                    if event["event"] == "end":
+                        break
+        finally:
+            await gen.aclose()
+        return seen
+
+    return asyncio.run(go())
+
+
+def test_the_last_log_lines_reach_a_stream_on_another_node(nodes, tmp_path, monkeypatch):
+    import threading
+
+    from ontology.web import runlog
+
+    a, b = nodes
+    monkeypatch.setattr(runlog, "FLUSH_EVERY_S", 30.0)  # only close() flushes
+    api = _fake_api(b, tmp_path)
+    run = a.create_run(kind="build", source_id=None)
+    writer = runlog.StoreRunLogWriter(a, run.id)
+    writer.write("first line")
+    writer.write("the last line")
+    a.update_run(run.id, status="succeeded")  # the row ends BEFORE the writer's final flush
+    closer = threading.Timer(0.8, writer.close)
+    closer.start()
+    seen = _log_events(api, run.id, b)
+    closer.join()
+    logs = [d for e, d in seen if e == "log"]
+    assert logs == ["first line", "the last line"]  # no marker leaks into the stream
+    assert seen[-1][0] == "end"
+
+
+def test_a_stream_gives_up_waiting_for_a_dead_writer(nodes, tmp_path, monkeypatch):
+    from ontology.web import runlog
+
+    a, b = nodes
+    monkeypatch.setattr(runlog, "CLOSE_WAIT_S", 0.5)
+    api = _fake_api(b, tmp_path)
+    run = a.create_run(kind="build", source_id=None)
+    a.append_run_logs(run.id, [(1, "t", "only line")])  # no marker: the writer died
+    a.update_run(run.id, status="failed")
+    seen = _log_events(api, run.id, b)
+    assert [d for e, d in seen if e == "log"] == ["only line"] and seen[-1][0] == "end"

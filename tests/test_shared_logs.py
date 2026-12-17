@@ -42,7 +42,8 @@ def _wait(predicate, seconds: float = 15.0) -> None:
 
 
 def _lines(store: Store, run_id: str) -> list[tuple[int, str]]:
-    return store.read_run_logs(run_id, 0, 10000)
+    """The lines of a run (the writer's closing marker row is not a line)."""
+    return [(n, t) for n, t in store.read_run_logs(run_id, 0, 10000) if t != runlog.CLOSE_MARKER]
 
 
 # --- the writer ------------------------------------------------------------------------
@@ -138,7 +139,8 @@ def test_a_resumed_run_continues_its_numbering(store):
     second = runlog.StoreRunLogWriter(store, run.id)
     second.write("c")
     second.close()
-    assert _lines(store, run.id) == [(1, "a"), (2, "b"), (3, "c")]
+    # numbering continues past the first writer's closing marker (seq 3)
+    assert _lines(store, run.id) == [(1, "a"), (2, "b"), (4, "c")]
 
 
 def test_the_newest_runs_keep_their_logs_and_project_delete_removes_them(store, monkeypatch):
@@ -238,7 +240,7 @@ def test_lines_of_a_run_on_a_reach_the_stream_of_b_in_order_without_duplicates(c
     assert [int(e["id"]) for e in again if e["event"] == "log"] == ids[3:]
     # the CLI reads the same lines through the same abstraction
     store = b.app.state.api.store
-    assert [t for _, t in store.read_run_logs(run_id)] == [e["data"] for e in logs]
+    assert [t for _, t in _lines(store, run_id)] == [e["data"] for e in logs]
     # A's node-local logs directory holds no per-run file: the store is the log
     assert not list((a.settings.logs_dir / "runs").glob("*.log"))
 
