@@ -614,8 +614,18 @@ uv run onto up
 ```
 
 The SQLite file is left untouched: it is the way back (set `ONTOLOGY_STORE=sqlite` again; what
-was done on Postgres since is not copied back). Move the existing `uploads/` and `exports/` into
-the shared directory yourself.
+was done on Postgres since is not copied back).
+
+**Every node must mount the shared directory.** It can be mounted at any path, on each node
+separately: an uploaded source records its files relative to the uploads directory (`uploads/`
+under `ONTOLOGY_SHARED_DIR`), so the stored absolute path is not used once it lies under a known
+uploads root (the old `<home>/uploads` or the current one). Move the existing folders there
+yourself; `onto store migrate --to postgres --shared-dir /mnt/ontology` prints the exact commands
+(`mkdir -p` and `cp -a` for `uploads/`, `exports/` and `reports/`) and how many uploaded sources
+still have no files there; it moves nothing. Afterwards run
+`ONTOLOGY_STORE=postgres ONTOLOGY_SHARED_DIR=/mnt/ontology onto doctor`: the "shared dir" check
+fails and names every uploaded source whose files are missing. A source added by path (not
+uploaded) keeps its absolute path, which must exist on every node.
 
 **Starting the nodes.** On an API node: `onto up --role api` (service and engine backend). On the
 worker node: `onto up --role worker` (the service on 127.0.0.1, which the engine's `/v1` and

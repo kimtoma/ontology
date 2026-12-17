@@ -2866,6 +2866,7 @@ store_app = typer.Typer(help=msg("help.store"), no_args_is_help=True)
 def store_migrate(
     to: str = typer.Option(..., "--to", help=msg("help.store.to")),
     yes: bool = typer.Option(False, "--yes", help=msg("help.store.yes")),
+    shared_dir: Path | None = typer.Option(None, "--shared-dir", help=msg("help.store.shared_dir")),
     as_json: bool = _JSON,
 ) -> None:
     """Copy the SQLite store into the (empty) Postgres store, in one transaction."""
@@ -2915,8 +2916,16 @@ def store_migrate(
         }
         for r in reports
     ]
+    commands, pending = _shared_dir_plan(settings, path, shared_dir) if shared_dir else ([], [])
     if as_json:
-        _json({"tables": rows, "rows": sum(r["sqlite"] for r in rows), "target": target})
+        out: dict[str, Any] = {
+            "tables": rows,
+            "rows": sum(r["sqlite"] for r in rows),
+            "target": target,
+        }
+        if shared_dir:
+            out.update(commands=commands, missing_uploads=pending)
+        _json(out)
         return
     typer.echo(
         base._table(
@@ -2925,6 +2934,44 @@ def store_migrate(
         )
     )
     typer.echo(msg("ops.store_migrate_done", rows=sum(r["sqlite"] for r in rows), target=target))
+    if shared_dir:
+        typer.echo(msg("ops.store_migrate_shared", shared=shared_dir))
+        for line in commands:
+            typer.echo(f"  {line}")
+        if pending:
+            typer.echo(msg("ops.store_migrate_pending", count=len(pending)))
+        typer.echo(msg("ops.store_migrate_verify", shared=shared_dir))
+
+
+def _shared_dir_plan(
+    settings: Any, sqlite_path: Path, shared_dir: Path
+) -> tuple[list[str], list[str]]:
+    """The commands that move uploads/exports/reports into *shared_dir*, and the upload-backed
+    sources whose files are not under ``<shared_dir>/uploads`` yet (``uploads.py``)."""
+    import dataclasses
+    import shlex
+
+    from ontology.store.db import Store
+    from ontology.uploads import missing_uploads
+
+    target = Path(shared_dir).expanduser()
+    sources = {
+        "uploads": Path(settings.uploads_dir),
+        "exports": Path(settings.exports_dir),
+        "reports": Path(settings.reports_dir),
+    }
+    commands = [
+        f"mkdir -p {shlex.quote(str(target / name))} && "
+        f"cp -a {shlex.quote(str(src))}/. {shlex.quote(str(target / name))}/"
+        for name, src in sources.items()
+        if src.is_dir() and src.resolve() != (target / name).resolve()
+    ]
+    probe = dataclasses.replace(settings, shared_dir=target)
+    try:
+        pending = [f"{slug}/{name}" for slug, name, _ in missing_uploads(Store(sqlite_path), probe)]
+    except Exception:  # noqa: BLE001 - the plan is advice; the doctor check is the verdict
+        pending = []
+    return commands, pending
 
 
 def register(app: typer.Typer, source_app: typer.Typer) -> None:

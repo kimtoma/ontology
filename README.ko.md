@@ -574,7 +574,17 @@ uv run onto up
 ```
 
 SQLite 파일은 그대로 남으며 되돌아갈 길이 됩니다(`ONTOLOGY_STORE=sqlite`로 되돌림. 그동안 Postgres에서
-한 작업은 다시 복사되지 않습니다). 기존 `uploads/`와 `exports/`는 공유 디렉터리로 직접 옮기세요.
+한 작업은 다시 복사되지 않습니다).
+
+**모든 노드가 공유 디렉터리를 마운트해야 합니다.** 노드마다 마운트 경로는 달라도 됩니다. 업로드한 소스는
+파일 위치를 업로드 디렉터리(`ONTOLOGY_SHARED_DIR` 아래 `uploads/`) 기준 상대 경로로도 기록하므로, 저장된
+절대 경로가 알려진 업로드 루트(이전 `<홈>/uploads` 또는 현재 것) 아래에 있으면 그 경로는 쓰지 않습니다.
+기존 폴더는 직접 옮기세요. `onto store migrate --to postgres --shared-dir /mnt/ontology`는 `uploads/`,
+`exports/`, `reports/`를 복사하는 정확한 명령(`mkdir -p`, `cp -a`)과 아직 파일이 없는 업로드 소스의 수를
+출력할 뿐 아무것도 옮기지 않습니다. 옮긴 뒤
+`ONTOLOGY_STORE=postgres ONTOLOGY_SHARED_DIR=/mnt/ontology onto doctor`를 실행하세요. 파일이 없는 업로드
+소스가 있으면 "shared dir" 점검이 FAIL로 그 소스 이름을 알려 줍니다. 경로로 추가한(업로드가 아닌) 소스는
+절대 경로를 그대로 쓰므로 모든 노드에 그 경로가 있어야 합니다.
 
 **노드 시작하기.** API 노드: `onto up --role api`(서비스와 엔진 백엔드). 워커 노드: `onto up --role worker`
 (엔진의 `/v1`·`/ingest` 호출에 필요한 127.0.0.1 서비스, 엔진 백엔드, 그리고 `onto worker`). `--role`을

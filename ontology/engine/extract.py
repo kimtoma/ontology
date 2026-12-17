@@ -56,6 +56,7 @@ from ontology.unstructured.extractor import (
 )
 from ontology.unstructured.report import display_path
 from ontology.unstructured.schemas import ValidatedExtraction, reverify
+from ontology.uploads import upload_marker
 
 logger = logging.getLogger("ontology.jobs")
 
@@ -907,17 +908,22 @@ def ensure_documents_source(
     return _documents_source(scoped(store), name, target, recursive)
 
 
-def documents_target(source: Source) -> tuple[Path, bool]:
-    """``(path, recursive)`` recorded on a documents source by the last extract/add."""
+def documents_target(source: Source, settings: Settings | None = None) -> tuple[Path, bool]:
+    """``(path, recursive)`` recorded on a documents source by the last extract/add (an
+    upload is looked up under the current uploads directory)."""
+    from ontology.uploads import resolve_upload_path
+
     data = json.loads(source.locator)
-    return Path(data["path"]), bool(data.get("recursive"))
+    return resolve_upload_path(settings, data), bool(data.get("recursive"))
 
 
 def _documents_source(store: Store, name: str, target: Path, recursive: bool) -> Source:
     validate_documents_source_name(name)
-    locator = json.dumps(
-        {"path": str(target.resolve()), "recursive": recursive}, ensure_ascii=False
-    )
+    entry: dict[str, Any] = {"path": str(target.resolve()), "recursive": recursive}
+    marker = upload_marker(None, target)
+    if marker:
+        entry["upload"] = marker
+    locator = json.dumps(entry, ensure_ascii=False)
     source = store.get_source(name)
     if source is None:
         return store.add_source(name=name, kind="documents", locator=locator)

@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from ontology.config import Settings, source_database_name, source_name_max_len
 from ontology.store.db import ProjectStore, Source, Store, root_store, scoped
 from ontology.structured.loaders import discover_files
+from ontology.uploads import upload_marker
 
 SOURCE_NAME_RE = re.compile(r"^[a-z0-9_]+$")
 #: Upstream's connection-string factory requires a non-empty password
@@ -396,9 +397,13 @@ class FilesLocator:
         return discover_files(Path(self.path), recursive=self.recursive)
 
 
-def files_locator(source: Source) -> FilesLocator:
+def files_locator(source: Source, settings: Any = None) -> FilesLocator:
+    from ontology.uploads import resolve_upload_path
+
     data = json.loads(source.locator)
-    return FilesLocator(path=data["path"], recursive=bool(data.get("recursive")))
+    return FilesLocator(
+        path=str(resolve_upload_path(settings, data)), recursive=bool(data.get("recursive"))
+    )
 
 
 def catalog_database_name(source: Source) -> str:
@@ -456,7 +461,11 @@ def add_source(
         files = discover_files(path, recursive=recursive)  # raises LoadError
         if not files:
             raise SourceError(f"no supported files in {path}")
-        locator = json.dumps({"path": str(path), "recursive": recursive}, ensure_ascii=False)
+        entry: dict[str, Any] = {"path": str(path), "recursive": recursive}
+        marker = upload_marker(None, path)
+        if marker:
+            entry["upload"] = marker
+        locator = json.dumps(entry, ensure_ascii=False)
         pg_database: str | None = pg_database_for(name, slug)
         db_name = pg_database
     elif kind == "database":

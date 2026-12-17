@@ -470,10 +470,11 @@ def _store_kind(kind: str) -> str:
 
 
 def _registered_path(source: Any) -> Path | None:
-    import json
 
     try:
-        return Path(json.loads(source.locator)["path"]).resolve()
+        from ontology.uploads import resolve_upload_path
+
+        return resolve_upload_path(None, source.locator).resolve()
     except (ValueError, KeyError, TypeError):
         return None
 

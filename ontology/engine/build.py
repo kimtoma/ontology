@@ -352,7 +352,7 @@ class _Build:
         from ontology.unstructured.extractor import workers_default
 
         source = self.fresh(source)
-        target, recursive = extract_job.documents_target(source)
+        target, recursive = extract_job.documents_target(source, self.settings)
         return extract_job._ExtractCtx(
             settings=self.settings,
             store=self.store,

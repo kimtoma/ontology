@@ -515,7 +515,7 @@ def _invalidate_semantic(
 def _step_load(ctx: _Ctx) -> dict[str, Any]:
     from ontology.structured.loaders import load_files_to_postgres
 
-    files = pipeline.files_locator(ctx.source).files()
+    files = pipeline.files_locator(ctx.source, ctx.settings).files()
     invalidated: dict[str, Any] = {}
     sampled: dict[str, tuple[list[str], list[tuple]]] = {}
     extra: dict[str, Any] = {}

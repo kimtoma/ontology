@@ -806,7 +806,7 @@ With Postgres, several service processes (nodes) share one store. What lives whe
 | Internal key | the store (`store_meta`), cached 0600 in `run/internal.key` per node | every node derives the same local, engine and ingest keys |
 | Queued runs | the store (`runs.status = 'queued'`) | see below |
 | Worker liveness | `store_meta` key `worker:last_seen` | read by `onto doctor` |
-| Uploads, exports, reports | the shared directory (`ONTOLOGY_SHARED_DIR`) | a POSIX file system every node mounts |
+| Uploads, exports, reports | the shared directory (`ONTOLOGY_SHARED_DIR`) | a POSIX file system every node mounts (uploaded sources record `upload`, a path relative to `uploads/`, resolved at read time by `ontology/uploads.py`) |
 | `run/` (pid files, grade-scope and cache-bypass markers), `logs/`, `cache/` (`llm.db`), kordoc and tokenizer files, `.env` | the node's own home | the markers that decide model routing stay with the process that opened the scope, so an expired heartbeat can never lower a grade |
 | Model and concept indexes, JWKS and playground index caches, thread locks, agent and claim-check rate limits, the playground busy slot | per process | efficiency or per-node limits only |
 | Settings | each node's `.env` | the Settings page is read-only in shared mode (409 `managed_settings`) |

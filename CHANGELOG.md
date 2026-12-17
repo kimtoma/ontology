@@ -20,7 +20,10 @@ behaviour).
   waiting run per project) for `onto worker`, which takes the engine gate and runs them through
   the same runner the inline mode uses; `onto build` queues and follows the run (`--local` runs
   it in place), `onto up --role api|worker|all` starts the right processes, and `onto doctor`
-  warns when no worker has reported. See "Running on several nodes" in the README.
+  warns when no worker has reported. Uploaded sources record their files relative to the uploads
+  directory, so moving it (e.g. into the shared directory) needs no store rewrite;
+  `onto store migrate --shared-dir DIR` prints the move commands and `onto doctor` fails naming
+  any upload whose files are missing. See "Running on several nodes" in the README.
 - **Data grades** (schema v19): `ONTOLOGY_DATA_GRADES=1` labels every source Public, Internal,
   Confidential or Restricted (`O`, `S`, `C`, `R`; 공개, 내부, 대외비, 극비). Each build checks
   files (column names and a sample of values), databases (column names only, no rows) and

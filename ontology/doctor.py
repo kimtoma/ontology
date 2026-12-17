@@ -783,6 +783,24 @@ def check_shared_dir(settings: Settings) -> Check | None:
             f"{shared} is not writable: {exc.strerror or type(exc).__name__}",
             f"fix the permissions of {shared}",
         )
+    try:
+        from ontology.store.db import Store
+        from ontology.uploads import missing_uploads
+
+        missing = missing_uploads(Store.for_settings(settings), settings)
+    except Exception:  # noqa: BLE001 - an unreachable store is reported by the store check
+        missing = []
+    if missing:
+        names = ", ".join(f"{slug}/{name} ({path})" for slug, name, path in missing[:10])
+        more = f" (+{len(missing) - 10} more)" if len(missing) > 10 else ""
+        return Check(
+            "shared dir",
+            "FAIL",
+            f"{len(missing)} uploaded source(s) have no files under {shared / 'uploads'}: "
+            f"{names}{more}",
+            f"copy the old uploads/ folder into {shared / 'uploads'} "
+            "(`onto store migrate --to postgres --shared-dir DIR` prints the commands)",
+        )
     return Check("shared dir", "OK", f"{shared} (uploads, exports, reports)")
 
 

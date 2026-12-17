@@ -39,6 +39,7 @@ from ontology import __version__, grades
 from ontology.config import LOCAL_HOSTS, Settings, host_name
 from ontology.engine.export_job import project_exports_dir
 from ontology.store.db import ACTIVE_RUN_STATUSES, ProjectStore, Run, Source, Store
+from ontology.uploads import resolve_upload_path
 from ontology.web.projects import (
     ProjectContext,
     content_redacted,
@@ -465,7 +466,7 @@ class Api:
         if source.kind == "database":
             return False
         try:
-            path = Path(json.loads(source.locator)["path"]).resolve()
+            path = resolve_upload_path(self.settings, source.locator).resolve()
         except (ValueError, KeyError, TypeError):
             return False
         return path == (self.uploads_root(project) / source.name).resolve()
