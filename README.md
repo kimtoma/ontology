@@ -593,7 +593,9 @@ turn, across all projects.
 ```
 
 Each node keeps its own home (`ONTOLOGY_HOME`) for what must stay local: `run/` (pid files and
-the markers that decide model routing by data grade), `logs/` and `cache/`.
+the markers that decide model routing by data grade), `logs/` and `cache/`. Nodes on ONE host
+need a different `ONTOLOGY_HOME`, `ONTOLOGY_PORT` and `BACKEND_PORT` each, or the second `onto up`
+fails with "port 3101 is already in use".
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -603,9 +605,12 @@ the markers that decide model routing by data grade), `logs/` and `cache/`.
 | `ONTOLOGY_RUN_MODE` | `inline` | `inline`: a build, export or apply runs in a thread of the service (as always). `queue`: it is queued in the store and `onto worker` runs it; needs `ONTOLOGY_STORE=postgres`. |
 | `ONTOLOGY_RUN_LOG_KEEP` | `50` | Runs per project that keep their logs (in the store, so any node shows them). |
 
-**Moving an existing installation.** Stop it, copy the store, set the variables, start:
+**Moving an existing installation.** Upgrade the code, run `onto doctor` once (it migrates the
+SQLite store to the current schema; `onto store migrate` refuses an older one), stop the
+services, copy the store, set the variables, start:
 
 ```bash
+uv run onto doctor                          # once, after upgrading the code
 uv run onto down
 uv run onto store migrate --to postgres     # copies ontology.db into the onto_store schema
 # .env of every node: ONTOLOGY_STORE=postgres, ONTOLOGY_SHARED_DIR=/mnt/ontology,
@@ -647,8 +652,9 @@ until it has run or been cancelled. `onto build` queues the build and follows it
 the oldest queued run; when the engine is busy it claims nothing and tries again.
 `onto worker --once` runs at most one run and exits; `--poll SECONDS` sets how often it looks.
 `SIGTERM` finishes the current step, marks the run `failed` with `worker_stopped` and exits 0.
-If a worker dies, its run's heartbeat stops and after two minutes any node marks the run
-`failed`; nothing restarts it. Continue it with `onto build --resume` (or the UI's resume),
+If a worker dies, its run's heartbeat stops and every service process sweeps stale runs every
+30 seconds, so within about two and a half minutes (120 s heartbeat TTL plus the sweep) any node
+marks the run `failed`; nothing restarts it. Continue it with `onto build --resume` (or the UI's resume),
 which queues it again.
 
 **The load balancer** forwards requests with a local `Host`, exactly like a gateway in front of

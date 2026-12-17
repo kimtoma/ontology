@@ -553,7 +553,9 @@ Ontology는 토크나이저 표를 내려받기 전에 `<home>/tiktoken`에서 �
 ```
 
 노드마다 자기 홈(`ONTOLOGY_HOME`)을 두고, 로컬에 남아야 하는 것은 거기에 둡니다: `run/`(pid 파일과
-데이터 등급별 모델 라우팅을 결정하는 표식), `logs/`, `cache/`.
+데이터 등급별 모델 라우팅을 결정하는 표식), `logs/`, `cache/`. 한 호스트에 노드를 여러 개 두면 노드마다 `ONTOLOGY_HOME`, `ONTOLOGY_PORT`,
+`BACKEND_PORT`를 모두 다르게 해야 하며, 그렇지 않으면 두 번째 `onto up`이 "port 3101 is already in use"로
+실패합니다.
 
 | 설정 | 기본값 | 의미 |
 |---|---|---|
@@ -563,9 +565,12 @@ Ontology는 토크나이저 표를 내려받기 전에 `<home>/tiktoken`에서 �
 | `ONTOLOGY_RUN_MODE` | `inline` | `inline`: 빌드·내보내기·적용을 서비스의 스레드에서 실행(지금까지와 같음). `queue`: 저장소의 대기열에 넣고 `onto worker`가 실행. `ONTOLOGY_STORE=postgres`가 필요합니다. |
 | `ONTOLOGY_RUN_LOG_KEEP` | `50` | 로그를 보관하는 프로젝트당 실행 수(저장소에 보관하므로 어느 노드에서나 보입니다). |
 
-**기존 설치 옮기기.** 서비스를 멈추고, 저장소를 복사하고, 변수를 설정한 뒤 시작합니다.
+**기존 설치 옮기기.** 코드를 업그레이드하고 `onto doctor`를 한 번 실행한 뒤(SQLite 저장소를 현재 스키마로
+마이그레이션하며, 더 오래된 스키마는 `onto store migrate`가 거부합니다) 서비스를 멈추고, 저장소를 복사하고,
+변수를 설정한 뒤 시작합니다.
 
 ```bash
+uv run onto doctor                          # 코드 업그레이드 후 한 번
 uv run onto down
 uv run onto store migrate --to postgres     # ontology.db를 onto_store 스키마로 복사
 # 모든 노드의 .env: ONTOLOGY_STORE=postgres, ONTOLOGY_SHARED_DIR=/mnt/ontology,
@@ -603,7 +608,8 @@ SQLite 파일은 그대로 남으며 되돌아갈 길이 됩니다(`ONTOLOGY_STO
 가장 오래된 대기 실행을 가져갑니다. 엔진이 바쁘면 아무것도 가져가지 않고 다시 시도합니다.
 `onto worker --once`는 최대 한 건만 실행하고 끝나며, `--poll 초`는 대기열을 확인하는 간격입니다. `SIGTERM`은
 현재 단계를 마치고 실행을 `worker_stopped`로 `failed` 처리한 뒤 종료 코드 0으로 끝납니다. 워커가 죽으면 그
-실행의 하트비트가 멈추고 2분 뒤 어느 노드든 그 실행을 `failed`로 표시합니다. 자동으로 다시 시작되지는 않으며,
+실행의 하트비트가 멈추고, 모든 서비스 프로세스가 30초마다 오래된 실행을 정리하므로 약 2분 30초 안에(하트비트
+TTL 120초와 정리 주기) 어느 노드든 그 실행을 `failed`로 표시합니다. 자동으로 다시 시작되지는 않으며,
 `onto build --resume`(또는 UI의 이어서 빌드)로 이어가면 다시 대기열에 들어갑니다.
 
 **로드밸런서**는 단일 노드 앞의 게이트웨이와 똑같이 로컬 `Host`로 요청을 전달해야 합니다. [게이트웨이
