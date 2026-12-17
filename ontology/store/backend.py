@@ -329,6 +329,16 @@ class PgConn:
         return self._raw.transaction()
 
 
+def insert_returning_id(conn: Any, sql: str, params: Any = ()) -> int:
+    """Run an INSERT and return the new row's ``id``. SQLite: the plain statement and
+    ``lastrowid`` (no ``RETURNING``, which needs SQLite 3.35); Postgres: ``RETURNING id``."""
+    if getattr(conn, "dialect", "sqlite") == "postgres":
+        row = conn.execute(f"{sql.rstrip()} RETURNING id", params).fetchone()
+        return int(row[0])
+    cur = conn.execute(sql, params)
+    return int(cur.lastrowid)
+
+
 @contextmanager
 def savepoint(conn: Any) -> Iterator[None]:
     """A nested unit inside a transaction that can fail without poisoning the outer one

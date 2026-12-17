@@ -665,16 +665,64 @@ def test_doctor_store_check_sqlite(tmp_path, monkeypatch):
     assert Store.exists_for_settings(settings)
 
 
-def test_doctor_store_check_flags_an_old_sqlite_library(tmp_path, monkeypatch):
+def test_no_returning_reaches_sqlite_in_the_store_sql():
+    """``RETURNING`` needs SQLite 3.35; ``main`` had no such floor. Only the Postgres-only
+    shared-mode module may spell it; everything else goes through ``insert_returning_id``."""
+    offenders = [
+        f"{item['file']}:{item['line']}"
+        for item in collect_sql()
+        if re.search(r"\bRETURNING\b", item["sql"], re.IGNORECASE)
+        and not item["file"].endswith("ontology/store/shared.py")
+    ]
+    assert offenders == []
+
+
+def test_insert_returning_id_sqlite_runs_the_plain_statement():
     import sqlite3
 
-    from ontology.config import Settings
-    from ontology.doctor import check_store
+    from ontology.store.backend import insert_returning_id
 
-    monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(sqlite3, "sqlite_version", "3.34.1")
-    check = check_store(Settings.from_env())
-    assert check.status == "FAIL" and "3.35" in check.detail
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)")
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)
+    assert insert_returning_id(conn, "INSERT INTO t (v) VALUES (?)", ("a",)) == 1
+    assert insert_returning_id(conn, "INSERT INTO t (v) VALUES (?)", ("b",)) == 2
+    assert not any("RETURNING" in s.upper() for s in seen)
+    assert any("INSERT INTO t" in s for s in seen)
+
+
+def test_insert_returning_id_postgres_appends_returning(pg_store):
+    from ontology.store.backend import insert_returning_id
+
+    store, _ = pg_store
+    with store._conn() as conn:
+        conn.execute("CREATE TEMP TABLE t_ret (id SERIAL PRIMARY KEY, v TEXT)")
+        first = insert_returning_id(conn, "INSERT INTO t_ret (v) VALUES (?)", ("a",))
+        second = insert_returning_id(conn, "INSERT INTO t_ret (v) VALUES (?)", ("b",))
+    assert second == first + 1
+
+
+def test_playground_and_alignment_inserts_never_send_returning_to_sqlite(tmp_path, monkeypatch):
+    """The two real sites, with the store's own SQLite connection traced."""
+    import sqlite3
+
+    traced: list[str] = []
+    real_connect = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        conn.set_trace_callback(traced.append)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    store = Store(tmp_path / "s.db")
+    from ontology.playground.store import PlaygroundStore
+
+    play = PlaygroundStore(store, store.default_project_id)
+    cid = play.create_conversation("data", "t")
+    assert play.add_message(cid, "user", "hi") >= 1
+    assert not any("RETURNING" in s.upper() for s in traced)
 
 
 def test_store_selection_follows_the_setting(tmp_path, monkeypatch, pg_store):

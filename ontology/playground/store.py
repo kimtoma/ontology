@@ -14,6 +14,7 @@ from array import array
 from dataclasses import dataclass
 from typing import Any
 
+from ontology.store.backend import insert_returning_id
 from ontology.store.db import Store, now_iso
 
 #: newest conversations kept per owner in a project (older ones pruned on insert)
@@ -308,10 +309,11 @@ class PlaygroundStore:
                 (conversation_id, self.project_id),
             ).fetchone():
                 raise KeyError(f"no conversation {conversation_id!r} in this project")
-            new_id = conn.execute(
+            new_id = insert_returning_id(
+                conn,
                 "INSERT INTO playground_messages (conversation_id, role, content, "
                 "retrieved_json, citations_json, provider, model, incomplete, created_at, "
-                "mode, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "mode, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     conversation_id,
                     role,
@@ -325,7 +327,7 @@ class PlaygroundStore:
                     mode,
                     _dumps(payload or {}),
                 ),
-            ).fetchall()[0][0]
+            )
             conn.execute(
                 "UPDATE playground_conversations SET updated_at = ? WHERE id = ?",
                 (stamp, conversation_id),

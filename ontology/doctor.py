@@ -670,13 +670,9 @@ def project_summary(settings: Settings) -> str | None:
     return text + (f" (+{archived} archived)" if archived else "")
 
 
-#: The SQLite library version the store's SQL needs (``INSERT ... RETURNING``).
-SQLITE_MIN_VERSION = (3, 35, 0)
-
-
 def check_store(settings: Settings) -> Check:
     """Which store this installation uses (``ONTOLOGY_STORE``), whether it is reachable and
-    its schema version; for SQLite also that the library is new enough for ``RETURNING``."""
+    its schema version."""
     import sqlite3
 
     from ontology.store.backend import PostgresBackend, backend_for
@@ -705,15 +701,6 @@ def check_store(settings: Settings) -> Check:
                 "start Postgres, e.g. `docker compose up -d`, or unset ONTOLOGY_STORE",
             )
         return Check("store", "OK", f"{target}, schema v{version}")
-    have = tuple(int(p) for p in sqlite3.sqlite_version.split(".")[:3])
-    if have < SQLITE_MIN_VERSION:
-        need = ".".join(map(str, SQLITE_MIN_VERSION))
-        return Check(
-            "store",
-            "FAIL",
-            f"sqlite {sqlite3.sqlite_version} is older than {need} (INSERT ... RETURNING)",
-            "use a Python build linked against SQLite 3.35 or newer (e.g. `uv python install`)",
-        )
     if not path.is_file():
         return Check("store", "SKIP", f"sqlite {path}: no store yet (`uv run onto setup`)")
     try:

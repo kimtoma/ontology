@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ontology.store.backend import insert_returning_id
 from ontology.store.db import Store, now_iso
 
 RELATIONS: tuple[str, ...] = ("same", "broader", "narrower", "related", "none", "skipped")
@@ -127,12 +128,13 @@ class AlignmentStore:
         ts = now_iso()
         with self._conn() as conn:
             conn.execute(f"DELETE FROM {table} WHERE concept_id = ?", (record.concept_id,))
-            new_id = conn.execute(
+            new_id = insert_returning_id(
+                conn,
                 f"INSERT INTO {table} (source_id, concept_id, concept_name, "
                 "structured_source, term_id, term_name, relation, similarity, confidence, "
                 "rationale, accepted, dry_run, judge_key, candidates_json, applied_json, "
                 "proposal_json, run_id, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     record.source_id,
                     record.concept_id,
@@ -153,7 +155,7 @@ class AlignmentStore:
                     record.run_id,
                     ts,
                 ),
-            ).fetchall()[0][0]
+            )
             if record.judged and not record.dry_run:
                 conn.execute(
                     "UPDATE alignments SET judged_json = ? WHERE id = ?",
