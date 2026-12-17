@@ -475,7 +475,10 @@ def worker(
     stop = threading.Event()
     worker_mod.install_signal_handlers(stop)
     typer.echo(f"worker started (poll {poll:g}s{', once' if once else ''})")
-    count = worker_mod.work(settings, once=once, poll=poll, stop=stop, echo=typer.echo)
+    try:
+        count = worker_mod.work(settings, once=once, poll=poll, stop=stop, echo=typer.echo)
+    except worker_mod.WorkerFailed as exc:
+        _fail(str(exc), code=1)
     typer.echo(f"worker stopped after {count} run(s)")
 
 

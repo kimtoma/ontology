@@ -388,6 +388,19 @@ class SharedState:
             ).fetchone()
         return _run(row) if row is not None else None
 
+    def requeue_claimed_run(self, run_id: str) -> bool:
+        """Give a run this owner claimed but never started back to the queue (``queued``,
+        owner cleared, cancel flag cleared). False when it is no longer this owner's
+        ``running`` row."""
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            return bool(
+                conn.execute(
+                    "UPDATE runs SET status = 'queued', owner = NULL, cancel_requested = 0 "
+                    "WHERE id = ? AND owner = ? AND status = 'running'",
+                    (run_id, self.owner_id),
+                ).rowcount
+            )
+
     def cancel_queued_run(self, run_id: str, *, project_id: str | None = None) -> bool:
         """Cancel a run that has not started: ``cancelled`` without ever running. False when
         the run is not (or no longer) queued."""

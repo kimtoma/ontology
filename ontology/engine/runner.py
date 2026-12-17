@@ -377,7 +377,10 @@ class JobRun:
             )
         except RunCancelled as exc:
             if store.run_id:
-                if self.stop_reason:
+                if self.stop_reason and self._shared and not store.get_steps(store.run_id):
+                    # stopped before its first step ever started: back to the queue
+                    store.requeue_claimed_run(store.run_id)
+                elif self.stop_reason:
                     store.update_run(
                         store.run_id,
                         status="failed",
@@ -555,6 +558,12 @@ def execute(
         store.update_run(run.id, status="failed", error=f"unknown run kind {kind!r}")
         return store.get_run(run.id)
     project = run.project_id
+    if stop is not None and stop.is_set():
+        # SIGTERM came between the claim and the first step: nothing ran, so the row goes
+        # back to the queue (owner cleared) instead of ending failed
+        if store.requeue_claimed_run(run.id):
+            logger.info("worker stopping: run %s put back to the queue", run.id)
+        return store.get_run(run.id)
     job = JobRun(
         settings,
         kind,

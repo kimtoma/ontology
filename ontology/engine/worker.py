@@ -28,7 +28,7 @@ from typing import Any
 
 from ontology.config import Settings
 from ontology.engine import runner
-from ontology.engine.jobs import ENGINE_LEASE, reap_stale_runs, setup_job_logging
+from ontology.engine.jobs import ENGINE_LEASE, reap_stale_runs, setup_job_logging, short_error
 from ontology.store.db import SourceBusy, Store
 
 logger = logging.getLogger("ontology.engine.worker")
@@ -37,8 +37,17 @@ logger = logging.getLogger("ontology.engine.worker")
 BEAT_S = 30.0
 
 
+#: Consecutive failed cycles after which the worker gives up (a transient store error is
+#: retried, an error that never goes away is not hidden behind an endless quiet loop).
+MAX_CYCLE_FAILURES = 5
+
+
 class WorkerError(RuntimeError):
     """The worker cannot run with these settings."""
+
+
+class WorkerFailed(WorkerError):
+    """:data:`MAX_CYCLE_FAILURES` cycles in a row raised: the last error is the cause."""
 
 
 def check_settings(settings: Settings) -> None:
@@ -94,13 +103,32 @@ def work(
     threading.Thread(target=beat, name="ontology-worker-beat", daemon=True).start()
     executed = 0
     try:
+        failures = 0
         while not stop.is_set():
             try:
-                reap_stale_runs(store, None)  # a dead worker's run ends failed, never restarts
-            except Exception:  # noqa: BLE001 - a sweep must never stop the worker
-                logger.warning("worker: stale run sweep failed", exc_info=True)
-            close_orphans(store, echo)  # at the start of the loop and after each job
-            claimed = _cycle(store, settings, executed, stop, jobs, api, echo)
+                try:
+                    reap_stale_runs(store, None)  # a dead worker's run ends failed, never restarts
+                except Exception:  # noqa: BLE001 - a sweep must never stop the worker
+                    logger.warning("worker: stale run sweep failed", exc_info=True)
+                close_orphans(store, echo)  # at the start of the loop and after each job
+                claimed = _cycle(store, settings, executed, stop, jobs, api, echo)
+            except Exception as exc:  # noqa: BLE001 - a transient store error is retried
+                failures += 1
+                logger.error(
+                    "worker: cycle failed (%d of %d in a row): %s",
+                    failures,
+                    MAX_CYCLE_FAILURES,
+                    short_error(exc),
+                    exc_info=exc,
+                )
+                if failures >= MAX_CYCLE_FAILURES:
+                    raise WorkerFailed(
+                        f"the worker stopped after {failures} failed cycles in a row; "
+                        f"last error: {short_error(exc)}"
+                    ) from exc
+                stop.wait(poll)  # the orphan sweep of the next cycle closes a claimed row
+                continue
+            failures = 0
             if claimed == "ran":
                 executed += 1
                 if once:
@@ -150,7 +178,7 @@ def _cycle(
 ) -> str:
     """One look at the queue: ``"ran"`` (a run was claimed and executed), ``"idle"``
     (nothing queued), ``"busy"`` (the engine gate is held elsewhere: nothing claimed)."""
-    if not store.queued_runs():
+    if stop.is_set() or not store.queued_runs():
         return "idle"
     with ExitStack() as stack:
         try:
@@ -159,6 +187,8 @@ def _cycle(
             )
         except SourceBusy:
             return "busy"
+        if stop.is_set():  # SIGTERM between the loop check and the claim: claim nothing
+            return "idle"
         run = store.claim_queued_run()
         if run is None:
             return "idle"
