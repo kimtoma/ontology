@@ -456,8 +456,13 @@ class _SharedClaims:
 
     def busy(self, project: str | None, *, idle_only: bool = False) -> _Active | None:
         for row in self.m.claim_store().live_leases():
+            is_claim = str(row["operation"]).startswith("claim:")
             if row["source_name"] == ENGINE_LEASE and not idle_only:
-                return self._active(row, row["project_id"], row["source_name"])
+                # the engine gate is held under the default project's id whoever builds, so
+                # it says nothing about *project*; an installation-wide claim does
+                if project is None or is_claim:
+                    return self._active(row, row["project_id"], row["source_name"])
+                continue
             if idle_only:
                 if row["source_name"] == ENGINE_LEASE and str(row["operation"]).startswith(
                     "claim:"
