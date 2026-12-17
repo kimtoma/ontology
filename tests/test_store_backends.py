@@ -758,6 +758,9 @@ def test_doctor_store_check_reports_an_unreachable_postgres(tmp_path, monkeypatc
     assert check.status == "FAIL" and "not reachable" in check.detail
 
 
+needs_pg = pytest.mark.skipif(not PG_UP, reason=f"no Postgres on :{PG_PORT}")
+
+
 # --- F15: the Postgres backend's nesting, pool sharing and small fixes -----------------------
 
 
@@ -779,6 +782,7 @@ def test_a_nested_unit_that_fails_rolls_back_only_itself(pg_store):
     assert [r[0] for r in rows] == [1, 3]  # the nested unit's own row (2) is gone
 
 
+@needs_pg
 def test_nesting_works_with_a_pool_of_one(tmp_path):
     from ontology.store.db import Store
 
@@ -800,6 +804,7 @@ def test_nesting_works_with_a_pool_of_one(tmp_path):
         backend.close()
 
 
+@needs_pg
 def test_a_nested_immediate_on_an_unlocked_connection_waits_for_the_lock(tmp_path, monkeypatch):
     from ontology.store.backend import StoreLocked
     from ontology.store.db import Store
@@ -831,6 +836,7 @@ def test_a_nested_immediate_on_an_unlocked_connection_waits_for_the_lock(tmp_pat
         backend.close()
 
 
+@needs_pg
 def test_two_stores_on_one_schema_nest_into_one_connection(tmp_path):
     """Two Store objects (two backend instances, one shared pool) in one thread must not
     wait on each other's advisory lock."""
@@ -856,6 +862,7 @@ def test_two_stores_on_one_schema_nest_into_one_connection(tmp_path):
         second.close()
 
 
+@needs_pg
 def test_closing_one_backend_keeps_the_pool_of_the_others(tmp_path):
     from ontology.store.backend import PostgresBackend
 
