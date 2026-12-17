@@ -535,3 +535,31 @@ def test_the_real_build_step_loop_is_fenced_once_its_run_was_reaped(cluster, mon
     with pytest.raises(JobError, match="reaped or taken over"):  # and the final status either
         bj._finish(ctx, bj.BuildResult(run_id=run.id, status="running"))
     assert other.get_run(run.id).error == "interrupted: test"
+
+
+def test_a_worker_closes_the_running_rows_it_left_behind(cluster, monkeypatch):
+    """The stale sweep never judges its own owner, so an orphan of this very worker would
+    hold the engine gate for ever: the worker closes it at the loop start."""
+    a, _, _ = cluster
+    store = _store(a, monkeypatch)
+    orphan = store.create_run(kind="build", source_id=None)  # running, owned by the worker
+    store.start_step(orphan.id, "load")
+    other = Store.for_settings(a.settings)
+    other.owner_id = "someone-else:1:" + "d" * 32
+    theirs = other.create_run(kind="export", source_id=None)  # another owner's: untouched
+    fake = SlowJobs()
+    fake.gate.set()
+    assert _work(a, monkeypatch, fake) == 0  # nothing queued
+    row = store.get_run(orphan.id)
+    assert row.status == "failed" and row.error == "worker_orphan"
+    assert [s.status for s in store.get_steps(orphan.id)] == ["failed"]
+    assert store.get_run(theirs.id).status == "running"
+
+
+def test_close_orphans_spares_the_current_run(cluster, monkeypatch):
+    a, _, _ = cluster
+    store = _store(a, monkeypatch)
+    current = store.create_run(kind="build", source_id=None)
+    stray = store.create_run(kind="apply", source_id=None)
+    assert store.close_own_orphans("worker_orphan", keep=current.id) == [stray.id]
+    assert store.get_run(current.id).status == "running"

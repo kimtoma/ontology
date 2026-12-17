@@ -236,6 +236,29 @@ class SharedState:
             ).rowcount
         return bool(done)
 
+    def close_own_orphans(
+        self, error: str = "worker_orphan", *, keep: str | None = None
+    ) -> list[str]:
+        """Fail every active run this owner holds except *keep*: rows of the current process
+        that no job is running any more (a stale sweep never judges its own owner). Their
+        running steps fail too. The ids closed."""
+        with self._conn() as conn:  # type: ignore[attr-defined]
+            rows = conn.execute(
+                "UPDATE runs SET status = 'failed', error = ?, "
+                f"finished_at = {DB_NOW_ISO} WHERE owner = ? AND status IN {ACTIVE} "
+                "AND id <> ? RETURNING id",
+                (error, self.owner_id, keep or ""),
+            ).fetchall()
+            ids = [r[0] for r in rows]
+            for run_id in ids:
+                conn.execute(
+                    "UPDATE steps SET status = 'failed', finished_at = ?, "
+                    'detail_json = \'{"error": "worker_orphan"}\' '
+                    "WHERE run_id = ? AND status = 'running'",
+                    (error, run_id),
+                )
+        return ids
+
     # --- the run queue (ONTOLOGY_RUN_MODE=queue) -----------------------------------------
 
     def enqueue_run(

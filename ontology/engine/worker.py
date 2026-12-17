@@ -99,6 +99,7 @@ def work(
                 reap_stale_runs(store, None)  # a dead worker's run ends failed, never restarts
             except Exception:  # noqa: BLE001 - a sweep must never stop the worker
                 logger.warning("worker: stale run sweep failed", exc_info=True)
+            close_orphans(store, echo)  # at the start of the loop and after each job
             claimed = _cycle(store, settings, executed, stop, jobs, api, echo)
             if claimed == "ran":
                 executed += 1
@@ -111,6 +112,21 @@ def work(
     finally:
         beat_stop.set()
     return executed
+
+
+def close_orphans(store: Store, echo: Callable[[str], None] = lambda _m: None) -> list[str]:
+    """Fail the ``running`` rows this worker's own owner id holds that no job of it is
+    running (the sweep above never judges its own owner, so one would block the engine for
+    good): ``worker_orphan``. Called only between jobs, when none is current."""
+    try:
+        ids = store.close_own_orphans("worker_orphan")
+    except Exception:  # noqa: BLE001 - housekeeping must never stop the worker
+        logger.warning("worker: orphan sweep failed", exc_info=True)
+        return []
+    for run_id in ids:
+        logger.warning("worker: closed run %s left running by this worker (worker_orphan)", run_id)
+        echo(f"closed orphaned run {run_id}")
+    return ids
 
 
 def _cycle(
