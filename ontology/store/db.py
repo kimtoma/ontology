@@ -2977,25 +2977,54 @@ class Store(SharedState):
         on the write lock). Only an expired lease can be taken over."""
         claim = operation.startswith("claim:")
         with self._immediate() as conn:
-            # a project-wide claim and a build of the project exclude each other (one holds
-            # ``*claim:workspace*``, the other ``*workspace*``); a source claim waits for
-            # a project-wide one; a claim waits for a queued or running run of the project:
-            # all judged here, under the lock an enqueue also takes
+            # ONE decision, under the lock an enqueue and a claim_idle also take. A
+            # project-wide claim (``*claim:workspace*``: rename, delete, unarchive) and every
+            # other lease of the project exclude each other (a claim of another owner is a
+            # guard of every non-claim lease but the global engine gate; the claim's own
+            # operation takes its leases afterwards); a source claim waits for a
+            # project-wide one; a claim waits for a queued or running run of the project; an
+            # installation-wide claim (``claim_idle``) holds every other claim off
             guards = []
             for name in wanted:
                 if claim and name == "*claim:workspace*":
                     guards.append("*workspace*")
-                elif not claim and name == "*workspace*":
+                elif not claim and name != "*engine*":
                     guards.append("*claim:workspace*")
-                elif claim and name not in ("*claim:workspace*", "*engine*"):
+                elif claim and name != "*engine*":
                     guards.append("*claim:workspace*")
+            if claim and "*engine*" not in wanted:
+                row = conn.execute(
+                    "SELECT source_name, operation, pid FROM source_leases WHERE "
+                    "source_name = '*engine*' AND operation LIKE 'claim:%' AND "
+                    "expires_at > extract(epoch FROM clock_timestamp()) LIMIT 1"
+                ).fetchone()
+                if row is not None:
+                    raise SourceBusy(row["source_name"], row["operation"], row["pid"])
+            if claim and "*claim:workspace*" in wanted:
+                row = conn.execute(
+                    "SELECT source_name, operation, pid FROM source_leases WHERE "
+                    "project_id = ? AND source_name <> '*engine*' AND "
+                    "expires_at > extract(epoch FROM clock_timestamp()) LIMIT 1",
+                    (pid,),
+                ).fetchone()
+                if row is not None:
+                    raise SourceBusy(row["source_name"], row["operation"], row["pid"])
             for name in [*wanted, *guards]:
                 row = conn.execute(
-                    "SELECT operation, pid, expires_at > extract(epoch FROM clock_timestamp()) "
-                    "AS live FROM source_leases WHERE project_id = ? AND source_name = ?",
+                    "SELECT operation, pid, owner, expires_at > "
+                    "extract(epoch FROM clock_timestamp()) AS live FROM source_leases "
+                    "WHERE project_id = ? AND source_name = ?",
                     (pid, name),
                 ).fetchone()
                 if row is not None and row["live"]:
+                    if (
+                        name in guards
+                        and name not in wanted
+                        and not claim
+                        and row["owner"] == self.owner_id
+                        and row["operation"] == f"claim:{operation}"
+                    ):
+                        continue  # the claim this owner holds for this very operation
                     raise SourceBusy(name, row["operation"], row["pid"])
             if claim and "*engine*" not in wanted:
                 active = conn.execute(

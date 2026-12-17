@@ -233,6 +233,14 @@ class RunManager:
                 raise RunStartError("a run needs a call or a request")
             call = runner.call_for(kind, request, self.settings, pid)
         key = (pid, source)
+        if self.shared:  # what another node holds (the job's own leases are the final word)
+            remote = self._claims.holder_of(pid, source)
+            if remote is not None:
+                raise RunStartError(
+                    f"source {source!r} already has an active {remote.kind} run"
+                    + (f" {remote.run_id}" if remote.run_id else ""),
+                    status=409,
+                )
         with self._lock:
             busy = self._by_source.get(key) or self._global_claim()
             if busy is not None:
@@ -433,7 +441,7 @@ class _SharedClaims:
 
     def holder_of(self, project: str, source: str) -> _Active | None:
         store = self.m.claim_store()
-        for name in (source, WORKSPACE_LEASE):
+        for name in (source, WORKSPACE_LEASE, CLAIM_WORKSPACE_LEASE):
             row = store.lease_holder(name, project_id=project)
             if row is not None:
                 return self._active(row, project, source)
@@ -500,18 +508,9 @@ class _SharedClaims:
         from ontology.store.db import SourceBusy
 
         store = self.m.claim_store()
-        row = store.lease_holder(WORKSPACE_LEASE, project_id=project)
-        if row is not None:
-            raise RunStartError(
-                f"source {source!r} is busy ({self._active(row, project, source).kind})",
-                status=409,
-            )
-        idle = self.busy(None, idle_only=True)  # an installation-wide claim of another node
-        if idle is not None:
-            raise RunStartError(f"source {source!r} is busy ({idle.kind})", status=409)
-        queued = self._queued(project)  # a run waiting for a worker takes every source
-        if queued is not None:
-            raise RunStartError(f"source {source!r} is busy ({queued.kind} queued)", status=409)
+        # every check (an installation-wide claim, the workspace and project-wide leases,
+        # source leases, active or queued runs) is the store's one decision, taken under its
+        # write lock together with the insert: nothing is pre-checked out here
         name = CLAIM_WORKSPACE_LEASE if source == WORKSPACE else source
         try:
             token = store.acquire_leases([name], f"claim:{kind}", project_id=project)
