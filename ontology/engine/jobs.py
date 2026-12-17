@@ -1170,17 +1170,18 @@ def reap_run(store: Store, run: Run, reason: str) -> bool:
     that heartbeats right now keeps its run); False then. True when the run was reaped."""
     root = root_store(store)
     if root.shared:
+        # the run and its running steps fail in ONE transaction (and only if the run's UPDATE
+        # matched): a resume by another worker right after cannot lose its live step
         if not root.reap_if_stale(run.id, f"interrupted: {reason}"):
             logger.info("run %s is no longer stale: left as it is", run.id)
             return False
     else:
         store.update_run(run.id, status="failed", error=f"interrupted: {reason}")
-    for step in store.get_steps(run.id):
-        if step.status == "running":
-            # the reaper is not the run's owner: its write is the one exception to the fence
-            store.finish_step(
-                run.id, step.name, status="failed", detail={"error": "interrupted"}, fenced=False
-            )
+        for step in store.get_steps(run.id):
+            if step.status == "running":
+                store.finish_step(
+                    run.id, step.name, status="failed", detail={"error": "interrupted"}
+                )
     logger.info("reaped stale %s run %s: %s", run.kind, run.id, reason)
     return True
 

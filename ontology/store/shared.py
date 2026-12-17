@@ -235,6 +235,14 @@ class SharedState:
                 f"WHERE id = ? AND status IN {ACTIVE} AND {HEARTBEAT_AGE} > ?",
                 (error, run_id, ttl),
             ).rowcount
+            if done:
+                # in the same transaction: a resume of the run by another worker right after
+                # this commit must not find its live step failed by a later statement
+                conn.execute(
+                    f"UPDATE steps SET status = 'failed', finished_at = {DB_NOW_ISO}, "
+                    "detail_json = ? WHERE run_id = ? AND status = 'running'",
+                    (json.dumps({"error": "interrupted"}), run_id),
+                )
         return bool(done)
 
     def close_own_orphans(

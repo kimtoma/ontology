@@ -168,3 +168,43 @@ def test_a_zombie_resume_does_not_reset_the_steps_of_the_new_owner(node):
         "one": "succeeded",
         "two": "succeeded",
     }
+
+
+def test_reaping_fails_the_running_steps_in_the_same_transaction(node):
+    mine = _store(node, "a:1:" + "a" * 32)
+    run = mine.create_run(kind="build", source_id=None)
+    mine.start_step(run.id, "load")
+    reaper = _store(node, "z:9:" + "z" * 32)
+    assert reaper.reap_if_stale(run.id, "interrupted: stale", ttl=-1.0)
+    assert [(s.name, s.status) for s in reaper.get_steps(run.id)] == [("load", "failed")]
+    assert reaper.get_steps(run.id)[0].detail == {"error": "interrupted"}
+
+
+def test_a_resume_between_the_reap_and_the_step_writes_keeps_its_live_step(node, monkeypatch):
+    mine = _store(node, "a:1:" + "a" * 32)
+    taker = _store(node, "b:2:" + "b" * 32)
+    run = mine.create_run(kind="build", source_id=None)
+    mine.start_step(run.id, "load")
+    reaper = _store(node, "z:9:" + "z" * 32)
+    real = Store.reap_if_stale
+
+    def reap_then_resume(self, run_id, error, **kw):
+        done = real(self, run_id, error, ttl=-1.0)
+        if done:  # another worker resumes the same run id at once and starts its step
+            taker.update_run(run_id, status="running")
+            taker.start_step(run_id, "load")
+        return done
+
+    monkeypatch.setattr(Store, "reap_if_stale", reap_then_resume)
+    assert engine_jobs.reap_run(reaper, run, "stale")
+    monkeypatch.undo()
+    assert [(s.name, s.status) for s in taker.get_steps(run.id)] == [("load", "running")]
+    assert taker.get_run(run.id).status == "running"
+
+
+def test_a_run_that_is_not_stale_is_not_touched(node):
+    mine = _store(node, "a:1:" + "a" * 32)
+    run = mine.create_run(kind="build", source_id=None)
+    mine.start_step(run.id, "load")
+    assert not mine.reap_if_stale(run.id, "interrupted: stale", ttl=3600.0)
+    assert [s.status for s in mine.get_steps(run.id)] == ["running"]
