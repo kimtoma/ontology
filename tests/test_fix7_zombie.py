@@ -208,3 +208,58 @@ def test_a_run_that_is_not_stale_is_not_touched(node):
     mine.start_step(run.id, "load")
     assert not mine.reap_if_stale(run.id, "interrupted: stale", ttl=3600.0)
     assert [s.status for s in mine.get_steps(run.id)] == ["running"]
+
+
+def test_an_expired_preheld_engine_gate_taken_over_is_noticed_at_the_next_check(node):
+    """SIGSTOP past the TTL: once another owner took the pre-held gate, check_leases (run
+    before every step) raises, preheld or not; an expired gate nobody took stays ours."""
+    from contextlib import ExitStack
+
+    store = _store(node, "a:1:" + "a" * 32)
+    rival = _store(node, "b:2:" + "b" * 32)
+    pid = store.default_project_id
+    with ExitStack() as stack:
+        lease = stack.enter_context(
+            store.lease([engine_jobs.ENGINE_LEASE], "worker", project_id=pid)
+        )
+        token = engine_jobs.preheld_engine.set(lease)
+        try:
+            with engine_jobs.hold_engine(store, "build"):
+                engine_jobs.check_leases()  # fine
+                with store._conn() as conn:  # frozen past the TTL: the row expired
+                    conn.execute(
+                        "UPDATE source_leases SET expires_at = expires_at - 100000 WHERE token = ?",
+                        (lease.token,),
+                    )
+                engine_jobs.check_leases()  # expired but nobody took it: still ours
+                taken = rival.acquire_leases([engine_jobs.ENGINE_LEASE], "worker", project_id=pid)
+                with pytest.raises(engine_jobs.LeaseLost):
+                    engine_jobs.check_leases()
+                rival.release_lease(taken)
+        finally:
+            engine_jobs.preheld_engine.reset(token)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        ("collect", "serialize", "upstream", "ossie", "okf", "report"),  # export
+        ("decisions", "merge", "snapshot"),  # apply
+    ],
+)
+def test_a_cancel_flag_set_by_another_node_stops_export_and_apply_at_their_next_step(node, steps):
+    job = _job_run(node, "a:1:" + "a" * 32)
+    other = _store(node, "z:9:" + "z" * 32)
+    store = job.store
+    project = store.project(store.default_project_id)  # what the jobs write through
+    run = project.create_run(kind="export", source_id=None)
+    store.run_id = run.id
+    project.start_step(run.id, steps[0])  # no flag yet
+    assert other.request_run_cancel(run.id)
+    with pytest.raises(runner.RunCancelled):
+        project.start_step(run.id, steps[1])
+    store.stop_run_heartbeat()
+    job.handler.close()
+    import logging
+
+    logging.getLogger().removeHandler(job.handler)
