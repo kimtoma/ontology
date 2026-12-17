@@ -96,6 +96,7 @@ import asyncio
 import hmac
 import ipaddress
 import logging
+import math
 import re
 import secrets
 import threading
@@ -304,17 +305,24 @@ class RateLimiter:
             events.popleft()
         return events
 
+    def _shared_used(self, key: str) -> tuple[int, float]:
+        """``(attempts, seconds until the window ends)`` from the store. The estimate is
+        rounded UP: the shared limit is never looser than the in-memory one, so the attempt
+        refused at N+1 on one node is refused at N+1 here too."""
+        used, ends_in = self._store.rate_count(self._skey(key), self.window_s)
+        return math.ceil(used - 1e-9), ends_in
+
     def count(self, key: str) -> int:
         if self._store is not None:
-            return int(self._store.rate_count(self._skey(key), self.window_s)[0])
+            return self._shared_used(key)[0]
         with self._lock:
             return len(self._prune(key, time.monotonic()))
 
     def retry_after(self, key: str) -> int:
         """Seconds until *key* is under the limit again (0 = it is)."""
         if self._store is not None:
-            used, ends_in = self._store.rate_count(self._skey(key), self.window_s)
-            return 0 if used < self.limit else max(1, int(ends_in) + 1)
+            used, ends_in = self._shared_used(key)
+            return 0 if used < self.limit else max(1, math.ceil(ends_in) + 1)
         with self._lock:
             now = time.monotonic()
             events = self._prune(key, now)

@@ -190,3 +190,57 @@ def test_a_saml_assertion_used_on_one_node_is_refused_on_the_other(two):
     with pytest.raises(SSOError):
         pa._remember("_assertion-1", end)
     pb._remember("_assertion-2", end)  # another assertion is fine
+
+
+def test_the_shared_limit_is_never_looser_than_the_in_memory_one(tmp_path, monkeypatch):
+    """The sequence refused at attempt N+1 on one node inline is refused at N+1 (or sooner)
+    in shared mode, and an estimate with a fraction counts as the next whole attempt."""
+    from ontology.store.db import Store
+    from ontology.store.shared import hash_key
+    from ontology.web.auth import RateLimiter, release, reserve
+
+    limit = 5
+
+    def refusals(limiter):
+        out = []
+        for _ in range(limit + 2):
+            retry, _stamp = reserve([(limiter, "ip:1.2.3.4")])
+            out.append(retry > 0)
+        return out
+
+    inline = refusals(RateLimiter(limit, 3600))
+    assert inline.index(True) == limit  # refused at attempt N+1
+
+    schema = new_schema()
+    try:
+        a = make_node(monkeypatch, tmp_path, schema, "node-a", auth="accounts")
+        shared = RateLimiter(limit, 3600)
+        shared.bind(a.app.state.api.store, "t-sequence")
+        assert refusals(shared).index(True) <= limit
+        # the previous window held N attempts: a fraction (4.15) must still count as 5
+        store: Store = a.app.state.api.store
+        window = 10**10  # start 0: the previous window is [-1e10, 0), overlap about 0.83
+        far = RateLimiter(limit, window)
+        far.bind(store, "t-fraction")
+        with store._conn() as conn:
+            conn.execute(
+                "INSERT INTO rate_windows (key, window_start, count) VALUES (?, ?, ?)",
+                (hash_key("t-fraction|k"), -window, limit),
+            )
+        assert far.retry_after("k") > 0 and far.count("k") == limit
+        _ = release
+    finally:
+        drop(schema)
+
+
+def test_a_store_error_in_the_shared_limiter_fails_closed():
+    from ontology.web.auth import RateLimiter, reserve
+
+    class Broken:
+        def rate_count(self, *a, **k):
+            raise RuntimeError("store down")
+
+    limiter = RateLimiter(5, 60)
+    limiter.bind(Broken(), "x")
+    with pytest.raises(RuntimeError):
+        reserve([(limiter, "ip:1")])  # never "0 = allowed" on an error

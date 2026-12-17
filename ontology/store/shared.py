@@ -474,7 +474,7 @@ class SharedState:
         """Count one failed attempt of *key* in the current window (database clock); old
         windows of the key are pruned."""
         window = max(1, int(window_s))
-        with self._immediate() as conn:  # type: ignore[attr-defined]
+        with self._conn() as conn:  # type: ignore[attr-defined]  # one atomic upsert: no global lock
             now = float(conn.execute("SELECT extract(epoch FROM clock_timestamp())").fetchone()[0])
             start = int(now // window) * window
             hashed = hash_key(key)
@@ -508,7 +508,7 @@ class SharedState:
         """Take back one attempt of *key* in the current window (a reservation that turned
         out fine)."""
         window = max(1, int(window_s))
-        with self._immediate() as conn:  # type: ignore[attr-defined]
+        with self._conn() as conn:  # type: ignore[attr-defined]  # one atomic statement
             now = float(conn.execute("SELECT extract(epoch FROM clock_timestamp())").fetchone()[0])
             conn.execute(
                 "UPDATE rate_windows SET count = count - 1 "
