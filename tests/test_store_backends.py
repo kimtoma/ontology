@@ -54,8 +54,12 @@ def test_run_lifecycle(store):
     done = store.get_run(run.id)
     assert done.status == "succeeded" and done.params == {"a": 2} and done.finished_at
     assert store.active_runs() == []
-    store.update_run(run.id, status="failed", error="boom")
-    assert store.get_run(run.id).error == "boom"
+    second = store.create_run(kind="build", source_id=None)
+    store.update_run(second.id, status="failed", error="boom")  # an end of a run that was active
+    assert store.get_run(second.id).error == "boom"
+    if store.shared:  # shared mode: a finished run is not ended a second time
+        assert store.update_run(run.id, status="failed", error="late") is False
+        assert store.get_run(run.id).status == "succeeded"
     assert store.get_run("nope") is None
 
 

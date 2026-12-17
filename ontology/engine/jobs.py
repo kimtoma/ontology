@@ -1177,7 +1177,10 @@ def reap_run(store: Store, run: Run, reason: str) -> bool:
         store.update_run(run.id, status="failed", error=f"interrupted: {reason}")
     for step in store.get_steps(run.id):
         if step.status == "running":
-            store.finish_step(run.id, step.name, status="failed", detail={"error": "interrupted"})
+            # the reaper is not the run's owner: its write is the one exception to the fence
+            store.finish_step(
+                run.id, step.name, status="failed", detail={"error": "interrupted"}, fenced=False
+            )
     logger.info("reaped stale %s run %s: %s", run.kind, run.id, reason)
     return True
 
@@ -1195,14 +1198,32 @@ def reap_stale_runs(store: Store, source_id: str | None) -> list[Run]:
     return alive
 
 
+#: Pauses between the tries of a fence check that cannot be answered (shared mode): three
+#: tries over about 1.5 s plus the time the store takes to fail.
+FENCE_RETRY_S: tuple[float, ...] = (0.5, 1.0)
+
+
 def _still_mine(ctx: Any) -> bool:
-    """Does the store still say this run is active and owned by this process? (Always True
-    with SQLite. A store error counts as yes: the writes that follow fail on their own.)"""
-    try:
-        return bool(ctx.store.run_still_mine(ctx.run.id))
-    except Exception:  # noqa: BLE001
-        logger.warning("fence check of run %s failed", ctx.run.id, exc_info=True)
-        return True
+    """Does the store still say this run is active and owned by this process? Always True
+    with SQLite. In shared mode a store error is retried (:data:`FENCE_RETRY_S`) and, when
+    the question still cannot be answered, counts as NO: a process that cannot prove it owns
+    the run must not write to it (fail closed)."""
+    shared = bool(getattr(root_store(ctx.store), "shared", False))
+    tries = len(FENCE_RETRY_S) + 1 if shared else 1
+    for attempt in range(tries):
+        try:
+            return bool(ctx.store.run_still_mine(ctx.run.id))
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "fence check of run %s failed (try %d of %d)",
+                ctx.run.id,
+                attempt + 1,
+                tries,
+                exc_info=attempt + 1 == tries,
+            )
+            if attempt + 1 < tries:
+                time.sleep(FENCE_RETRY_S[attempt])
+    return not shared
 
 
 def _fence(ctx: Any, label: str, log_path: Path | None) -> None:

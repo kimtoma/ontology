@@ -2505,21 +2505,28 @@ class Store(SharedState):
         status: RunStatus,
         error: str | None = None,
         params: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> bool:
+        """Set the run's status. Shared mode: an end (``succeeded``/``failed``/``cancelled``)
+        applies only while this process still owns the run and it is active -- a zombie whose
+        run was reaped or taken over changes nothing -- and a write to an active status is a
+        resume, which takes the run over. True when it applied (always, with SQLite)."""
         finished = None if status in ACTIVE_RUN_STATUSES else now_iso()
+        fenced = self.shared and status not in ACTIVE_RUN_STATUSES
         with self._conn() as conn:
-            conn.execute(
-                "UPDATE runs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
-                (status, error, finished, run_id),
+            cur = conn.execute(
+                "UPDATE runs SET status = ?, error = ?, finished_at = ? WHERE id = ?"
+                + (" AND owner = ? AND status IN ('pending', 'running')" if fenced else ""),
+                (status, error, finished, run_id, *((self.owner_id,) if fenced else ())),
             )
-            if self.shared and status in ACTIVE_RUN_STATUSES:
+            applied = cur.rowcount > 0 or not fenced
+            if applied and self.shared and status in ACTIVE_RUN_STATUSES:
                 # a resumed run: this process owns it now, with a fresh heartbeat
                 conn.execute(
                     f"UPDATE runs SET owner = ?, heartbeat_at = {DB_NOW_ISO}, "
                     "cancel_requested = 0 WHERE id = ?",
                     (self.owner_id, run_id),
                 )
-            if params is not None:
+            if applied and params is not None:
                 conn.execute(
                     "UPDATE runs SET params_json = ? WHERE id = ?",
                     (json.dumps(params, ensure_ascii=False, default=str), run_id),
@@ -2528,6 +2535,7 @@ class Store(SharedState):
             self.track_run(run_id)
         else:
             self.untrack_run(run_id)
+        return applied
 
     # --- ontology snapshots --------------------------------------------------------
 
@@ -2842,18 +2850,38 @@ class Store(SharedState):
             )
 
     def finish_step(
-        self, run_id: str, name: str, *, status: StepStatus, detail: dict[str, Any] | None = None
-    ) -> None:
+        self,
+        run_id: str,
+        name: str,
+        *,
+        status: StepStatus,
+        detail: dict[str, Any] | None = None,
+        fenced: bool = True,
+    ) -> bool:
+        """Record a step's end. Shared mode: only the run's current owner, and only while the
+        run is active, writes it (a step ``reap_run`` marked failed is not overwritten as
+        succeeded by a zombie); *fenced=False* is for the reaper itself. True when written."""
         ts = now_iso()
         payload = json.dumps(detail or {}, ensure_ascii=False, default=str)
+        upsert = (
+            "ON CONFLICT (run_id, name) DO UPDATE SET status = excluded.status, "
+            "finished_at = excluded.finished_at, detail_json = excluded.detail_json"
+        )
         with self._conn() as conn:
+            if self.shared and fenced:
+                cur = conn.execute(
+                    "INSERT INTO steps (run_id, name, status, started_at, finished_at, "
+                    "detail_json) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs "
+                    "WHERE id = ? AND owner = ? AND status IN ('pending', 'running')) " + upsert,
+                    (run_id, name, status, ts, ts, payload, run_id, self.owner_id),
+                )
+                return bool(cur.rowcount)
             conn.execute(
                 "INSERT INTO steps (run_id, name, status, started_at, finished_at, detail_json) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT (run_id, name) DO UPDATE SET status = excluded.status, "
-                "finished_at = excluded.finished_at, detail_json = excluded.detail_json",
+                "VALUES (?, ?, ?, ?, ?, ?) " + upsert,
                 (run_id, name, status, ts, ts, payload),
             )
+        return True
 
     def reset_steps(self, run_id: str, names: list[str]) -> None:
         """Mark *names* pending again (a resumed run invalidated them)."""

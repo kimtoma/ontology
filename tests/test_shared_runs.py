@@ -457,3 +457,99 @@ def test_a_fresh_queued_resume_has_nothing_to_resume(nodes):
         adopt=claimed.id,
     )
     assert _previous_build(worker.project(a.default_project_id)) is None
+
+
+# --- F12-F14: the fence fails closed, and every run/step write is owner-conditional ----------
+
+
+def _ctx(store, run):
+    return types.SimpleNamespace(store=store, run=run)
+
+
+def test_a_fence_check_that_cannot_be_answered_counts_as_lost(nodes, monkeypatch):
+    a, _ = nodes
+    run = a.create_run(kind="build", source_id=None)
+    monkeypatch.setattr(jobs, "FENCE_RETRY_S", (0.0, 0.0))
+    calls = {"n": 0}
+
+    def broken(run_id):
+        calls["n"] += 1
+        raise psycopg.OperationalError("store down")
+
+    monkeypatch.setattr(a, "run_still_mine", broken)
+    assert jobs._still_mine(_ctx(a, run)) is False and calls["n"] == 3
+    with pytest.raises(JobError, match="no longer belongs|reaped or taken over"):
+        jobs._fence(_ctx(a, run), "step", None)
+
+
+def test_a_fence_check_that_recovers_is_believed(nodes, monkeypatch):
+    a, _ = nodes
+    run = a.create_run(kind="build", source_id=None)
+    monkeypatch.setattr(jobs, "FENCE_RETRY_S", (0.0, 0.0))
+    real, calls = a.run_still_mine, {"n": 0}
+
+    def flaky(run_id):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise psycopg.OperationalError("blip")
+        return real(run_id)
+
+    monkeypatch.setattr(a, "run_still_mine", flaky)
+    assert jobs._still_mine(_ctx(a, run)) is True
+
+
+def test_sqlite_fence_is_unchanged(tmp_path):
+    store = Store(tmp_path / "s.db")
+    run = store.create_run(kind="build", source_id=None)
+    assert jobs._still_mine(_ctx(store, run)) is True
+
+
+def test_a_zombies_failure_write_after_a_takeover_changes_nothing(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    assert b.update_run(run.id, status="running") is True  # B resumed it: B owns it now
+    assert a.update_run(run.id, status="failed", error="zombie") is False
+    row = a.get_run(run.id)
+    assert row.status == "running" and row.error is None
+    assert b.update_run(run.id, status="succeeded") is True  # the owner's end applies
+
+
+def test_a_reaped_run_is_not_overwritten_as_succeeded(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    _backdate(a, run.id, 1000)
+    assert b.reap_if_stale(run.id, "stale") is True
+    assert a.update_run(run.id, status="succeeded") is False
+    assert a.get_run(run.id).status == "failed"
+
+
+def test_a_requeued_run_keeps_its_id_and_the_old_owner_is_fenced(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    a.update_run(run.id, status="failed", error="boom")
+    queued = b.enqueue_run(kind="build", project_id=a.default_project_id, params={}, resume=True)
+    assert queued.id == run.id
+    claimed = b.claim_queued_run()
+    assert claimed.id == run.id
+    assert a.update_run(run.id, status="succeeded") is False  # A is no longer the owner
+    assert a.get_run(run.id).status == "running"
+
+
+def test_a_reaped_step_is_not_overwritten_as_succeeded(nodes):
+    a, b = nodes
+    run = a.create_run(kind="build", source_id=None)
+    a.start_step(run.id, "load")
+    _backdate(a, run.id, 1000)
+    reason = jobs.stale_reason(b, a.get_run(run.id))
+    assert reason is not None and jobs.reap_run(b, a.get_run(run.id), reason)
+    assert [s.status for s in a.get_steps(run.id)] == ["failed"]  # the reaper's own write applied
+    assert a.finish_step(run.id, "load", status="succeeded") is False
+    assert [s.status for s in a.get_steps(run.id)] == ["failed"]
+
+
+def test_the_owner_finishes_its_steps(nodes):
+    a, _ = nodes
+    run = a.create_run(kind="build", source_id=None)
+    a.start_step(run.id, "load")
+    assert a.finish_step(run.id, "load", status="succeeded") is True
+    assert [s.status for s in a.get_steps(run.id)] == ["succeeded"]

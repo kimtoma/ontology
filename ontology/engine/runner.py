@@ -198,12 +198,13 @@ class TrackingStore(Store):
         self._seen(run.id)
         return run
 
-    def update_run(self, run_id: str, **kw: Any) -> None:
-        super().update_run(run_id, **kw)
+    def update_run(self, run_id: str, **kw: Any) -> bool:
+        applied = super().update_run(run_id, **kw)
         if kw.get("status") == "running":  # --resume reuses an earlier run row
             if self._adopt_pending == run_id:
                 self._adopt_pending = None
             self._seen(run_id)
+        return applied
 
     def start_step(self, run_id: str, name: str) -> None:
         if self._is_top(name) and self._cancelled():
