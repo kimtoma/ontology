@@ -9,15 +9,25 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } fro
 
 import { geist, type GeistTheme, SANS_STACK } from "@/lib/geist-colors"
 import { graphColors } from "@/lib/graph-data"
-import type { ExploreElement } from "@/lib/graph-explore"
+import { frameScene, type ExploreElement, type XY } from "@/lib/graph-explore"
 
 cytoscape.use(fcose)
 cytoscape.use(dagre)
 
 /** a fit never zooms in further than this */
 const MAX_FIT_ZOOM = 1.15
-/** a new scene never starts smaller than this (labels would be unreadable) */
-const MIN_START_ZOOM = 0.8
+const MIN_ZOOM = 0.15
+/** canvas pixels the page's own overlays cover at the top and bottom edge */
+const OVERLAY = { top: 36, bottom: 44 }
+
+/** Where the nodes are now, framed to fit the canvas (lib/graph-explore.ts frameScene). */
+function frame(core: Core, centerId: string, stretch: boolean) {
+  const at = new Map<string, XY>(core.nodes().map((n) => [n.id(), { ...n.position() }]))
+  // the page lays its counts over the top edge and the hint and zoom buttons over the bottom
+  const h = Math.max(1, core.height() - OVERLAY.top - OVERLAY.bottom)
+  const f = frameScene(at, centerId, { w: core.width(), h }, { stretch, maxZoom: MAX_FIT_ZOOM, minZoom: MIN_ZOOM })
+  return { ...f, pan: { x: f.pan.x, y: f.pan.y + OVERLAY.top } }
+}
 
 export interface ExploreHandle {
   /** Fit every node in view. */
@@ -96,13 +106,15 @@ function stylesheet(theme: GeistTheme): StylesheetJson {
   ]
 }
 
-function layoutOptions(name: "fcose" | "dagre", fresh: boolean, centerId: string, animate: boolean, count: number) {
+/* The layouts only compute positions (never animated, never fitted): the canvas frames the
+   result itself and moves the nodes and the viewport there together. */
+function layoutOptions(name: "fcose" | "dagre", fresh: boolean, centerId: string, count: number) {
   if (name === "dagre") {
     // subClassOf runs narrower -> broader: bottom-to-top puts the broader concept on top
-    return { name, rankDir: "BT", nodeSep: 24, rankSep: 80, fit: false, animate, animationDuration: 300 }
+    return { name, rankDir: "BT", nodeSep: 24, rankSep: 80, fit: false, animate: false }
   }
   return {
-    name, quality: "default", randomize: fresh, animate, animationDuration: 350, fit: false,
+    name, quality: "default", randomize: fresh, animate: false, fit: false,
     // a big scene packs tighter, so a fit keeps its labels readable; a small one spreads out
     nodeRepulsion: count > 40 ? 5000 : 12000, idealEdgeLength: count > 40 ? 55 : count > 15 ? 100 : 130,
     nodeSeparation: count > 40 ? 50 : 90, numIter: 2500,
@@ -121,8 +133,8 @@ export default function ExploreCanvas(props: ExploreCanvasProps) {
     fit() {
       const core = cy.current
       if (!core) return
-      core.fit(core.elements(), 40)
-      if (core.zoom() > MAX_FIT_ZOOM) { core.zoom(MAX_FIT_ZOOM); core.center() }
+      const f = frame(core, latest.current.centerId, false)
+      core.viewport({ zoom: f.zoom, pan: f.pan })
     },
   }), [])
 
@@ -130,7 +142,7 @@ export default function ExploreCanvas(props: ExploreCanvasProps) {
   useEffect(() => {
     const core = cytoscape({
       container: box.current, style: stylesheet(latest.current.dark ? "dark" : "light"),
-      minZoom: 0.15, maxZoom: 3, boxSelectionEnabled: false,
+      minZoom: MIN_ZOOM, maxZoom: 3, boxSelectionEnabled: false,
       selectionType: "single", autoungrabify: false,
     })
     cy.current = core
@@ -147,19 +159,13 @@ export default function ExploreCanvas(props: ExploreCanvasProps) {
     core.on("mouseout", "node", (e) => { e.target.removeClass("hover"); box.current?.style.removeProperty("cursor") })
     core.on("mouseover", "edge", (e) => { e.target.addClass("hover") })
     core.on("mouseout", "edge", (e) => { e.target.removeClass("hover") })
-    // a small scene is not blown up to fill the screen: labels stay at reading size
-    // and a big one starts at reading size around its center (Fit shows all of it)
-    core.on("layoutstop", () => {
-      core.fit(core.elements(), 40)
-      if (core.zoom() > MAX_FIT_ZOOM) {
-        core.zoom(MAX_FIT_ZOOM)
-        core.center()
-      } else if (core.zoom() < MIN_START_ZOOM) {
-        core.zoom(MIN_START_ZOOM)
-        core.center(core.getElementById(latest.current.centerId))
-      }
+    // the canvas changed size (a panel opened, the window was resized): keep the scene inside it
+    const ro = new ResizeObserver(() => {
+      core.resize()
+      if (core.nodes().empty() || core.width() < 2 || core.height() < 2) return
+      const f = frame(core, latest.current.centerId, false)
+      core.viewport({ zoom: f.zoom, pan: f.pan })
     })
-    const ro = new ResizeObserver(() => core.resize())
     if (box.current) ro.observe(box.current)
     return () => { ro.disconnect(); core.destroy(); cy.current = null }
   }, [])
@@ -186,8 +192,23 @@ export default function ExploreCanvas(props: ExploreCanvasProps) {
         }
       }
     })
-    const animate = !first && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    core.layout(layoutOptions(props.layout, fresh, props.centerId, animate, core.nodes().length) as never).run()
+    const animate = !first && !fresh && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    const before = new Map<string, XY>(core.nodes().map((n) => [n.id(), { ...n.position() }]))
+    const layout = core.layout(layoutOptions(props.layout, fresh, props.centerId, core.nodes().length) as never)
+    // every node and label ends inside the canvas: a force-directed scene is reshaped to the
+    // canvas's proportions, then the viewport is set to show all of it
+    layout.one("layoutstop", () => {
+      const f = frame(core, props.centerId, props.layout === "fcose")
+      if (!animate) {
+        core.batch(() => { for (const n of core.nodes()) n.position(f.positions.get(n.id())!) })
+        core.viewport({ zoom: f.zoom, pan: f.pan })
+        return
+      }
+      core.batch(() => { for (const n of core.nodes()) n.position(before.get(n.id())!) })
+      for (const n of core.nodes()) n.animate({ position: f.positions.get(n.id())! }, { duration: 350 })
+      core.animate({ zoom: f.zoom, pan: f.pan }, { duration: 350 })
+    })
+    layout.run()
   }, [props.elements, props.layout, props.sceneKey, props.centerId])
 
   // selection, its neighbourhood and the legend filter

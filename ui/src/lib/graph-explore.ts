@@ -39,6 +39,48 @@ export function layoutFor(rels: ReadonlySet<RelKind>): "dagre" | "fcose" {
   return rels.size > 0 && [...rels].every((r) => r === "isa") ? "dagre" : "fcose"
 }
 
+/* --- framing the scene in the canvas ----------------------------------------------------- */
+
+export interface XY { x: number; y: number }
+export interface Frame { positions: Map<string, XY>; zoom: number; pan: XY }
+/** room a node's label takes beyond its position, in model units (labels wrap at 140px) */
+export const FRAME_MARGIN = { x: 74, top: 22, bottom: 34 }
+
+/** Arrange laid-out positions so every node and label is inside a *w* x *h* canvas.
+    With *stretch*, a force-directed scene (roughly round) is reshaped around its center
+    node towards the canvas's proportions first, so a tall or wide canvas is used instead of
+    shrinking everything; a hierarchy keeps its shape. The zoom never exceeds *maxZoom*
+    (a small scene is not blown up) and never drops under *minZoom*. */
+export function frameScene(
+  positions: ReadonlyMap<string, XY>, centerId: string, box: { w: number; h: number },
+  opts: { stretch: boolean; maxZoom: number; minZoom: number; padding?: number },
+): Frame {
+  const pad = opts.padding ?? 16
+  const w = Math.max(1, box.w - 2 * pad), h = Math.max(1, box.h - 2 * pad)
+  const out = new Map<string, XY>([...positions].map(([id, p]) => [id, { x: p.x, y: p.y }]))
+  if (out.size === 0) return { positions: out, zoom: opts.maxZoom, pan: { x: box.w / 2, y: box.h / 2 } }
+  const bounds = () => {
+    let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity
+    for (const p of out.values()) { x1 = Math.min(x1, p.x); x2 = Math.max(x2, p.x); y1 = Math.min(y1, p.y); y2 = Math.max(y2, p.y) }
+    return { x1, x2, y1, y2 }
+  }
+  const b = bounds()
+  const bw = b.x2 - b.x1, bh = b.y2 - b.y1
+  if (opts.stretch && bw > 1 && bh > 1) {
+    // the proportions the node positions may take once the label margins are set aside
+    const z = Math.min(opts.maxZoom, w / (bw + 2 * FRAME_MARGIN.x), h / (bh + FRAME_MARGIN.top + FRAME_MARGIN.bottom))
+    const freeW = Math.max(1, w / z - 2 * FRAME_MARGIN.x), freeH = Math.max(1, h / z - FRAME_MARGIN.top - FRAME_MARGIN.bottom)
+    // squeezing an axis much further would push neighbours onto each other
+    const s = Math.min(1.5, Math.max(0.72, Math.sqrt((freeW / freeH) / (bw / bh))))
+    const c = out.get(centerId) ?? { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 }
+    for (const p of out.values()) { p.x = c.x + (p.x - c.x) * s; p.y = c.y + (p.y - c.y) / s }
+  }
+  const f = bounds()
+  const fx1 = f.x1 - FRAME_MARGIN.x, fx2 = f.x2 + FRAME_MARGIN.x, fy1 = f.y1 - FRAME_MARGIN.top, fy2 = f.y2 + FRAME_MARGIN.bottom
+  const zoom = Math.max(opts.minZoom, Math.min(opts.maxZoom, w / (fx2 - fx1), h / (fy2 - fy1)))
+  return { positions: out, zoom, pan: { x: box.w / 2 - zoom * (fx1 + fx2) / 2, y: box.h / 2 - zoom * (fy1 + fy2) / 2 } }
+}
+
 /* --- neighbourhood ----------------------------------------------------------------------- */
 
 export interface Adj { other: string; rel: RelKind; edge: GraphEdgeJson }

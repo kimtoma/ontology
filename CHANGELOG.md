@@ -215,6 +215,10 @@ the agent tools; the executable-ontology layer is removed entirely (see Removed)
 
 ### Fixed
 
+- **Graph, Explore view**: a scene is always arranged inside the canvas. A new center used to
+  start at a fixed zoom around itself, so neighbours ran off a narrow canvas; now the layout is
+  reshaped to the canvas's proportions and framed with room for labels and the page's overlays,
+  and it is re-framed when the canvas changes size.
 - Alignment retrieval text no longer contains the project's database name, so the same sources build the same candidates in every project (the quickstart sample gave 42 or 43 unaligned items depending on the slug); the recorded sample answers were re-recorded.
 - The audit log's action filter is served from a server-side registry of every action the service writes (`GET /api/audit/actions`), so evaluation, sample, playground, proposal and user actions can be filtered; a test fails when a new audit call is not registered.
 

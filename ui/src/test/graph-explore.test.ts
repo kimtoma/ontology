@@ -1,6 +1,6 @@
 import type { GraphEdgeJson, GraphJson, GraphNodeJson } from "@/lib/api"
 import {
-  adjacency, conceptDegree, DEFAULT_RELS, dimmedIds, GRAPH_VIEWS, explore, exploreElements, layoutFor, MORE_CAP, pickCenter,
+  adjacency, conceptDegree, DEFAULT_RELS, dimmedIds, FRAME_MARGIN, frameScene, GRAPH_VIEWS, explore, exploreElements, layoutFor, MORE_CAP, pickCenter,
   readGraphUrl, relKind, searchNodes, toggleKey, writeGraphUrl,
 } from "@/lib/graph-explore"
 import { buildGraph } from "@/lib/graph-data"
@@ -213,5 +213,48 @@ describe("URL state", () => {
     expect(GRAPH_VIEWS).toEqual(["explore", "mindmap", "3d"])
     // the default grouping is left out of the URL
     expect(writeGraphUrl({ ...mind, group: "source" }, new URLSearchParams("group=isa")).get("group")).toBeNull()
+  })
+})
+
+describe("frameScene", () => {
+  // a round scene: a center and 12 neighbours on a circle of radius 300
+  const round = new Map<string, { x: number; y: number }>([["c", { x: 0, y: 0 }]])
+  for (let i = 0; i < 12; i++) round.set(`n${i}`, { x: 300 * Math.cos(i * Math.PI / 6), y: 300 * Math.sin(i * Math.PI / 6) })
+  const opts = { stretch: true, maxZoom: 1.15, minZoom: 0.15 }
+  const inside = (f: ReturnType<typeof frameScene>, box: { w: number; h: number }) => {
+    for (const p of f.positions.values()) {
+      const x = p.x * f.zoom + f.pan.x, y = p.y * f.zoom + f.pan.y
+      expect(x - FRAME_MARGIN.x * f.zoom).toBeGreaterThanOrEqual(0)
+      expect(x + FRAME_MARGIN.x * f.zoom).toBeLessThanOrEqual(box.w)
+      expect(y - FRAME_MARGIN.top * f.zoom).toBeGreaterThanOrEqual(0)
+      expect(y + FRAME_MARGIN.bottom * f.zoom).toBeLessThanOrEqual(box.h)
+    }
+  }
+
+  it("keeps every node and its label inside a narrow canvas", () => {
+    for (const box of [{ w: 370, h: 700 }, { w: 900, h: 380 }, { w: 640, h: 640 }]) inside(frameScene(round, "c", box, opts), box)
+  })
+
+  it("reshapes a round scene towards a tall canvas, so it shrinks less than a plain fit", () => {
+    const box = { w: 370, h: 700 }
+    const stretched = frameScene(round, "c", box, opts)
+    const plain = frameScene(round, "c", box, { ...opts, stretch: false })
+    expect(stretched.zoom).toBeGreaterThan(plain.zoom)
+    const ys = [...stretched.positions.values()].map((p) => p.y), xs = [...stretched.positions.values()].map((p) => p.x)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(Math.max(...xs) - Math.min(...xs))
+    // the center stays where the layout put it
+    expect(stretched.positions.get("c")).toEqual({ x: 0, y: 0 })
+  })
+
+  it("does not blow a small scene up past the maximum zoom, and centers it", () => {
+    const two = new Map([["c", { x: 0, y: 0 }], ["n", { x: 60, y: 0 }]])
+    const f = frameScene(two, "c", { w: 1000, h: 800 }, opts)
+    expect(f.zoom).toBe(1.15)
+    inside(f, { w: 1000, h: 800 })
+  })
+
+  it("leaves a hierarchy's shape alone", () => {
+    const f = frameScene(round, "c", { w: 370, h: 700 }, { ...opts, stretch: false })
+    expect(f.positions.get("n3")).toEqual(round.get("n3"))
   })
 })
