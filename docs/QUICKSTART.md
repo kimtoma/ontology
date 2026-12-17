@@ -30,17 +30,23 @@ Follow the sidebar from top to bottom.
 
 ### 1. Overview (30 seconds): what needs me now
 
+![Overview](screenshots/tour-overview.png)
+
 - Look at the **Operations notices** at the top for warnings.
 - Look at the count under **Needs your confirmation** and at the **Trust** bar: how many
   concepts a person confirmed or came from table data, and how many a model extracted.
 
 ### 2. Sources (30 seconds): what was read
 
-- Two rows: `quick` (tables) and `quick-docs` (documents). Click one to see its files in the
-  side panel.
+![Sources page](screenshots/tour-sources.png)
+
+- Two rows: `quick` (tables) and `quick-docs` (documents), each with its kind, its state and
+  the result of the last build.
 - Your own data comes in the same way, with **Add source** on this page.
 
 ### 3. Ontology (1 minute): what was found
+
+![A concept opened on the Ontology page](screenshots/tour-ontology.png)
 
 - Type `계약` (contract) in the search box.
 - Open a concept with the **aligned** badge: a term from the tables and a concept from the
@@ -51,11 +57,15 @@ Follow the sidebar from top to bottom.
 
 ### 4. Graph (30 seconds): how it connects
 
+![Graph, Explore view](screenshots/tour-graph.png)
+
 - In the **Explore** view, double-click a neighbour of the concept in the middle to move
   there.
 - Switch to **Mind map** at the top left to see the whole ontology at once.
 
 ### 5. Playground (1 minute): ask
+
+![A Playground answer with its evidence panel](screenshots/tour-playground.png)
 
 - Type `연체는 언제 되나요?` ("When is an invoice overdue?") in the input box and press Enter,
   or click one of the example questions.
@@ -65,17 +75,22 @@ Follow the sidebar from top to bottom.
 
 ### 6. Review and apply (1 minute): a person decides
 
-- On the **Review** page, read one card on the **Proposals** tab: why the model thinks a
-  document concept means the same as a table concept, and the sentences behind it.
+![A card on the Review page](screenshots/tour-review.png)
+
+- On the **Review** page, open a tab that has a count (**Proposals**, **Relations**,
+  **Unaligned** and so on) and read one card: how the model linked a document concept to a
+  table concept, why, and the sentences behind it.
 - Press **Accept** (key `a`) or **Reject** (`r`). The decision is recorded with your name and
   the time.
 - Press **Apply** in the banner. A new revision is written from the decisions (under a second
   on the sample).
 - On the **Ontology** page, **Changed in r{n}** shows what just changed.
 
-If nothing waits, read the **Merged** tab instead: what the model merged by itself.
+If no tab has anything waiting, read the **Merged** tab instead: what the model merged by itself.
 
 ### 7. Evaluation (30 seconds): how far to trust it
+
+![Evaluation page](screenshots/tour-eval.png)
 
 - The **Evaluation** page holds a list of labelled claims (20 for the sample; if it is empty,
   the load-sample button fills it).
