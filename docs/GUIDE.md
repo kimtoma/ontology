@@ -2,6 +2,8 @@
 
 **English** | [한국어](GUIDE.ko.md)
 
+Short on time? The [5-minute tour](QUICKSTART.md) walks every page once on the sample.
+
 This guide is for people who know their business data (contracts, invoices, customers,
 policies, manuals) but are not data engineers. It walks you from an empty computer to your
 own ontology, alone, using the commands and screens exactly as they are. Every time in this

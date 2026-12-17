@@ -72,7 +72,7 @@ uv run onto tools build-ui                           # rebuild the committed bun
 - `ui/` — the React web UI (Vite, pnpm); its build is committed under `ontology/web/static/dist`.
 - `samples/` — sample sets `quickstart` and `hanbit` (Korean content, fictional company).
 - `vendor/auto-ontology` — the upstream engine as a git submodule. Read-only.
-- `docs/` — `GUIDE.md` (domain experts), `ARCHITECTURE.md`; `scripts/` — bootstrap and generators.
+- `docs/` — `GUIDE.md` (domain experts), `QUICKSTART.md` (5-minute tour), `ARCHITECTURE.md`; `scripts/` — bootstrap and generators.
 
 ## Rules
 

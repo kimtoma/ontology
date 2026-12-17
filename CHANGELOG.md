@@ -9,6 +9,9 @@ behaviour).
 
 ### Added
 
+- **5-minute tour** (`docs/QUICKSTART.md`, `docs/QUICKSTART.ko.md`): one pass through every
+  page on the quickstart sample, linked from the README and the guide.
+
 - **Scale-out** (schema v25 and v26, all off by default): `ONTOLOGY_STORE=postgres` keeps the
   store in the `onto_store` schema of the catalog database (`onto store migrate --to postgres`
   copies a SQLite store over and leaves it untouched). In that mode several service processes
