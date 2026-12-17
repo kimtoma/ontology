@@ -13,7 +13,8 @@ behaviour).
   store in the `onto_store` schema of the catalog database (`onto store migrate --to postgres`
   copies a SQLite store over and leaves it untouched). In that mode several service processes
   share state through the store: run owners and database-clock heartbeats with fencing (a
-  paused or dead process's run is failed after two minutes and it writes nothing more), cancel
+  paused or dead process's run is failed after two minutes, by a sweep every node runs each
+  30 seconds, and it writes nothing more), cancel
   requests, claims, run logs, the sign-in limiter and SAML replay, the internal key, and a shared
   directory (`ONTOLOGY_SHARED_DIR`) for uploads, exports and reports; the Settings page is
   read-only. `ONTOLOGY_RUN_MODE=queue` queues builds, exports and applies (status `queued`, one

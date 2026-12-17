@@ -27,7 +27,7 @@ progress.
 | 3. Publish approval and restore | A new revision stays a candidate until an owner publishes it; an earlier one can be restored | Ontology page, project dialog | per project, `onto project approval` | shipped 2026-12-05 |
 | 4. Column summaries and lineage | Per-column summaries and the origin of each table in the source panel | Sources side panel, `onto source profile` | `ONTOLOGY_DATA_GRADES=1` | shipped 2026-12-06 |
 | 5. Single sign-on, clearance and offline install | OpenID Connect or SAML 2.0 sign-in; each user may read up to a grade; an install bundle for servers with no internet | Login page, Users and Members pages, `install.sh` | `ONTOLOGY_SSO`, `ONTOLOGY_SSO_DOMAINS`, `ONTOLOGY_PASSWORD_LOGIN`; clearance is active when `ONTOLOGY_DATA_GRADES=1` with `ONTOLOGY_AUTH=accounts` | shipped 2026-12-06 |
-| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page (a run can read "Queued"); `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | in progress |
+| 6. Scale-out | Run the service on several nodes: the store on PostgreSQL, shared run state, builds in a worker process | no page (a run can read "Queued"); `onto store migrate`, `onto worker`, `onto up --role` | `ONTOLOGY_STORE=postgres`, `ONTOLOGY_RUN_MODE=queue` | built 2026-12-17, not yet released |
 
 ### Phase 1: data grades
 
@@ -93,7 +93,7 @@ See [Column summaries and lineage](../README.md#column-summaries-and-lineage).
 See [Single sign-on](../README.md#single-sign-on), [Clearance](../README.md#clearance) and
 [Offline (air-gapped) install](../README.md#offline-air-gapped-install).
 
-### Phase 6: scale-out (in progress)
+### Phase 6: scale-out (built, not yet released)
 
 - Not a split into microservices. It does the three things such a split would need first: the
   store can run on PostgreSQL, state held in one process's memory or on its local disk moves to
@@ -111,7 +111,18 @@ See [Single sign-on](../README.md#single-sign-on), [Clearance](../README.md#clea
   throughput does not grow.
 - Out of scope: one service per function, concurrent builds, S3-compatible object storage,
   container or Kubernetes packaging.
-- Names of settings and commands may change until it ships.
+- A dead worker's run is failed without anyone asking: each node sweeps every 30 seconds and the
+  heartbeat expires after two minutes. A failed run is not restarted on its own; "resume" picks
+  it up.
+- Checked on one machine with two API nodes and one worker on a private PostgreSQL: a copied
+  store (51 tables), a session valid on both nodes, a build queued on one node and followed and
+  cancelled from the other, a killed worker's run failed after about two minutes and then
+  resumed, and the second node serving while the first was down. Not checked: several hosts, and
+  a network file system as the shared directory.
+- Limits: every write to the store takes one lock, so write throughput stays at the SQLite
+  level; the rate limits other than sign-in are per node; an upgrade stops every node first.
+
+See [Running on several nodes](../README.md#running-on-several-nodes).
 
 ## Known limits
 
