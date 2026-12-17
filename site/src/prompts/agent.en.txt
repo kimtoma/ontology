@@ -1,0 +1,12 @@
+Install Ontology (https://github.com/kimtoma/ontology) on this computer and build its sample.
+
+1. If Docker already has a Compose project named "ontology", or this folder already holds an Ontology checkout, stop and ask me first.
+2. Run: git clone --recurse-submodules https://github.com/kimtoma/ontology.git ontology
+3. Read ontology/scripts/bootstrap.sh so you know what it will do.
+4. Run: cd ontology && scripts/bootstrap.sh --dry-run --provider {{provider}}
+   If a prerequisite is missing, tell me what to install and stop.
+5. Run: scripts/bootstrap.sh --yes --provider {{provider}}
+   It takes about 15 minutes the first time. Run it in the background and wait for it.
+6. Tell me the web UI address it prints at the end.
+
+Rules: do not use sudo, do not change any database or service that is already running on this computer, and ask me before installing anything outside the ontology folder.

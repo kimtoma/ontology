@@ -16,3 +16,6 @@ node_modules/
 
 # offline bundle output
 /dist/
+
+# public product page build output (python3 site/build.py)
+/site/dist/

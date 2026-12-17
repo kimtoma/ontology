@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="{{L}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ontology · 흩어진 회사 데이터를, AI가 믿고 쓰는 지식으로</title>
+<meta name="description" content="DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.">
+<link rel="canonical" href="{{canonical}}">
+<link rel="alternate" hreflang="ko" href="https://ontology.kimtoma.com/">
+<link rel="alternate" hreflang="en" href="https://ontology.kimtoma.com/en/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ontology · 흩어진 회사 데이터를, AI가 믿고 쓰는 지식으로">
+<meta property="og:description" content="DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:image" content="https://ontology.kimtoma.com/_site/hero.{{L}}.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+/* layout: sticky step nav; dark centered hero with a tilted product window playing a real recording and four floating detail crops; three prep cards; seven full-width stops (headline, framed 16:10 screen recording of the real UI, three step captions synced to the clip); dark closing section */
+
+:root{--bg:#fff;--bg2:#f5f5f7;--ink:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--accent:#0071e3;--accent-ink:#fff;--card:#fff;--navbg:rgba(255,255,255,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.25),0 8px 20px -8px rgba(0,0,0,.12);
+ --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);color-scheme:dark}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+nav{position:fixed;top:0;left:0;right:0;z-index:10;transform:translateY(-100%);opacity:0;visibility:hidden;transition:transform .35s ease,opacity .35s ease,visibility 0s .35s;background:var(--navbg);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
+nav.show{transform:none;opacity:1;visibility:visible;transition:transform .35s ease,opacity .35s ease}
+.lg{flex:none;display:inline-flex;padding:3px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);background:transparent;font:inherit;font-size:12.5px;font-weight:500;color:var(--muted);cursor:pointer;transition:border-color .2s}
+.lg:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}.lg span{padding:4px 10px;border-radius:999px}:root[lang=ko] .lg [data-l=ko],:root[lang=en] .lg [data-l=en]{background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink)}.lg{text-decoration:none}.lg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hero .lgrow{display:flex;justify-content:flex-end;margin:-40px 0 28px}.hero .lg{border-color:rgba(255,255,255,.14);color:#86868b}.hero .lg:hover{border-color:rgba(255,255,255,.3)}:root[lang=ko] .hero .lg [data-l=ko],:root[lang=en] .hero .lg [data-l=en]{background:rgba(255,255,255,.1);color:#f5f5f7}
+:root[lang=en] nav .steps a{padding:6px 6px}:root[lang=en] nav .steps{gap:2px}:root[lang=en] h1,:root[lang=en] h2{word-break:normal}
+@media (max-width:480px){:root[lang=en] .hero h1{font-size:8vw}}
+@media (max-width:560px){nav .lg span{padding:3px 7px;font-size:11.5px}nav .brand{display:none}nav .steps{margin-left:0}nav .lg{margin-left:auto}}
+nav .wrap{display:flex;align-items:center;gap:18px;height:52px}
+nav .brand{font-weight:600;font-size:15px;white-space:nowrap}
+nav .steps{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+nav .steps a{display:flex;align-items:center;gap:6px;text-decoration:none;color:var(--muted);font-size:13px;padding:6px 10px;border-radius:999px;white-space:nowrap;transition:background .2s,color .2s}
+nav .steps a b{display:inline-flex;width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:11px;border:1px solid var(--line);font-weight:600}
+nav .steps a.on{color:var(--ink);background:var(--bg2)}nav .steps a.on b{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+@media (max-width:860px){nav .steps a span{display:none}nav .steps a{padding:6px 4px}}
+.hero{text-align:center;padding:96px 0 40px}
+.eyebrow{font-size:17px;font-weight:600;color:var(--accent);margin:0 0 10px}
+.eyebrow span{color:var(--muted);font-weight:500;margin-left:6px}
+h1{font-size:clamp(40px,7.2vw,80px);line-height:1.06;letter-spacing:-.03em;font-weight:700;margin:0 auto 18px;max-width:14ch;text-wrap:balance}
+.hero .sub{font-size:clamp(19px,2.2vw,24px);color:var(--muted);max-width:30em;margin:0 auto;text-wrap:balance}
+.flow{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 6px;margin:44px 0 0;padding:0;list-style:none;font-size:15px}
+.flow li{display:flex;align-items:center;gap:6px}
+.flow li span{padding:8px 16px;border-radius:999px;background:var(--bg2);font-weight:500}
+.flow li:not(:last-child)::after{content:"→";color:var(--muted)}
+.prep{padding:56px 0 88px}
+.prep h3{text-align:center;font-size:21px;font-weight:600;margin:0 0 6px}
+.prep>.wrap>p{text-align:center;color:var(--muted);margin:0 0 28px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--bg2);border-radius:22px;padding:26px 26px 28px}
+.card .t{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.card .t small{font-size:18px;font-weight:600;margin-left:2px}
+.card b{display:block;margin:10px 0 6px;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.86em;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.stop{padding:104px 0;text-align:center}
+.stop.alt{background:var(--bg2)}
+.stop h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
+.stop .sub{font-size:clamp(18px,2vw,22px);color:var(--muted);max-width:32em;margin:0 auto 48px;text-wrap:balance}
+.shot{margin:0}
+.win{border-radius:14px;overflow:hidden;background:#fff;box-shadow:var(--shadow);border:1px solid var(--line)}
+.chrome{height:30px;background:#ececee;display:flex;align-items:center;gap:7px;padding:0 12px}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#c9c9ce}
+.canvas{position:relative;line-height:0}
+.canvas{aspect-ratio:16/10;background:#fff}.canvas video{width:100%;height:100%;display:block;object-fit:cover}
+.pp{position:absolute;right:12px;bottom:16px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:13px;line-height:36px;cursor:pointer;opacity:0;transition:opacity .2s}.canvas:hover .pp,.pp:focus-visible,.canvas.paused .pp{opacity:1}
+.bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.08)}.bar i{display:block;height:100%;width:0;background:#0071e3}
+.dot{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-size:14px;font-weight:700;line-height:30px;text-align:center;box-shadow:0 0 0 4px rgba(0,113,227,.25),0 4px 10px rgba(0,0,0,.25);transition:transform .2s,box-shadow .2s}
+:root .dot{background:#0071e3}
+.dot.hi{transform:translate(-50%,-50%) scale(1.25);box-shadow:0 0 0 9px rgba(0,113,227,.28),0 4px 10px rgba(0,0,0,.25)}
+@media (max-width:640px){.dot{width:22px;height:22px;line-height:22px;font-size:11px}}
+.caps{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;text-align:left}
+.caps li{display:flex;gap:12px;padding:16px 18px;border-radius:18px;background:var(--bg2);transition:background .2s,box-shadow .2s;cursor:default}
+.stop.alt .caps li{background:var(--bg)}
+.caps li{cursor:pointer}.caps li.hi{box-shadow:inset 0 0 0 2px var(--accent)}.caps li:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.caps .num{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.caps b{font-size:16px}.caps p{margin:3px 0 0;font-size:14.5px;color:var(--muted);line-height:1.45}
+.install{padding:104px 0;text-align:center;background:var(--bg2)}
+.install h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
+.install .sub{font-size:clamp(18px,2vw,22px);color:var(--muted);max-width:32em;margin:0 auto 36px;text-wrap:balance}
+.tabs{display:inline-flex;padding:4px;border-radius:999px;background:var(--bg);border:1px solid var(--line);margin-bottom:16px}
+.tabs button{font:inherit;font-size:14px;font-weight:500;padding:7px 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.prompt{position:relative;max-width:760px;margin:0 auto;text-align:left;background:#101012;color:#f5f5f7;border-radius:18px;border:1px solid var(--line)}
+.prompt pre{margin:0;padding:22px 24px;font:13.5px/1.6 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
+.copy{position:absolute;top:12px;right:12px;font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(16,16,18,.9);color:#f5f5f7;cursor:pointer}
+.copy:hover{background:#2c2c2e}.copy.ok{background:#f5f5f7;color:#1d1d1f}
+@media (max-width:640px){.prompt pre{padding:54px 18px 20px;font-size:12.5px}}
+.req{max-width:44em;margin:18px auto 0;font-size:14.5px;color:var(--muted)}
+.ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;max-width:760px;margin:36px auto 0;text-align:left}
+.ways a{display:block;padding:20px 22px;border-radius:18px;background:var(--bg);color:inherit;text-decoration:none;border:1px solid transparent;transition:border-color .2s}
+.ways a:hover{border-color:var(--accent)}.ways b{display:block;font-size:16px;margin-bottom:4px}.ways span{font-size:14px;color:var(--muted)}
+.card a{color:var(--accent);text-decoration:none}
+.next a{display:block;background:#1c1c1e;border-radius:18px;padding:20px;color:inherit;text-decoration:none}.next a:hover{background:#2c2c2e}
+.end{background:#000;color:#f5f5f7;padding:112px 0;text-align:center}
+.end h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;margin:0 0 16px;text-wrap:balance}
+.end .sub{color:#a1a1a6;font-size:clamp(18px,2vw,22px);max-width:30em;margin:0 auto 48px;text-wrap:balance}
+.next{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;text-align:left}
+.next div{background:#1c1c1e;border-radius:18px;padding:20px}
+.next b{display:block;font-size:16px;margin-bottom:4px}.next span{font-size:14px;color:#a1a1a6}
+.role{margin:28px auto 0;max-width:44em;font-size:14.5px;color:var(--muted);text-align:center}
+footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
+.rv{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
+
+.hero{background:radial-gradient(120% 80% at 50% 0%,#16203a 0%,#07080d 55%,#000 100%);color:#f5f5f7;padding:96px 0 72px;overflow:hidden}
+.hero .eyebrow{color:#6cb4ff}.hero .sub{color:#a1a1a6}
+.hero h1{max-width:none;font-size:clamp(34px,5.6vw,68px);line-height:1.12;word-break:keep-all}.hero .url{margin:26px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.hero .url a.pri{background:#f5f5f7;color:#1d1d1f;border-color:#f5f5f7;font-weight:600}.hero .note{margin:16px 0 0;font-size:14px;color:#86868b;display:flex;gap:10px;justify-content:center}.hero .note a{color:#a1a1a6;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.25)}.hero .note a:hover{color:#f5f5f7}.hero .url a{display:inline-block;padding:8px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.22);color:#f5f5f7;text-decoration:none;font-size:15px;font-weight:500}
+.hero .flow li span{background:rgba(255,255,255,.08);color:#f5f5f7}.hero .flow{margin-top:56px}
+.stage{position:relative;margin:64px auto 0;max-width:900px;perspective:1800px}
+.glow{position:absolute;inset:-12% -18% -8%;background:radial-gradient(45% 50% at 30% 40%,rgba(0,113,227,.55),transparent 70%),radial-gradient(40% 50% at 72% 55%,rgba(144,86,255,.5),transparent 70%),radial-gradient(30% 40% at 55% 90%,rgba(255,159,10,.28),transparent 70%);filter:blur(40px)}
+.win.main{position:relative;transform:rotateX(7deg);transform-origin:50% 100%;border-color:rgba(255,255,255,.18);box-shadow:0 60px 120px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06)}
+.chrome span{margin-left:10px;font-size:12px;color:#6e6e73;line-height:1}
+.fl{position:absolute;margin:0;animation:fl 7s ease-in-out infinite}
+.fl img{display:block;width:100%;height:auto;border-radius:14px;background:#fff;box-shadow:0 30px 60px -15px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.14)}
+.fl figcaption{position:absolute;left:0;bottom:calc(100% + 10px);display:flex;align-items:center;padding:8px 15px 8px 13px;border-radius:999px;background:rgba(16,16,20,.92);border:1px solid rgba(255,255,255,.28);box-shadow:0 8px 24px -6px rgba(0,0,0,.7);color:#fff;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+.fl figcaption::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#2997ff;margin-right:8px;flex:none}
+.f1{width:25%;left:-13%;top:16%;animation-delay:-1s}
+.f2{width:33%;right:-15%;top:6%;animation-delay:-3s}
+.f3{width:42%;right:-11%;bottom:-7%;animation-delay:-5s}
+.f4{width:36%;left:-9%;bottom:-9%;animation-delay:-2s}
+@keyframes fl{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@media (max-width:1180px){.stage{max-width:78%}}
+@media (max-width:760px){.stage{max-width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;perspective:none}.win.main{grid-column:1/-1;transform:none}.fl{position:relative;inset:auto;width:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;margin-top:46px}.fl figcaption{font-size:13px;padding:6px 11px 6px 10px}.f1{display:none}.f2{display:none}.glow{inset:0}}
+@media (prefers-reduced-motion:reduce){.fl{animation:none}nav,nav.show{transition:none}}
+</style>
+</head>
+<body>
+<nav aria-label="둘러보기 단계"><div class="wrap"><span class="brand">Ontology</span><div class="steps"><a href="#stop-overview" data-k="stop-overview"><b>1</b><span>개요</span></a><a href="#stop-sources" data-k="stop-sources"><b>2</b><span>소스</span></a><a href="#stop-ontology" data-k="stop-ontology"><b>3</b><span>온톨로지</span></a><a href="#stop-graph" data-k="stop-graph"><b>4</b><span>그래프</span></a><a href="#stop-playground" data-k="stop-playground"><b>5</b><span>플레이그라운드</span></a><a href="#stop-review" data-k="stop-review"><b>6</b><span>검토와 적용</span></a><a href="#stop-eval" data-k="stop-eval"><b>7</b><span>평가</span></a></div><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a></div></nav>
+
+<header class="hero"><div class="wrap">
+  <div class="lgrow"><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a></div>
+  <p class="eyebrow">Ontology · 조직 지식 플랫폼</p>
+  <h1>흩어진 회사 데이터를,<br>AI가 믿고 쓰는 지식으로.</h1>
+  <p class="sub">DB 표와 문서를 넣으면 용어와 관계를 뽑아 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.</p>
+  <p class="url"><a class="pri" href="#stop-overview">5분 둘러보기 ↓</a><a href="#install">내 컴퓨터에 설치</a></p>
+  <p class="note"><a href="https://github.com/kimtoma/ontology">GitHub</a><span aria-hidden="true">·</span><a href="/ui/">로그인</a></p>
+  <div class="stage">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="win main"><div class="chrome"><i></i><i></i><i></i><span>Ontology · 그래프</span></div>
+      <div class="canvas"><video id="herov" autoplay muted loop playsinline preload="auto" poster="/_site/hero.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 개념을 탐색하고 3D 맵으로 바꾸는 영상"><source src="/_site/hero.{{L}}.mp4" type="video/mp4"></video></div></div>
+    <figure class="fl f1"><img src="/_site/hero-answer.{{L}}.png" width="352" height="470" alt="근거 번호가 붙은 플레이그라운드 답변"><figcaption>근거와 함께 답합니다</figcaption></figure>
+    <figure class="fl f2"><img src="/_site/hero-concept.{{L}}.png" width="512" height="345" alt="정의와 동의어가 보이는 개념 상세"><figcaption>개념마다 출처까지</figcaption></figure>
+    <figure class="fl f3"><img src="/_site/hero-review.{{L}}.png" width="640" height="292" alt="수락과 거절 버튼이 있는 검토 카드"><figcaption>결정은 사람이</figcaption></figure>
+    <figure class="fl f4"><img src="/_site/hero-eval.{{L}}.png" width="560" height="204" alt="정확도 95퍼센트가 보이는 평가 결과"><figcaption>믿을 수 있는지, 숫자로</figcaption></figure>
+  </div>
+  <ol class="flow" aria-label="전체 흐름"><li><span>소스 추가</span></li><li><span>빌드</span></li><li><span>검토</span></li><li><span>적용</span></li><li><span>질문·내보내기</span></li></ol>
+</div></header>
+
+<section class="prep"><div class="wrap">
+  <h3>시작하기 전에</h3>
+  <p>샘플이 빌드된 프로젝트만 열려 있으면 됩니다. 해당하는 것 하나만 하세요.</p>
+  <div class="cards">
+    <div class="card"><div class="t">1<small>분</small></div><b>초대 링크를 받았다면</b><p>링크를 열어 비밀번호를 정하고 로그인합니다. 사이드바 맨 위 프로젝트 전환에서 샘플이 든 프로젝트를 고릅니다.</p></div>
+    <div class="card"><div class="t">2<small>분</small></div><b>프로젝트가 비어 있다면</b><p>시작 페이지의 ‘샘플 데이터로 바로 해 보기’ 카드를 누릅니다. 녹화된 모델 답으로 바로 만들어집니다.</p></div>
+    <div class="card"><div class="t">10<small>분</small></div><b>아직 설치 전이라면</b><p>코딩 에이전트에 프롬프트 하나를 붙여 넣으면 됩니다. <a href="#install">설치 방법 보기</a></p></div>
+  </div>
+</div></section>
+
+<section class="stop" id="stop-overview">
+  <div class="wrap">
+    <p class="eyebrow">1 · 개요 <span>30초</span></p>
+    <h2>오늘 볼 것부터.</h2>
+    <p class="sub">경고, 확인할 항목, 믿을 수 있는 정도가 첫 화면에 모여 있습니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-overview.{{L}}.jpg" width="1280" height="800" aria-label="개요 화면에서 직접 해 보는 영상" data-marks="{{marks.overview}}"><source src="/_site/tour-overview.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>운영 알림부터</b><p>오래된 빌드나 아직 내보내지 않은 리비전처럼 챙길 일이 맨 위에 뜹니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>신뢰도 막대</b><p>개념 중 얼마가 표 데이터에서 왔고 얼마를 모델이 뽑았는지 한 줄로 봅니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>아래로 내리기</b><p>확인이 필요한 항목이 이어집니다. 그 자리에서 수락하거나 거절할 수 있습니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop alt" id="stop-sources">
+  <div class="wrap">
+    <p class="eyebrow">2 · 소스 <span>30초</span></p>
+    <h2>무엇을 읽었는지.</h2>
+    <p class="sub">샘플은 표 3개와 문서 5개입니다. 내 데이터도 같은 자리로 들어옵니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-sources.{{L}}.jpg" width="1280" height="800" aria-label="소스 화면에서 직접 해 보는 영상" data-marks="{{marks.sources}}"><source src="/_site/tour-sources.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>표 소스</b><p>고객·계약·청구 표가 든 quick입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>문서 소스</b><p>규정 문서 5개가 든 quick-docs입니다. 개념 122개를 찾았습니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘소스 추가’ 누르기</b><p>정형인지 문서인지 고르고 업로드, 폴더, DB URL 중 하나로 내 데이터를 등록합니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop" id="stop-ontology">
+  <div class="wrap">
+    <p class="eyebrow">3 · 온톨로지 <span>1분</span></p>
+    <h2>개념마다, 출처까지.</h2>
+    <p class="sub">검색 칸에 ‘계약’을 입력하고 ‘매칭됨’ 개념을 하나 열어 보세요.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-ontology.{{L}}.jpg" width="1280" height="800" aria-label="온톨로지 화면에서 직접 해 보는 영상" data-marks="{{marks.ontology}}"><source src="/_site/tour-ontology.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>‘계약’ 검색</b><p>이름, 동의어, 정의에서 찾습니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>개념 열기</b><p>‘매칭됨’은 표의 용어와 문서의 개념이 같은 것으로 합쳐졌다는 표시입니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>근거까지 내리기</b><p>정의, 동의어, 표 컬럼, 관계를 지나면 근거가 된 원문 문장이 문서 이름과 함께 나옵니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop alt" id="stop-graph">
+  <div class="wrap">
+    <p class="eyebrow">4 · 그래프 <span>30초</span></p>
+    <h2>어떻게 이어져 있는지.</h2>
+    <p class="sub">이웃 개념을 두 번 누르면 그 개념이 가운데로 옵니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-graph.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 직접 해 보는 영상" data-marks="{{marks.graph}}"><source src="/_site/tour-graph.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>가운데 개념</b><p>지금 보고 있는 개념과 그 이웃이 보입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이웃을 두 번 누르기</b><p>누른 개념이 가운데로 오고 그 이웃이 다시 펼쳐집니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>마인드맵으로 전환</b><p>전체를 트리로 한눈에 봅니다. 왼쪽 트리에서 가지를 펼칩니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop" id="stop-playground">
+  <div class="wrap">
+    <p class="eyebrow">5 · 플레이그라운드 <span>1분</span></p>
+    <h2>묻고, 근거로 확인하고.</h2>
+    <p class="sub">‘연체는 언제 되나요?’라고 써 보세요. 화면의 예시 질문을 눌러도 됩니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-playground.{{L}}.jpg" width="1280" height="800" aria-label="플레이그라운드 화면에서 직접 해 보는 영상" data-marks="{{marks.playground}}"><source src="/_site/tour-playground.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>질문 쓰고 Enter</b><p>평소 말로 묻습니다. 온톨로지에서 찾아 문장으로 답합니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>인용 번호 누르기</b><p>문장마다 붙은 번호가 그 문장의 출처입니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>근거 확인</b><p>그 개념의 정의와, 답이 나온 문서의 원문 문장이 옆에 열립니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop alt" id="stop-review">
+  <div class="wrap">
+    <p class="eyebrow">6 · 검토와 적용 <span>1분</span></p>
+    <h2>마지막 결정은 사람이.</h2>
+    <p class="sub">모델은 제안만 합니다. 수락한 것만 ‘적용’을 눌렀을 때 새 리비전이 됩니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-review.{{L}}.jpg" width="1280" height="800" aria-label="검토와 적용 화면에서 직접 해 보는 영상" data-marks="{{marks.review}}"><source src="/_site/tour-review.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>숫자가 붙은 탭 열기</b><p>기다리는 항목이 있는 분류입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이유와 근거 읽기</b><p>모델이 왜 그렇게 이었는지와 근거 문장 세 개까지 보여 줍니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>수락, 그리고 적용</b><p>수락하면 위에 ‘적용되지 않은 결정’ 배너가 뜹니다. ‘적용’을 누르면 새 리비전이 만들어집니다.</p></div></li></ol>
+  </div>
+</section>
+<section class="stop" id="stop-eval">
+  <div class="wrap">
+    <p class="eyebrow">7 · 평가 <span>30초</span></p>
+    <h2>얼마나 믿을 수 있는지, 숫자로.</h2>
+    <p class="sub">정답을 붙여 둔 주장 20건으로 온톨로지를 채점합니다.</p>
+    <figure class="shot">
+      <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-eval.{{L}}.jpg" width="1280" height="800" aria-label="평가 화면에서 직접 해 보는 영상" data-marks="{{marks.eval}}"><source src="/_site/tour-eval.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><div class="bar"><i></i></div></div></div>
+    </figure>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 20건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
+  </div>
+</section>
+
+<section class="install" id="install"><div class="wrap">
+  <p class="eyebrow">설치</p>
+  <h2>내 컴퓨터에서 바로.</h2>
+  <p class="sub">코딩 에이전트에 아래 프롬프트를 붙여 넣으면 설치부터 샘플 빌드까지 해 줍니다. 처음에는 15분쯤 걸립니다.</p>
+  <div class="tabs" role="tablist" aria-label="설치 방법"><button role="tab" type="button" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" type="button" aria-selected="false" data-tab="codex">Codex</button><button role="tab" type="button" aria-selected="false" data-tab="shell">터미널</button></div>
+  <div class="prompt" data-pane="claude"><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.claude}}</pre></div>
+  <div class="prompt" data-pane="codex" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.codex}}</pre></div>
+  <div class="prompt" data-pane="shell" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.shell}}</pre></div>
+  <p class="req">필요한 것: macOS 또는 Linux, Docker, 그리고 Claude Code나 Codex 로그인. 모델 호출은 본인 구독으로 나가며 API 키는 쓰지 않습니다.</p>
+  <div class="ways">
+    <a href="https://github.com/kimtoma/ontology"><b>GitHub에서 보기</b><span>소스, 문서, 변경 기록. MIT 라이선스.</span></a>
+    <a href="/ui/"><b>초대받았다면 로그인</b><span>ontology.kimtoma.com 계정으로 들어갑니다.</span></a>
+  </div>
+</div></section>
+
+<section class="end"><div class="wrap">
+  <h2>이제, 내 데이터로.</h2>
+  <p class="sub">모델이 읽고 제안하고, 사람이 확인해 리비전으로 남기고, 답은 근거를 인용합니다. 같은 주기를 내 파일과 표로 돌리면 됩니다.</p>
+  <div class="next">
+    <a href="{{guide}}#{{a.data}}"><b>내 데이터 넣기</b><span>사용자 가이드 6장</span></a>
+    <a href="{{guide}}#{{a.export}}"><b>RDF/OWL로 내보내기</b><span>사용자 가이드 7장 내보내기</span></a>
+    <a href="{{guide}}#{{a.agents}}"><b>에이전트 연결하기</b><span>사용자 가이드 7장 다른 에이전트 연결하기</span></a>
+    <a href="{{guide}}#{{a.accounts}}"><b>동료 초대와 역할</b><span>사용자 가이드 9장</span></a>
+  </div>
+</div></section>
+<footer><div class="wrap">영상은 샘플 프로젝트를 띄운 실제 제품 화면을 녹화한 것이고 소리는 없습니다. 설명 카드를 누르면 그 장면으로 갑니다. Ontology는 MIT 라이선스의 오픈 소스입니다.</div></footer>
+<script>
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+{const hv=document.getElementById('herov');if(reduce){hv.pause();hv.controls=true;}else{new IntersectionObserver(es=>es.forEach(e=>{e.isIntersecting?hv.play().catch(()=>{}):hv.pause();}),{threshold:.2}).observe(hv);}}
+document.querySelectorAll('.stop').forEach(s=>{
+  const v=s.querySelector('video'),c=s.querySelector('.canvas'),bar=s.querySelector('.bar i'),pp=s.querySelector('.pp'),lis=[...s.querySelectorAll('.caps li')];
+  const marks=v.dataset.marks.split(',').map(Number);let user=false;
+  const sync=()=>{const t=v.currentTime;let n=0;marks.forEach((m,i)=>{if(t>=m-0.05)n=i});lis.forEach((l,i)=>l.classList.toggle('hi',i===n));if(v.duration)bar.style.width=(t/v.duration*100)+'%';};
+  const state=()=>{c.classList.toggle('paused',v.paused);pp.textContent=v.paused?'▶':'❚❚';};
+  v.addEventListener('timeupdate',sync);v.addEventListener('play',state);v.addEventListener('pause',state);state();
+  const toggle=()=>{user=true;v.paused?v.play().catch(()=>{}):v.pause();};
+  pp.addEventListener('click',toggle);v.addEventListener('click',toggle);
+  lis.forEach((l,i)=>{const go=()=>{v.currentTime=marks[i];v.play().catch(()=>{});};l.addEventListener('click',go);l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});
+  new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){if(!reduce&&!(user&&v.paused))v.play().catch(()=>{});}else v.pause();}),{threshold:.55}).observe(c);
+});
+{const nv=document.querySelector('nav'),first=document.getElementById('stop-overview');let tick=false;const upd=()=>{tick=false;nv.classList.toggle('show',first.getBoundingClientRect().top<=innerHeight*.5);};addEventListener('scroll',()=>{if(!tick){tick=true;requestAnimationFrame(upd);}},{passive:true});addEventListener('resize',upd);upd();}
+const links=[...document.querySelectorAll('nav .steps a')];
+const spy=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.dataset.k===e.target.id));}),{rootMargin:'-45% 0px -50% 0px'});
+document.querySelectorAll('.stop').forEach(s=>spy.observe(s));
+const els=document.querySelectorAll('.stop h2,.stop .sub,.shot,.caps,.card');
+els.forEach(e=>e.classList.add('rv'));
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.12});
+els.forEach(e=>io.observe(e));
+
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('.prompt').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab);}));
+document.querySelectorAll('.copy').forEach(b=>{const label=b.textContent;b.addEventListener('click',async()=>{const text=b.parentElement.querySelector('pre').textContent;try{await navigator.clipboard.writeText(text);}catch(e){const r=document.createRange();r.selectNodeContents(b.parentElement.querySelector('pre'));const s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');}catch(e2){return;}}b.textContent=b.dataset.copied;b.classList.add('ok');setTimeout(()=>{b.textContent=label;b.classList.remove('ok');},1800);});});
+</script>
+</body>
+</html>

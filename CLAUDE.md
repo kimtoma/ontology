@@ -73,6 +73,7 @@ uv run onto tools build-ui                           # rebuild the committed bun
 - `samples/` — sample sets `quickstart` and `hanbit` (Korean content, fictional company).
 - `vendor/auto-ontology` — the upstream engine as a git submodule. Read-only.
 - `docs/` — `GUIDE.md` (domain experts), `QUICKSTART.md` (5-minute tour), `ARCHITECTURE.md`; `scripts/` — bootstrap and generators.
+- `site/` — the public product page: `python3 site/build.py` writes `site/dist/` (Korean `/`, English `/en/`, media under `/_site/`); text lives in `site/src/index.html` (Korean) and `site/src/en.json`, the install prompts in `site/src/prompts/`.
 
 ## Rules
 

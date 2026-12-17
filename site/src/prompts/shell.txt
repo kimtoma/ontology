@@ -1,0 +1,2 @@
+curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh \
+  | bash -s -- --yes --provider claude
