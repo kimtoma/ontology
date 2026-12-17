@@ -146,6 +146,35 @@ def _sweep_stale_runs(store: Any) -> None:
         logger.info("startup sweep: reaped %d stale run(s): %s", len(reaped), ", ".join(reaped))
 
 
+#: Shared mode: seconds between the background stale-run sweeps of every service process
+#: (with the 120 s heartbeat TTL a dead owner's run ends failed within about 150 s).
+SWEEP_INTERVAL_S = 30.0
+
+
+def _start_sweeper(store: Any) -> tuple[threading.Event, threading.Thread] | None:
+    """Shared mode only: a daemon thread that sweeps the stale runs of every project each
+    :data:`SWEEP_INTERVAL_S`, so a killed worker's run fails without anyone opening it.
+    Failures are logged and never end the thread. None with SQLite (no thread)."""
+    from ontology.engine.jobs import root_store
+
+    if not getattr(root_store(store), "shared", False):
+        return None
+    stop = threading.Event()
+
+    def loop() -> None:
+        from ontology.engine import jobs
+
+        while not stop.wait(SWEEP_INTERVAL_S):
+            try:
+                jobs.reap_stale_runs(store, None)
+            except Exception:  # noqa: BLE001 - the next tick retries
+                logger.warning("background stale run sweep failed", exc_info=True)
+
+    thread = threading.Thread(target=loop, name="ontology-run-sweeper", daemon=True)
+    thread.start()
+    return stop, thread
+
+
 def _recover_exports(settings: Settings, store: Any) -> None:
     """Restore an export a crash left only in its ``.prev-*`` backup (logged per folder)."""
     from ontology.engine.export_job import recover_interrupted_exports
@@ -173,7 +202,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _recover_exports(settings, state.store)  # (state: api.install below)
+        sweeper = _start_sweeper(state.store)
+        app.state.sweeper = sweeper
         yield
+        if sweeper is not None:
+            sweeper[0].set()
+            sweeper[1].join(timeout=5)
         _shutdown_providers(registry)
         sparql = getattr(app.state, "sparql", None)
         if sparql is not None:  # stop its worker processes, running queries included
