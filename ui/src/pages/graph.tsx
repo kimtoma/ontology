@@ -236,7 +236,7 @@ function ExploreNav({ trail, label, onGo, onStartOver }: {
           <House aria-hidden /> {t("graph.explore.startOver")}
         </Button>
       </div>
-      {trail.ids.length > 1 ? (
+      {trail.ids.length > 0 ? (
         <nav aria-label={t("graph.explore.trail")} className="h-6">
           <ol className="flex flex-nowrap items-center gap-x-0.5 overflow-hidden text-xs text-muted-foreground" id="graph-trail">
             {from > 0 && <li aria-hidden>…</li>}
@@ -256,8 +256,8 @@ function ExploreNav({ trail, label, onGo, onStartOver }: {
           </ol>
         </nav>
       ) : (
-        // the breadcrumb's row is reserved before there is a trail: the first search or
-        // double-click would otherwise push the depth and relation controls down
+        // no centre yet: the breadcrumb row stays reserved (from the first node on it always shows
+        // the current node, so the row is never an empty gap and never appears later)
         <div className="h-6" aria-hidden />
       )}
     </div>
@@ -912,21 +912,21 @@ export default function GraphPage() {
 
   const exploreControls = (
     <div className="grid gap-4" id="graph-controls">
+      <ColourBy mode={colorMode} setMode={setColorMode} />
+      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
       <ExploreNav trail={trail} label={(id) => fullById.get(id)?.label ?? id} onGo={goTrail} onStartOver={startOver} />
       <DepthPicker depth={url.depth} setDepth={(d) => update({ depth: d })} />
       <RelationChips rels={url.rels} setRels={(r) => update({ rels: r })} />
-      <ColourBy mode={colorMode} setMode={setColorMode} />
-      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
     </div>
   )
   const controls3d = (
     <div className="grid gap-4" id="graph-controls">
+      <ColourBy mode={colorMode} setMode={setColorMode} />
+      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
       <Controls3D view={layerView} setView={(v) => setParam({ layer: v === "all" ? null : v })}
                   evidence={evidence} setEvidence={(on) => setParam({ evidence: on ? "1" : null })}
                   ground={webgl ? showGround : null} setGround={setShowGround} />
-      <ColourBy mode={colorMode} setMode={setColorMode} />
       <LinkKey />
-      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
     </div>
   )
   const mindTree = (className?: string) => (
@@ -935,11 +935,11 @@ export default function GraphPage() {
               onToggle={toggleBranch} onPick={pickTree} onMore={mindMore} className={className} />
   )
   const mindControls = (
-    <div className={cn("grid gap-4", !isMobile && "min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto_auto]")} id="graph-controls">
-      <MindControls group={url.group} setGroup={setGroup} onExpandAll={expandAll} onCollapseAll={collapseAll} />
-      {!isMobile && mindTree("grid-rows-[auto_auto_minmax(0,1fr)]")}
+    <div className={cn("grid gap-4", !isMobile && "min-h-0 flex-1 grid-rows-[auto_auto_auto_minmax(0,1fr)]")} id="graph-controls">
       <ColourBy mode={colorMode} setMode={setColorMode} />
       <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
+      <MindControls group={url.group} setGroup={setGroup} onExpandAll={expandAll} onCollapseAll={collapseAll} />
+      {!isMobile && mindTree("grid-rows-[auto_auto_minmax(0,1fr)]")}
     </div>
   )
   const controls = view === "3d" ? controls3d : view === "mindmap" ? mindControls : exploreControls
