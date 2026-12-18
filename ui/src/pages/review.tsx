@@ -152,7 +152,13 @@ export default function ReviewPage() {
           </SelectContent>
         </Select>
       </div>
-      <p className="mb-3 text-sm text-muted-foreground" id="review-help">{t(`review.help.${tab}`)}</p>
+      {/* every tab's help sits in one grid cell, the others invisible: the box keeps the height of
+          the longest, so changing tab does not move the list below */}
+      <div className="mb-3 grid text-sm text-muted-foreground">
+        {TABS.map((c) => (c === tab
+          ? <p key={c} className="col-start-1 row-start-1" id="review-help">{t(`review.help.${c}`)}</p>
+          : <p key={c} className="invisible col-start-1 row-start-1" aria-hidden>{t(`review.help.${c}`)}</p>))}
+      </div>
       <p className="sr-only" aria-live="polite" id="review-live">{announcement}</p>
 
       {list.error ? <ErrorState error={list.error} onRetry={() => list.refetch()} />
