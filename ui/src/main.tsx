@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { keys, retryUnlessCleared } from "@/hooks/queries"
 import { LangProvider } from "@/i18n"
+import { resolveLang } from "@/i18n/core"
 import { isClearanceRefusal, isProjectStale } from "@/lib/api"
 /* Self-hosted fonts (SIL OFL 1.1): Geist Sans/Mono, and Pretendard as the Korean fallback in
    unicode-range chunks, so only the chunks a page needs are downloaded. */
@@ -34,7 +35,24 @@ const queryClient: QueryClient = new QueryClient({
   },
 })
 
-createRoot(document.getElementById("root")!).render(
+/* First paint waits (at most 1.5 s) for the faces the page is set in. With font-display: swap the
+   swap happened ~0.5 s in and re-wrapped long paragraphs (the metric-matched fallback is only an
+   average), moving every block under a page header by a line. The Geist subset is preloaded in
+   index.html, so this is normally a few milliseconds; Korean pages also wait for the Pretendard
+   chunks covering common syllables. */
+const HANGUL = "\uC774\uB2E4\uC758\uC5D0\uB294\uAC00\uC744\uB97C\uB85C\uACE0\uD558\uC11C\uC9C0\uD55C\uAE30\uC2A4\uB3C4\uC0AC\uB9AC\uC778\uB300\uC788\uC790\uC73C\uC5B4\uC544\uC2DC\uC218\uC815\uBCF4\uC81C\uAC83\uADF8\uB2C8\uC18C\uC6D0\uBD80\uC18C\uD2B8\uC628\uD1A8\uB85C\uC9C0\uAC80\uD1A0"
+const fontsReady = typeof document !== "undefined" && document.fonts
+  ? Promise.race([
+    Promise.all([
+      document.fonts.load('1em "Geist Variable"', "Aa"),
+      document.fonts.load('600 1em "Geist Variable"', "Aa"),
+      ...(resolveLang() === "ko" ? [document.fonts.load('1em "Pretendard Variable"', HANGUL)] : []),
+    ]).catch(() => undefined),
+    new Promise((r) => setTimeout(r, 1500)),
+  ])
+  : Promise.resolve()
+
+void fontsReady.then(() => createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
@@ -49,4 +67,4 @@ createRoot(document.getElementById("root")!).render(
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,
-)
+))
