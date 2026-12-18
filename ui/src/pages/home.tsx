@@ -207,8 +207,12 @@ export default function HomePage() {
       <RoleNotice permission="sources.write" message="auth.notice.setup" />
       <div className="mb-4 grid gap-4 empty:hidden">
         {/* unknown (undefined) until both answers are in: the card's skeleton holds its place */}
-        <SampleOnboarding empty={(sources.data === undefined && !sources.isError) || (ontologyValue === undefined && !ontology.isError)
-          ? undefined : sources.data?.length === 0 && ontologyValue === null && !active} />
+        {/* the project list (already loaded by the shell) says at once that a project with sources or a
+            snapshot is not empty: no skeleton that would only vanish and pull the checklist up */}
+        <SampleOnboarding empty={scopedProject && (scopedProject.sources > 0 || scopedProject.latest_revision != null)
+          ? false
+          : (sources.data === undefined && !sources.isError) || (ontologyValue === undefined && !ontology.isError)
+            ? undefined : sources.data?.length === 0 && ontologyValue === null && !active} />
       </div>
       <p className="mb-4 text-sm font-medium" id="checklist-progress" data-done={doneCount}>
         {t("home.progress", { done: doneCount })}
