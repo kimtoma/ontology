@@ -537,3 +537,32 @@ it("links to Build when there is no snapshot", async () => {
                                                  { status: 404, headers: { "content-type": "application/json" } }))
   expect(await screen.findByText("No ontology yet")).toBeInTheDocument()
 })
+
+describe("toolbar stability across views", () => {
+  it("has the same find button, view switch and controls panel in every view", async () => {
+    const user = userEvent.setup()
+    await renderGraph("/graph", RICH)
+    await explorer()
+    const shape = () => {
+      const find = screen.getByRole("button", { name: /Find node/ })
+      const views = document.getElementById("graph-views")!
+      return {
+        findLabel: find.textContent,
+        findClass: find.className,
+        viewsClass: views.className,
+        viewButtons: [...views.querySelectorAll("button")].map((b) => b.className.replace(/bg-background text-foreground shadow-border-small|text-muted-foreground hover:text-foreground/, "")),
+        toolbar: find.parentElement!.className,
+        column: find.closest("[class*=w-\\[18]")?.className,
+      }
+    }
+    const explore = shape()
+    expect(explore.findLabel).toContain("Find node")
+    for (const view of ["Mind map", "3D map"]) {
+      await user.click(screen.getByRole("radio", { name: view }))
+      await waitFor(() => expect(screen.getByRole("radio", { name: view })).toBeChecked())
+      // the panel (or its skeleton while the view's data loads) is in the same column
+      expect(document.querySelector("#graph-panel, #graph-panel-loading")).not.toBeNull()
+      expect(shape()).toEqual(explore)
+    }
+  })
+})

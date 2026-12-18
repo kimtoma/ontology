@@ -236,9 +236,9 @@ function ExploreNav({ trail, label, onGo, onStartOver }: {
           <House aria-hidden /> {t("graph.explore.startOver")}
         </Button>
       </div>
-      {trail.ids.length > 1 && (
-        <nav aria-label={t("graph.explore.trail")}>
-          <ol className="flex flex-wrap items-center gap-x-0.5 gap-y-1 text-xs text-muted-foreground" id="graph-trail">
+      {trail.ids.length > 1 ? (
+        <nav aria-label={t("graph.explore.trail")} className="h-6">
+          <ol className="flex flex-nowrap items-center gap-x-0.5 overflow-hidden text-xs text-muted-foreground" id="graph-trail">
             {from > 0 && <li aria-hidden>…</li>}
             {trail.ids.slice(from).map((id, k) => {
               const i = from + k
@@ -255,6 +255,10 @@ function ExploreNav({ trail, label, onGo, onStartOver }: {
             })}
           </ol>
         </nav>
+      ) : (
+        // the breadcrumb's row is reserved before there is a trail: the first search or
+        // double-click would otherwise push the depth and relation controls down
+        <div className="h-6" aria-hidden />
       )}
     </div>
   )
@@ -921,8 +925,8 @@ export default function GraphPage() {
                   evidence={evidence} setEvidence={(on) => setParam({ evidence: on ? "1" : null })}
                   ground={webgl ? showGround : null} setGround={setShowGround} />
       <ColourBy mode={colorMode} setMode={setColorMode} />
-      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
       <LinkKey />
+      <Legend items={legend} dimmed={url.dimmed} onToggle={toggleDim} />
     </div>
   )
   const mindTree = (className?: string) => (
@@ -1008,11 +1012,14 @@ export default function GraphPage() {
 
   // Explore and the mind map keep a left column (controls, tree) beside the canvas
   const desktopPanel = !isMobile && view !== "3d"
+  // The toolbar and the controls panel are one left column with one geometry in every view (and
+  // the detail column on the right is always there), so switching views moves nothing but the
+  // panel's own contents. Only the canvas differs: 3D stays full-bleed under the two columns.
+  const column = !isMobile
   // Explore / mind map reserve both side columns from the first render: the controls column on
   // the left (a skeleton until the data answers) and the detail column on the right (a hint
   // until a node is selected). The canvas box therefore never changes size when data arrives,
   // a node is selected, or the view switches between the two.
-  const detailOpen = !isMobile && (desktopPanel || !!detail)
   const placeholder = <div className="grid h-full place-items-center"><Skeleton className="size-48 rounded-full" /></div>
 
   return (
@@ -1068,20 +1075,26 @@ export default function GraphPage() {
 
       {/* top bar: search and views (one row); then the status badges */}
       <div className={cn("pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 p-3",
-                         desktopPanel && "bottom-0 w-[18.5rem] flex-col flex-nowrap")}>
-        <div className={cn("pointer-events-auto flex min-w-0 items-center gap-1 rounded-lg border bg-background/90 p-1 shadow-sm backdrop-blur",
-                           desktopPanel ? "w-full shrink-0" : "max-w-full")}>
-          <Button variant="ghost" size={view === "3d" && !isMobile ? "sm" : "icon"} onClick={() => setSearchOpen(true)}
+                         column && "bottom-0 w-[18.5rem] flex-col flex-nowrap")}>
+        <div className={cn("pointer-events-auto flex min-w-0 gap-1 rounded-lg border bg-background/90 p-1 shadow-sm backdrop-blur",
+                           column ? "w-full shrink-0 flex-col" : "max-w-full items-center")}>
+          {/* the same button in every view: on desktop a full-width labelled row above the view
+              switch, on a phone an icon in the one-row bar */}
+          <Button variant="ghost" size={column ? "sm" : "icon"} onClick={() => setSearchOpen(true)}
                   id="graph-search-open" title={`${t("graph.find")} (/)`}
-                  aria-label={view === "3d" && !isMobile ? undefined : t("graph.find")}>
+                  aria-label={column ? undefined : t("graph.find")} className={cn(column && "w-full justify-start")}>
             <Search aria-hidden />
-            {view === "3d" && !isMobile && <>{t("graph.find")}<kbd className="rounded border px-1 text-[10px] text-muted-foreground">/</kbd></>}
+            {column && <>{t("graph.find")}<kbd className="ml-auto rounded border px-1 text-[10px] text-muted-foreground">/</kbd></>}
           </Button>
-          <ViewSwitch view={view} setView={setView} fill={desktopPanel} />
+          <ViewSwitch view={view} setView={setView} fill={column} />
           {isMobile && <span className="flex-1" />}
-          {isMobile && view === "mindmap" && (
+          {/* the tree button's slot is kept in the other views (invisible), so the controls button
+              beside it stays where it is when the view changes */}
+          {isMobile && (
             <Button variant="ghost" size="icon" onClick={() => setTreeOpen(true)} id="graph-tree-open"
-                    aria-label={t("graph.mind.treeOpen")} title={t("graph.mind.treeOpen")}>
+                    aria-label={t("graph.mind.treeOpen")} title={t("graph.mind.treeOpen")}
+                    className={cn(view !== "mindmap" && "invisible")} aria-hidden={view !== "mindmap" || undefined}
+                    disabled={view !== "mindmap"} tabIndex={view !== "mindmap" ? -1 : undefined}>
               <ListTree aria-hidden />
             </Button>
           )}
@@ -1092,8 +1105,8 @@ export default function GraphPage() {
             </Button>
           )}
         </div>
-        {!desktopPanel && <div className={cn("contents", isMobile && "[&>#graph-badges]:pr-12")}>{badges}</div>}
-        {desktopPanel && (ready ? (
+        {!column && <div className={cn("contents", "[&>#graph-badges]:pr-12")}>{badges}</div>}
+        {column && (ready ? (
           <div className={cn("pointer-events-auto w-full rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur",
                              view === "mindmap" ? "flex min-h-0 flex-1 flex-col" : "max-h-full min-h-0 overflow-y-auto")}
                id="graph-panel">
@@ -1103,9 +1116,8 @@ export default function GraphPage() {
           <Skeleton className="pointer-events-auto h-64 w-full shrink-0" id="graph-panel-loading" aria-hidden />
         ))}
       </div>
-      {desktopPanel && (
-        <div className={cn("pointer-events-none absolute top-0 left-[18.5rem] flex flex-wrap items-start gap-2 p-3",
-                           detailOpen ? "right-[calc(min(24rem,calc(100%-17rem))+0.75rem)]" : "right-0")}>
+      {column && (
+        <div className="pointer-events-none absolute top-0 left-[18.5rem] right-[calc(min(24rem,calc(100%-17rem))+0.75rem)] flex flex-wrap items-start gap-2 p-3">
           {badges}
         </div>
       )}
@@ -1114,7 +1126,10 @@ export default function GraphPage() {
         <div id="graph-canvas-tools"
              className={cn("pointer-events-auto absolute flex flex-col gap-0.5 rounded-lg border bg-background/90 p-0.5 shadow-sm backdrop-blur",
                            isMobile ? "top-[3.75rem] right-3" : "bottom-3",
-                           !isMobile && (detailOpen ? "right-[calc(min(24rem,calc(100%-17rem))+1.5rem)]" : "right-3"))}>
+                           !isMobile && "right-[calc(min(24rem,calc(100%-17rem))+1.5rem)]")}>
+          {/* on a phone the stack hangs from the top: keep the rotate slot in the other views
+              so the buttons under it do not move when the view changes */}
+          {isMobile && !(webgl && view === "3d") && <span className="size-8 shrink-0" aria-hidden />}
           {webgl && view === "3d" && (
             <Button variant={autoRotate ? "secondary" : "ghost"} size="icon-sm" aria-pressed={autoRotate}
                     onClick={() => setAutoRotate((v) => !v)} aria-label={t("graph.autoRotate")} title={t("graph.autoRotate")} id="graph-rotate">
@@ -1146,14 +1161,8 @@ export default function GraphPage() {
         </p>
       )}
 
-      {/* desktop 3D map: controls panel at the left */}
-      {!isMobile && view === "3d" && built && (
-        <div className="absolute top-16 left-3 max-h-[calc(100%-5rem)] w-60 overflow-y-auto rounded-lg border bg-background/90 p-3 shadow-sm backdrop-blur">
-          {controls}
-        </div>
-      )}
       {/* desktop: detail panel at the right */}
-      {!isMobile && (detail || desktopPanel) && (
+      {!isMobile && (
         <aside aria-label={t("graph.nodeDetail")} id="graph-detail-column"
                className="absolute top-3 right-3 bottom-3 flex w-[min(24rem,calc(100%-17rem))] flex-col rounded-lg border bg-background/95 shadow-sm backdrop-blur">
           {detail
