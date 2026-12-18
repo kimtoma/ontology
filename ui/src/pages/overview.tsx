@@ -337,14 +337,17 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
     else if (n.action === "build") build.mutate(staleSources(fresh.data?.sources))
     else if (n.action === "open-run" && n.runId) setRunId(n.runId)
   }
+  // The notices card is a quiet line or a card of unknown height, so it cannot be reserved: until
+  // every input of the notices has answered, the whole page stays the loading frame (same
+  // structure), and the dashboard then replaces it in one step instead of pushing its cards down.
+  if (noticesLoading) return <OverviewSkeleton />
   return (
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
       <div className="mb-4 grid gap-4 empty:hidden"><SampleOnboarding empty={false} /></div>
       {/* DOM order = phone order: what to do, trust, what needs a person, sources. */}
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
-        <NoticesCard notices={notices} onAction={onAction} busy={busy} loading={noticesLoading}
-                     className="lg:col-span-2" />
+        <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />
         <TrustCard revision={ontology.revision} className="lg:col-span-2" />
         <ConfirmCard onBuild={(s) => build.mutate(s)} />
         <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now} />

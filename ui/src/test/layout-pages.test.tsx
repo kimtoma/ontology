@@ -58,7 +58,7 @@ describe("layout stability: loading frames have the loaded structure", () => {
     expect(frame.querySelectorAll("#ops-trust li, #ops-review [data-slot=skeleton]").length).toBeGreaterThan(5)
   })
 
-  it("overview: the notices line holds its box until every input answered", async () => {
+  it("overview: the whole loading frame stays until every input of the notices answered", async () => {
     stubPending({
       "GET /ontology": ONTOLOGY, "GET /status": STATUS,
       "GET /runs": { runs: [] }, "GET /exports": { exports: [] },
@@ -66,10 +66,10 @@ describe("layout stability: loading frames have the loaded structure", () => {
       // freshness never answers: no notice may appear (or vanish) from partial data
     })
     renderPage(<IndexPage />)
-    await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())
-    const notices = document.getElementById("ops-notices")!
-    expect(notices).toHaveAttribute("data-loading")
-    expect(notices.querySelector("[data-slot=skeleton]")!.className).toContain("h-5")
+    await new Promise((r) => setTimeout(r, 100))
+    const frame = document.getElementById("index-loading")!
+    expect(frame).not.toBeNull()
+    expect(frame.querySelector("#ops-notices")).toHaveAttribute("data-loading")
     expect(document.getElementById("apply-banner")).toBeNull()
   })
 
