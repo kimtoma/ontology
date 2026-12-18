@@ -182,12 +182,15 @@ function TokensSkeleton() {
 }
 
 /** The how-to tabs while the endpoints load: the tab row, the hint/copy row and a snippet box. */
-function SnippetSkeleton() {
+function SnippetSkeleton({ scope }: { scope?: string }) {
+  // The real tabs on the usual endpoint paths, drawn as grey blocks: the tab row (which wraps on a
+  // phone), the hint row and the snippet box then have the loaded height at every width and in
+  // both languages, where a hand-sized skeleton was off by a row or a line.
+  const ep = endpoints(window.location.origin, { mcp_path: "/mcp", rest_base: "/agent/v1" }, scope)
   return (
-    <div className="grid min-w-0 gap-2" aria-hidden>
-      <Skeleton className="h-9" />
-      <div className="flex items-center justify-between gap-2"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-8 w-20" /></div>
-      <Skeleton className="h-32" />
+    <div className="pointer-events-none select-none opacity-60 [&_*]:text-transparent [&_*]:bg-gray-200 [&_*]:border-transparent"
+         aria-hidden inert data-loading>
+      <SnippetTabs ep={ep} token={TOKEN_PLACEHOLDER} idPrefix="howto-loading" />
     </div>
   )
 }
@@ -583,7 +586,7 @@ export default function ConnectPage() {
               <CardDescription>{t("connect.howto.hint")}</CardDescription>
             </CardHeader>
             <CardContent className="min-w-0 px-4">
-              {ep ? <SnippetTabs ep={ep} token={TOKEN_PLACEHOLDER} idPrefix="howto" /> : <SnippetSkeleton />}
+              {ep ? <SnippetTabs ep={ep} token={TOKEN_PLACEHOLDER} idPrefix="howto" /> : <SnippetSkeleton scope={scope?.slug} />}
             </CardContent>
           </Card>
         )}
