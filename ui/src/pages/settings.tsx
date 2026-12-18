@@ -554,7 +554,12 @@ function SettingsBody() {
             </Button>
             <Button id="btn-settings-save" disabled={!dirty || busy || s.restart_in_progress || !!s.managed}
                     onClick={() => setPhase({ kind: "confirm" })}>
-              <Save aria-hidden /> {dirty ? t("settings.save") : t("settings.noChanges")}
+              <Save aria-hidden />
+              {/* both labels in one grid cell: the button keeps the width of the longer one */}
+              <span className="grid">
+                <span className={cn("col-start-1 row-start-1", !dirty && "invisible")} aria-hidden={!dirty || undefined}>{t("settings.save")}</span>
+                <span className={cn("col-start-1 row-start-1", dirty && "invisible")} aria-hidden={dirty || undefined}>{t("settings.noChanges")}</span>
+              </span>
             </Button>
             {dirty && (
               <Button variant="ghost" id="btn-settings-reset" disabled={busy}
