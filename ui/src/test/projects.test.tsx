@@ -221,10 +221,12 @@ describe("routing", () => {
     expect(where()).toBe(path)
   })
 
-  it("hangs the status page under Settings in the breadcrumb", async () => {
+  it("keeps the Governance entry current on the status page, with its crumb", async () => {
     mockFetch(routes([MAIN, OLD]))
     renderApp("/p/main/status")
-    expect(await screen.findByText("Settings", { selector: "#crumb-parent" })).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector("[data-sidebar=group] [data-nav=governance]")).toHaveAttribute("aria-current", "page"))
+    expect(document.querySelectorAll("[data-sidebar=group] [aria-current=page]")).toHaveLength(1)
+    expect(document.getElementById("crumb-parent")).toHaveTextContent("Governance")
   })
 
   it.each([
@@ -244,13 +246,14 @@ describe("routing", () => {
       expect(where()).toBe(path)
     })
 
-  it("links the sidebar pages under the current project and names it in the breadcrumb", async () => {
+  it("links the tabs under the current project and names it in the header", async () => {
     mockFetch(routes([MAIN, OLD]))
     renderApp("/p/main/sources")
     await waitFor(() => expect(document.querySelector("[data-nav=sources]")).toHaveAttribute("href", "/p/main/sources"))
     expect(document.querySelector("[data-nav=overview]")).toHaveAttribute("href", "/p/main")
-    expect(document.getElementById("crumb-project")).toHaveTextContent("Main ontology")
-    expect(document.getElementById("crumb-project")).toHaveAttribute("href", "/p/main")
+    expect(document.querySelector("[data-nav=governance]")).toHaveAttribute("href", "/p/main/governance")
+    expect(document.getElementById("project-switcher-name")).toHaveTextContent("Main ontology")
+    expect(document.querySelector("#surface-switcher [data-surface=authority]")).toHaveAttribute("href", "/p/main/authority")
   })
 })
 
@@ -362,6 +365,23 @@ describe("projects page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument()
     await openMore(user, "Old contracts")
     expect(screen.getByRole("menuitem", { name: "Unarchive" })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("shows the whole description and the revision date, neither cut to one line", async () => {
+    const long = "Supplier contracts, purchase orders and the amendments of every region, kept for the legal team's review."
+    mockFetch(routes([{ ...MAIN, description: long }, SIDE]))
+    renderApp("/projects")
+    const main = (await screen.findByText("Main ontology", { selector: "a" })).closest<HTMLElement>("[data-project-row]")!
+    const description = within(main).getByText(long)
+    expect(description.className).not.toMatch(/line-clamp|truncate/)
+    const revision = main.querySelector<HTMLElement>("[data-project-revision]")!
+    expect(within(revision).getByText("r3")).toBeInTheDocument()
+    const date = revision.querySelector("time")!
+    expect(date).toHaveAttribute("datetime", "2026-11-20T10:00:00Z")
+    expect(date.textContent).not.toBe("")
+    // the revision cell wraps instead of truncating its two lines
+    expect(revision.parentElement!.className).toContain("break-words")
+    expect(revision.parentElement!.className).not.toContain("truncate")
   })
 
   it("keeps Open and Edit visible and puts Archive and Delete in the More menu", async () => {
@@ -697,7 +717,7 @@ describe("connect page in a project", () => {
       "GET /agent/usage": { days: 30, total: 0, ok: 0, by_tool: [], by_day: [], by_token: [] },
     }))
     renderApp("/p/side/connect")
-    expect(await screen.findByText('These tokens only read the "Side project" project.')).toBeInTheDocument()
+    expect(await screen.findByText("Tokens created here work only in the “Side project” project.")).toBeInTheDocument()
     await waitFor(() => expect(document.getElementById("howto-claudeCode")).toHaveTextContent(
       "claude mcp add --transport http ontology-side"))
     // the agent endpoint stays /mcp (the token picks the project)

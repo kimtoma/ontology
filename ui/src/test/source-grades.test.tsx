@@ -38,13 +38,23 @@ const PLAIN = [SRC("a", "files"), SRC("b", "documents")]
 afterEach(() => setLang("en"))
 
 describe("Sources without grade", () => {
-  it("shows no grade column, checkbox or name button", async () => {
-    mockFetch({ "GET /sources": { sources: PLAIN } })
+  it("shows no grade column or checkbox, and a details panel without the grade controls", async () => {
+    const user = userEvent.setup()
+    mockFetch({ "GET /sources": { sources: PLAIN }, "GET /sources/a/profile": { source: "a", kind: "files", tables: [] } })
     renderPage(<SourcesPage />)
     await screen.findByText("a")
     expect(screen.queryByRole("columnheader", { name: "Grade" })).toBeNull()
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0)
-    expect(screen.queryByRole("button", { name: /Details of/ })).toBeNull()
+    // every row opens its panel, grades on or off
+    expect(screen.getAllByRole("button", { name: /Details of/ })).toHaveLength(2)
+    await user.click(screen.getByRole("button", { name: "Details of a" }))
+    const panel = await screen.findByRole("dialog")
+    expect(within(panel).getByRole("heading", { name: "Details" })).toBeInTheDocument()
+    expect(within(panel).getByRole("heading", { name: "Columns" })).toBeInTheDocument()
+    expect(within(panel).queryByRole("heading", { name: "Grade" })).toBeNull()
+    expect(within(panel).queryByRole("heading", { name: "Why" })).toBeNull()
+    expect(within(panel).queryByRole("combobox", { name: "Choose a grade" })).toBeNull()
+    expect(within(panel).queryByRole("button", { name: /Confirm/ })).toBeNull()
   })
 })
 

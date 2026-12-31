@@ -335,7 +335,18 @@ def _routes(app):
 
 
 #: Reachable without a session (each checks what it needs itself).
-PUBLIC = ("/api/auth/", "/auth/magic/", "/health", "/mcp", "/agent/v1/", "/ui")
+PUBLIC = (
+    "/api/auth/",
+    "/auth/magic/",
+    "/health",
+    "/mcp",
+    "/agent/v1/",
+    "/ui",
+    "/llms.txt",
+    "/.well-known/mcp",
+    "/site",
+    "/_site",
+)
 #: Login-only routes without a project (static information or their own checks).
 INSTALLATION_ROUTES = {
     "/api/status",

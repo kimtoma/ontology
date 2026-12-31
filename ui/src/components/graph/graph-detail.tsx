@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys, retryServerErrors } from "@/hooks/queries"
-import { api } from "@/lib/api"
+import { api, cleanTableRef, parseConceptName } from "@/lib/api"
 import type { GNode } from "@/lib/graph-data"
 import { tn, useT, type MessageKey } from "@/i18n"
 import { CKIND_LABEL } from "@/lib/labels"
@@ -18,6 +18,10 @@ const TYPE_LABEL: Record<string, MessageKey> = {
   class: "graph.nodeType.class", concept: "graph.nodeType.concept", individual: "graph.nodeType.individual",
   document: "graph.nodeType.document",
 }
+
+/** A `LITERAL` / `LITERAL | LITERAL` placeholder the engine writes where a document attribute
+    has no column or datatype (the concept sheet keeps the same rows out of its table). */
+const isLiteralText = (v: string) => v.split("|").every((part) => /^\s*(rdfs:)?literal\s*$/i.test(part))
 
 /** A titled list of linked nodes in the detail (one per relation in Explore, one in 3D). */
 export interface NeighbourGroup { key: string; title: string; nodes: GNode[] }
@@ -47,11 +51,16 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
     retry: retryServerErrors,
   })
   const settled = (!conceptId || !!q.data || !!q.error) && !neighboursPending
+  // the same reading as the concept sheet: the name is the heading, the table it comes from a
+  // quiet mono tag, and LITERAL placeholders are not attributes
+  const name = node.type === "document" ? { title: node.label, tableTag: null } : parseConceptName(node.label)
+  const attributes = (node.attributes ?? []).filter((a) => !isLiteralText(a))
   return (
     <div className="grid min-w-0 gap-5" id="graph-detail" data-node={node.id} data-origin={node.origin}>
       <div className="flex items-start gap-2">
         <div className="grid min-w-0 flex-1 gap-1.5">
-          <h2 className="text-base leading-tight font-semibold break-words">{node.label}</h2>
+          <h2 className="text-heading-16 leading-tight break-words text-gray-1000" data-node-title>{name.title}</h2>
+          {name.tableTag && <p className="text-label-12-mono break-all text-gray-900" data-table-tag>{name.tableTag}</p>}
           <div className="flex flex-wrap gap-1.5">
             {node.type !== "document" && <OriginBadge origin={node.origin} />}
             <Badge variant="outline" className="font-normal">
@@ -111,8 +120,8 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
           <>
             <Section title={t("concept.definition")} id="definition"><p className="text-sm leading-relaxed">{node.definition || "-"}</p></Section>
             {!!node.synonyms?.length && <Section title={t("concept.synonyms")} id="synonyms"><Chips items={node.synonyms} /></Section>}
-            {!!node.tables?.length && <Section title={t("graph.tables")} id="tables"><Chips items={node.tables} /></Section>}
-            {!!node.attributes?.length && !conceptId && <Section title={t("concept.attributes")}><Chips items={node.attributes} /></Section>}
+            {!!node.tables?.length && <Section title={t("graph.tables")} id="tables"><Chips items={node.tables.map(cleanTableRef)} /></Section>}
+            {!!attributes.length && !conceptId && <Section title={t("concept.attributes")}><Chips items={attributes} /></Section>}
           </>
         )}
         {conceptId && q.error && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
@@ -125,7 +134,7 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
                         className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5
                                    text-xs hover:bg-accent focus-visible:focus-ring outline-none">
                   <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} aria-hidden />
-                  <span className="truncate">{n.label}</span>
+                  <span className="truncate">{n.type === "document" ? n.label : parseConceptName(n.label).title}</span>
                 </button>
               ))}
               {g.nodes.length > 40 && <span className="px-1 text-xs text-muted-foreground">+{g.nodes.length - 40}</span>}

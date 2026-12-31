@@ -1,15 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, useLocation } from "react-router"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { Toaster } from "sonner"
 
 import App from "@/App"
+import { RequireAuth } from "@/components/auth-gate"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { retryUnlessCleared } from "@/hooks/queries"
 import { ApiError, setCurrentProject, setImplicitProject, type Project } from "@/lib/api"
 import {
-  detailSummary, passwordStrength, readInviteHash, safeNext, type AuditEntry, type Me, type Member, type UserRow,
+  AuthContext, detailSummary, noteSigningOut, passwordStrength, readInviteHash, safeNext, type AuditEntry, type Me, type Member, type UserRow,
 } from "@/lib/auth"
 import { setLang } from "@/i18n/core"
 import FORMATS from "@/test/fixtures/formats.json"
@@ -156,8 +157,8 @@ describe("accounts off", () => {
     expect(document.getElementById("user-menu")).toBeNull()
     expect(document.getElementById("btn-new-source")).toBeEnabled()
     expect(calls.filter((c) => c.path.startsWith("/auth/")).map((c) => `${c.method} ${c.path}`)).toEqual(["GET /auth/me"])
-    // Settings stays in the sidebar, Users does not appear
-    expect(document.querySelector("a[data-nav=settings]")).not.toBeNull()
+    // Settings stays reachable under the Governance tab, Users does not appear
+    expect(document.querySelector("a[data-nav=governance]")).toHaveAttribute("href", "/p/main/governance")
     expect(document.querySelector("a[data-nav=users]")).toBeNull()
   })
 
@@ -250,6 +251,22 @@ describe("signing in", () => {
     expect(bodyOf(calls.find((c) => c.path === "/auth/magic-link")!.init)).toEqual({ email: "who@example.com" })
   })
 
+  it("does not claim a sign-in link was sent when the request failed", async () => {
+    const user = userEvent.setup()
+    for (const [status, text] of [[429, /Too many requests for a sign-in link/], [503, /could not be requested/]] as const) {
+      mockFetch(routes(null, {
+        "GET /auth/me": me(null, { magic_link_enabled: true }),
+        "POST /auth/magic-link": () => json(status, { error: "x", detail: "y" }),
+      }))
+      const view = renderApp("/login")
+      await user.type(await screen.findByLabelText("Email"), "who@example.com")
+      await user.click(screen.getByRole("button", { name: "Email me a sign-in link" }))
+      expect(await screen.findByRole("alert")).toHaveTextContent(text)
+      expect(screen.queryByText("Check your email")).toBeNull()
+      view.unmount()
+    }
+  })
+
   it("explains a bad sign-in link (?error=link)", async () => {
     mockFetch(routes(null))
     renderApp("/login?error=link")
@@ -340,6 +357,29 @@ describe("user menu", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/auth/logout")).toBe(true)
   })
 
+  it("sends a deliberate sign-out to the bare login page even when the gate still sees the old page", async () => {
+    // what the gate renders when the cache says signed out before the navigation has landed
+    const out = me(null)
+    const view = (path: string) => render(
+      <MemoryRouter initialEntries={[path]}>
+        <AuthContext.Provider value={out}>
+          <Routes>
+            <Route path="login" element={<Probe />} />
+            <Route element={<RequireAuth />}><Route path="*" element={<Probe />} /></Route>
+          </Routes>
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    )
+    noteSigningOut(true)
+    view("/p/main/sources")
+    expect(where()).toBe("/login")
+    cleanup()
+    // a session that merely ended keeps the way back
+    noteSigningOut(false)
+    view("/p/main/sources")
+    expect(where()).toBe("/login?next=%2Fp%2Fmain%2Fsources")
+  })
+
   it("marks an admin and links the users page", async () => {
     mockFetch(routes("admin", { "GET /users": { users: [] } }))
     renderApp("/p/main/sources")
@@ -358,8 +398,8 @@ describe("role-aware pages", () => {
     renderApp("/p/main/sources")
     expect(await screen.findByRole("note")).toHaveTextContent("Your role (Viewer) can look at the sources")
     expect(document.getElementById("btn-new-source")).toBeDisabled()
-    // no settings for non-admins, no users page, no new project
-    expect(document.querySelector("a[data-nav=settings]")).toBeNull()
+    // no users page for non-admins (the Governance hub shows a viewer only what the role allows)
+    expect(document.querySelector("a[data-nav=governance]")).not.toBeNull()
     expect(document.querySelector("a[data-nav=users]")).toBeNull()
   })
 
@@ -383,21 +423,23 @@ describe("role-aware pages", () => {
     expect(document.getElementById("project-menu-new")).toBeNull()
   })
 
-  it("shows owners the members and audit pages in the switcher", async () => {
+  it("keeps the members and audit pages under the Governance tab, out of the switcher", async () => {
     mockFetch(routes("owner", { "GET /members": { members: [] } }))
-    renderApp("/p/main/sources")
+    renderApp("/p/main/members")
+    expect(await screen.findByRole("heading", { name: "Members" })).toBeInTheDocument()
+    expect(document.querySelector("a[data-nav=governance]")).toHaveAttribute("aria-current", "page")
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: /Project: Main/ }))
-    expect(await screen.findByRole("menuitem", { name: "Audit log" })).toBeInTheDocument()
-    await user.click(screen.getByRole("menuitem", { name: "Members" }))
-    await waitFor(() => expect(where()).toBe("/p/main/members"))
+    await screen.findByRole("menu")
+    expect(screen.queryByRole("menuitem", { name: "Members" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Audit log" })).toBeNull()
   })
 
   it("gives admins settings, users and new projects", async () => {
     mockFetch(routes("admin"))
     renderApp("/p/main/sources")
     await screen.findByRole("heading", { name: "Sources" })
-    expect(document.querySelector("a[data-nav=settings]")).not.toBeNull()
+    expect(document.querySelector("a[data-nav=governance]")).toHaveAttribute("href", "/p/main/governance")
     expect(document.querySelector("a[data-nav=users]")).toHaveAttribute("href", "/users")
     const user = userEvent.setup()
     await user.click(document.getElementById("project-switcher")!)
@@ -430,7 +472,7 @@ describe("role-aware pages", () => {
     const side = await screen.findByText("Side", { selector: "[data-project-row=side] a" })
     const row = side.closest("[data-project-row]") as HTMLElement
     expect(within(row).getByText("Owner")).toBeInTheDocument()
-    expect(within(row).getByRole("link", { name: "Members of Side" })).toHaveAttribute("href", "/p/side/members")
+    expect(within(row).getByRole("link", { name: "Members of Side" })).toHaveAttribute("href", "/p/side/governance?tab=members")
     const mainRow = document.querySelector("[data-project-row=main]") as HTMLElement
     expect(within(mainRow).getByText("Viewer")).toBeInTheDocument()
     expect(within(mainRow).queryByRole("button", { name: /Edit/ })).toBeNull()
@@ -488,7 +530,8 @@ describe("members page", () => {
       "DELETE /members/u1": () => json(409, { error: "last_owner", detail: "a project keeps at least one owner" }),
     }))
     renderApp("/p/main/members")
-    const list = await screen.findByRole("list", { name: "Members" })
+    const list = await screen.findByRole("table", { name: "Members" })
+    expect(within(list).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Email", "Name", "Role", "Member since", "Actions"])
     await within(list).findByText("lee@example.com")
     expect(within(list).getByText("you")).toBeInTheDocument()
 
@@ -512,6 +555,20 @@ describe("members page", () => {
     const dialog = await screen.findByRole("alertdialog")
     await user.click(within(dialog).getByRole("button", { name: "Remove" }))
     expect(await screen.findByText(/keeps at least one owner/)).toBeInTheDocument()
+  })
+
+  it("does not tell an admin there are no members: admins already have access", async () => {
+    mockFetch(routes("admin", { "GET /members": { members: [] } }))
+    renderApp("/p/main/members")
+    expect(await screen.findByText("No project members yet")).toBeInTheDocument()
+    expect(screen.getByText(/Administrators can already open every project/)).toBeInTheDocument()
+    expect(screen.queryByText("No members yet")).toBeNull()
+    // one-line role options; what the picked role may do stands under the form
+    const role = screen.getByLabelText("Role")
+    expect(within(role).getAllByRole("option").map((o) => o.textContent)).toEqual(["Viewer", "Reviewer", "Editor", "Owner"])
+    expect(role).toHaveAccessibleDescription(/^Viewer · /)
+    await userEvent.setup().selectOptions(role, "editor")
+    expect(role).toHaveAccessibleDescription(/^Editor · /)
   })
 
   it("tells an owner who is not an admin to ask an administrator for a new account", async () => {
@@ -630,7 +687,8 @@ describe("audit log", () => {
       },
     }))
     renderApp("/p/main/audit")
-    const list = await screen.findByRole("list", { name: "Audit log" })
+    const list = await screen.findByRole("table", { name: "Audit log" })
+    expect(within(list).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Time", "Who", "Action", "Target", "Detail"])
     expect(await within(list).findByText("t5@example.com")).toBeInTheDocument()
     expect(within(list).getAllByText("role: viewer")).toHaveLength(2)
     const first = new URL(calls.find((c) => c.path === "/audit")!.url, "http://x").searchParams
@@ -665,6 +723,36 @@ describe("audit log", () => {
     await user.selectOptions(select, "samples.try")
     expect(await screen.findByText("samples.try", { selector: "[data-audit] *" })).toBeInTheDocument()
     expect(calls.filter((c) => c.path === "/audit").some((c) => new URL(c.url, "http://x").searchParams.get("action") === "samples.try")).toBe(true)
+  })
+
+  it("pre-fills the user filter from ?user= and offers All and Agents chips", async () => {
+    const { calls } = mockFetch(routes("owner", {
+      "GET /audit/actions": { actions: ["token.create"] },
+      "GET /audit": (url: string) => {
+        const u = new URL(url, "http://x").searchParams.get("user")
+        return { entries: [{ ...entry(1), actor: u?.startsWith("agent:") ? "agent:tok_abc123" : "kim@example.com" }], next_before_id: null }
+      },
+    }))
+    renderApp("/p/main/audit?user=agent:tok_abc123")
+    expect(await screen.findByText("agent:tok_abc123", { selector: "[data-audit] *" })).toBeInTheDocument()
+    expect(screen.getByLabelText("User (email)")).toHaveValue("agent:tok_abc123")
+    const asked = () => calls.filter((c) => c.path === "/audit").map((c) => new URL(c.url, "http://x").searchParams.get("user"))
+    expect(asked()).toEqual(["agent:tok_abc123"])
+    const chips = screen.getByRole("group", { name: "Quick filters" })
+    expect(within(chips).getByRole("button", { name: "Agents" })).toHaveAttribute("aria-pressed", "true")
+    expect(within(chips).getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false")
+
+    const user = userEvent.setup()
+    await user.click(within(chips).getByRole("button", { name: "All" }))
+    expect(await screen.findByText("kim@example.com", { selector: "[data-audit] *" })).toBeInTheDocument()
+    expect(screen.getByLabelText("User (email)")).toHaveValue("")
+    expect(asked().at(-1)).toBeNull()
+    expect(where()).toBe("/p/main/audit")
+
+    await user.click(within(chips).getByRole("button", { name: "Agents" }))
+    await waitFor(() => expect(asked().at(-1)).toBe("agent:"))
+    expect(screen.getByLabelText("User (email)")).toHaveValue("agent:")
+    expect(within(chips).getByRole("button", { name: "Agents" })).toHaveAttribute("aria-pressed", "true")
   })
 
   it("shows admins the whole log with a project column", async () => {
@@ -772,11 +860,11 @@ describe("clearance (feature on)", () => {
                                   member("lee@example.com", "viewer", { clearance: "O" })] },
     }, [project("main", "owner", { grade: "C", locked: false })]))
     renderApp("/p/main/members")
-    const list = await screen.findByRole("list", { name: "Members" })
-    const lee = (await within(list).findByText("lee@example.com")).closest("li")!
+    const list = await screen.findByRole("table", { name: "Members" })
+    const lee = (await within(list).findByText("lee@example.com")).closest("tr")!
     expect(within(lee).getByText(/Cannot open this project's content/)).toHaveTextContent("Needs Confidential")
     expect(within(lee).getByText("Public")).toBeInTheDocument()
-    const kim = within(list).getByText("kim@example.com").closest("li")!
+    const kim = within(list).getByText("kim@example.com").closest("tr")!
     expect(within(kim).getByText("Restricted")).toBeInTheDocument()
     expect(kim.querySelector("[data-clearance-warning]")).toBeNull()
   })

@@ -11,6 +11,7 @@
 <link rel="canonical" href="{{canonical}}">
 <link rel="alternate" hreflang="ko" href="https://ontology.kimtoma.com/">
 <link rel="alternate" hreflang="en" href="https://ontology.kimtoma.com/en/">
+<link rel="alternate" hreflang="x-default" href="https://ontology.kimtoma.com/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Ontology · 흩어진 회사 데이터를, AI가 믿고 쓰는 지식으로">
 <meta property="og:description" content="DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.">
@@ -25,6 +26,7 @@
 <meta name="twitter:title" content="Ontology · 흩어진 회사 데이터를, AI가 믿고 쓰는 지식으로">
 <meta name="twitter:description" content="DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.">
 <meta name="twitter:image" content="https://ontology.kimtoma.com/_site/og.{{L}}.jpg">
+<script type="application/ld+json">{{jsonld}}</script>
 <style>
 /* layout: sticky step nav; dark centered hero with a tilted product window playing a real recording and four floating detail crops; three prep cards; seven full-width stops (headline, framed 16:10 screen recording of the real UI, three step captions synced to the clip); dark closing section */
 
@@ -34,6 +36,8 @@
 :root[data-theme=dark]{--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);color-scheme:dark}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+.skip{position:fixed;left:12px;top:12px;z-index:20;padding:10px 16px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:600;text-decoration:none;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.skip:focus{clip-path:none;width:auto;height:auto;overflow:visible;outline:2px solid var(--accent);outline-offset:2px}
 .wrap{max-width:1040px;margin:0 auto;padding:0 22px}
 nav{position:fixed;top:0;left:0;right:0;z-index:10;transform:translateY(-100%);opacity:0;visibility:hidden;transition:transform .35s ease,opacity .35s ease,visibility 0s .35s;background:var(--navbg);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
 nav.show{transform:none;opacity:1;visibility:visible;transition:transform .35s ease,opacity .35s ease}
@@ -69,6 +73,15 @@ h1{font-size:clamp(40px,7.2vw,80px);line-height:1.06;letter-spacing:-.03em;font-
 .card .t small{font-size:18px;font-weight:600;margin-left:2px}
 .card b{display:block;margin:10px 0 6px;font-size:17px}
 .card p{margin:0;color:var(--muted);font-size:15px}
+.prep.cap{padding:96px 0 104px;border-top:1px solid var(--line)}
+.prep.cap .eyebrow{text-align:center;color:var(--accent);margin:0 0 10px}
+.prep.cap h2{text-align:center;font-size:clamp(30px,4.6vw,48px);line-height:1.1;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
+.prep.cap .sub{text-align:center;color:var(--muted);font-size:clamp(17px,1.9vw,21px);max-width:34em;margin:0 auto 44px;text-wrap:balance}
+.prep.cap .cards{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.prep.cap .card{display:flex;flex-direction:column}
+.prep.cap .card .k{font-size:13px;font-weight:600;letter-spacing:.02em;font-variant-numeric:tabular-nums;color:var(--muted);margin-bottom:8px}
+.prep.cap .card b{margin:0 0 8px;font-size:17px;line-height:1.35}
+.prep.cap .card p{font-size:14.5px;line-height:1.55}
 code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.86em;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
 .stop{padding:104px 0;text-align:center}
 .stop.alt{background:var(--bg2)}
@@ -95,14 +108,15 @@ code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.86em;backgrou
 .install{padding:104px 0;text-align:center;background:var(--bg2)}
 .install h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
 .install .sub{font-size:clamp(18px,2vw,22px);color:var(--muted);max-width:32em;margin:0 auto 36px;text-wrap:balance}
-.tabs{display:inline-flex;padding:4px;border-radius:999px;background:var(--bg);border:1px solid var(--line);margin-bottom:16px}
-.tabs button{font:inherit;font-size:14px;font-weight:500;padding:7px 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.tabs{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:2px;max-width:100%;padding:4px;border-radius:999px;background:var(--bg);border:1px solid var(--line);margin-bottom:16px}
+.tabs button{font:inherit;font-size:14px;font-weight:500;padding:7px 16px;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
 .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .prompt{position:relative;max-width:760px;margin:0 auto;text-align:left;background:#101012;color:#f5f5f7;border-radius:18px;border:1px solid var(--line)}
-.prompt pre{margin:0;padding:22px 24px;font:13.5px/1.6 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
-.copy{position:absolute;top:12px;right:12px;font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(16,16,18,.9);color:#f5f5f7;cursor:pointer}
-.copy:hover{background:#2c2c2e}.copy.ok{background:#f5f5f7;color:#1d1d1f}
-@media (max-width:640px){.prompt pre{padding:54px 18px 20px;font-size:12.5px}}
+.prompt pre{margin:0;padding:22px 96px 22px 24px;font:13.5px/1.6 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word}
+.prompt pre:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:18px}
+.copy{position:absolute;top:12px;right:12px;z-index:1;font:inherit;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(16,16,18,.9);color:#f5f5f7;cursor:pointer}
+.copy:hover{background:#2c2c2e}.copy.ok{background:#f5f5f7;color:#1d1d1f}.copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:640px){.prompt pre{padding:54px 18px 20px;font-size:12.5px;line-height:1.55;-webkit-overflow-scrolling:touch}.prompt.cmd pre{overflow-wrap:anywhere}}
 .req{max-width:44em;margin:18px auto 0;font-size:14.5px;color:var(--muted)}
 .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;max-width:760px;margin:36px auto 0;text-align:left}
 .ways a{display:block;padding:20px 22px;border-radius:18px;background:var(--bg);color:inherit;text-decoration:none;border:1px solid transparent;transition:border-color .2s}
@@ -145,22 +159,26 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 .canvas video:fullscreen{object-fit:contain;background:#000}.canvas video:-webkit-full-screen{object-fit:contain;background:#000}
 /* phones: the product window runs edge to edge, detail crops and step captions become swipe rows */
 @media (max-width:760px){.stage{max-width:100%;perspective:none;margin-top:44px}.win.main{transform:none}.glow{inset:0}
- .crops{display:flex;align-items:flex-start;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -22px;padding:62px 22px 6px;-webkit-overflow-scrolling:touch}.crops::-webkit-scrollbar{display:none}
- .fl,.f1,.f2,.f3,.f4{position:relative;inset:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;flex:0 0 80%;width:auto;scroll-snap-align:center}.f1{flex-basis:54%}
+ .crops{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:22px;scrollbar-width:none;margin:0 -22px;padding:58px 22px 18px;-webkit-overflow-scrolling:touch}.crops::-webkit-scrollbar{display:none}
+ .fl,.f1,.f2,.f3,.f4{position:relative;inset:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;flex:0 0 78%;width:auto;scroll-snap-align:start}.f1{flex-basis:68%}
+ .fl img{box-shadow:0 18px 36px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.14)}
  .fl figcaption{font-size:13.5px;padding:6px 12px 6px 10px}}
 @media (max-width:640px){
  .hero{padding:76px 0 48px}.hero .sub{font-size:17.5px}.hero .flow{margin-top:36px;flex-wrap:nowrap;gap:2px;font-size:12px}.hero .flow li{gap:2px;white-space:nowrap}.hero .flow li span{padding:5px 8px}.hero .flow li:not(:last-child)::after{font-size:10px}:root[lang=en] .hero .flow{font-size:11px}:root[lang=en] .hero .flow li span{padding:5px 6px}
  .prep{padding:44px 0 64px}.cards{gap:10px}.card{display:grid;grid-template-columns:auto 1fr;column-gap:16px;align-items:start;padding:18px 20px 20px;border-radius:18px}.card .t{grid-row:1/3;font-size:32px;min-width:1.9em}.card .t small{font-size:14px}.card b{margin:2px 0 4px;font-size:16px}.card p{font-size:14.5px}
+ .prep.cap{padding:68px 0}.prep.cap .sub{font-size:17px;margin-bottom:28px}.prep.cap .cards{grid-template-columns:1fr}.prep.cap .card{display:flex;padding:20px 20px 22px}
  .stop,.install{padding:68px 0}.stop .sub{margin-bottom:28px;font-size:17px}.install .sub{font-size:17px;margin-bottom:28px}
  .shot{margin:0 -22px}.shot .win{border-radius:0;border-left:0;border-right:0;box-shadow:none}.shot .chrome{display:none}
  .caps{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:14px -22px 0;padding:2px 22px 4px;-webkit-overflow-scrolling:touch}.caps::-webkit-scrollbar{display:none}
  .caps li{flex:0 0 84%;scroll-snap-align:center;padding:14px 16px}
- .tabs button{padding:7px 13px}.prompt{border-radius:14px}.prompt pre{font-size:12px;line-height:1.55}
+ .tabs{border-radius:18px;gap:4px}.tabs button{padding:7px 12px;font-size:13px}.prompt{border-radius:14px}.prompt pre:focus-visible{border-radius:14px}
  .end{padding:76px 0}.end .sub{margin-bottom:32px}.next{gap:10px}.next a{padding:16px 18px}}
+@media (max-width:480px){.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;border-radius:16px}.tabs button{padding:8px 10px}}
 @media (prefers-reduced-motion:reduce){.fl{animation:none}nav,nav.show{transition:none}}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
 <nav aria-label="둘러보기 단계"><div class="wrap"><span class="brand">Ontology</span><div class="steps"><a href="#stop-overview" data-k="stop-overview"><b>1</b><span>개요</span></a><a href="#stop-sources" data-k="stop-sources"><b>2</b><span>소스</span></a><a href="#stop-ontology" data-k="stop-ontology"><b>3</b><span>온톨로지</span></a><a href="#stop-graph" data-k="stop-graph"><b>4</b><span>그래프</span></a><a href="#stop-playground" data-k="stop-playground"><b>5</b><span>플레이그라운드</span></a><a href="#stop-review" data-k="stop-review"><b>6</b><span>검토와 적용</span></a><a href="#stop-eval" data-k="stop-eval"><b>7</b><span>평가</span></a></div><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a></div></nav>
 
 <header class="hero"><div class="wrap">
@@ -184,6 +202,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
   <ol class="flow" aria-label="전체 흐름"><li><span>소스 추가</span></li><li><span>빌드</span></li><li><span>검토</span></li><li><span>적용</span></li><li><span>질문·내보내기</span></li></ol>
 </div></header>
 
+<main id="main">
 <section class="prep"><div class="wrap">
   <h3>시작하기 전에</h3>
   <p>샘플이 빌드된 프로젝트만 열려 있으면 됩니다. 해당하는 것 하나만 하세요.</p>
@@ -270,23 +289,38 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
   <div class="wrap">
     <p class="eyebrow">7 · 평가 <span>30초</span></p>
     <h2>얼마나 믿을 수 있는지, 숫자로.</h2>
-    <p class="sub">정답을 붙여 둔 주장 20건으로 온톨로지를 채점합니다.</p>
+    <p class="sub">정답을 붙여 둔 주장 40건으로 온톨로지를 채점합니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
         <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-eval.{{L}}.jpg" width="1280" height="800" aria-label="평가 화면에서 직접 해 보는 영상" data-marks="{{marks.eval}}"><source src="/_site/tour-eval.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
-    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 20건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 40건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
   </div>
 </section>
+
+<section class="prep cap" id="enterprise"><div class="wrap">
+  <p class="eyebrow">조직 운영</p>
+  <h2>보안과 통제, 처음부터 안에.</h2>
+  <p class="sub">기본값은 가볍고, 팀과 사내 서버로 넓힐 때 필요한 보호 장치를 설정 하나로 켭니다.</p>
+  <div class="cards">
+    <div class="card"><div class="k">01</div><b>데이터 등급(O/S/C/R) · 한국형 PII 탐지</b><p>공개·사내·대외비·극비 4단계와 주민번호·계좌·연락처 같은 개인정보를 자동 판별합니다. 소유자가 확정하기 전에는 극비로 잠깁니다.</p></div>
+    <div class="card"><div class="k">02</div><b>등급별 사내·외부 모델 자동 라우팅</b><p>허용 등급을 넘는 소스의 빌드·질문·평가는 사내 모델(Ollama·OpenAI 호환)로만 보냅니다. 허용 모델이 없으면 조용히 보내지 않고 차단합니다.</p></div>
+    <div class="card"><div class="k">03</div><b>HWP·HWPX(kordoc) · 한국어 OCR 통합</b><p>아래아한글(HWP·HWPX), PDF, Office 문서와 스캔 이미지까지 한국어 OCR(PP-OCRv5)로 읽어 원문 문장 단위 근거를 남깁니다.</p></div>
+    <div class="card"><div class="k">04</div><b>2인 게시 승인 · 즉시 복원</b><p>새 빌드는 후보 리비전으로 대기하며, 실행자와 다른 소유자가 평가 점수를 비교해 게시합니다. 이전 게시 리비전으로 포인터만 즉시 되돌릴 수 있습니다.</p></div>
+    <div class="card"><div class="k">05</div><b>SSO(OIDC·SAML) · 4단계 역할 · 폐쇄망 번들</b><p>OIDC와 SAML 2.0 로그인, 4단계 역할과 등급별 열람 권한(Clearance)을 지원합니다. 인터넷 없는 사내 서버용 폐쇄망 설치 번들도 제공합니다.</p></div>
+    <div class="card"><div class="k">06</div><b>MCP · 원격 onto CLI · 개인 에이전트 연결</b><p>Streamable HTTP MCP와 /agent/v1 REST, 원격 onto CLI로 Claude Code·Cursor·Codex를 연결합니다. 에이전트는 근거 기반 제안만 남기고 확정은 사람이 합니다.</p></div>
+  </div>
+</div></section>
 
 <section class="install" id="install"><div class="wrap">
   <p class="eyebrow">설치</p>
   <h2>내 컴퓨터에서 바로.</h2>
-  <p class="sub">코딩 에이전트에 아래 프롬프트를 붙여 넣으면 설치부터 샘플 빌드까지 해 줍니다. 처음에는 15분쯤 걸립니다.</p>
-  <div class="tabs" role="tablist" aria-label="설치 방법"><button role="tab" type="button" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" type="button" aria-selected="false" data-tab="codex">Codex</button><button role="tab" type="button" aria-selected="false" data-tab="shell">터미널</button></div>
-  <div class="prompt" data-pane="claude"><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.claude}}</pre></div>
-  <div class="prompt" data-pane="codex" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.codex}}</pre></div>
-  <div class="prompt" data-pane="shell" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre>{{prompt.shell}}</pre></div>
+  <p class="sub">코딩 에이전트나 터미널로 2분 만에 샘플을 띄우고, 실행 중인 서버에는 MCP와 원격 CLI로 바로 연결합니다.</p>
+  <div class="tabs" role="tablist" aria-label="설치 방법"><button id="tab-claude" role="tab" type="button" aria-selected="true" aria-controls="panel-claude" tabindex="0" data-tab="claude">Claude Code</button><button id="tab-codex" role="tab" type="button" aria-selected="false" aria-controls="panel-codex" tabindex="-1" data-tab="codex">Codex</button><button id="tab-shell" role="tab" type="button" aria-selected="false" aria-controls="panel-shell" tabindex="-1" data-tab="shell">터미널</button><button id="tab-mcp" role="tab" type="button" aria-selected="false" aria-controls="panel-mcp" tabindex="-1" data-tab="mcp">MCP · 원격 CLI</button></div>
+  <div class="prompt" data-pane="claude"><button class="copy" type="button" data-copied="복사됨">복사</button><pre id="panel-claude" role="tabpanel" aria-labelledby="tab-claude" tabindex="0">{{prompt.claude}}</pre></div>
+  <div class="prompt" data-pane="codex" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre id="panel-codex" role="tabpanel" aria-labelledby="tab-codex" tabindex="0">{{prompt.codex}}</pre></div>
+  <div class="prompt cmd" data-pane="shell" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre id="panel-shell" role="tabpanel" aria-labelledby="tab-shell" tabindex="0">{{prompt.shell}}</pre></div>
+  <div class="prompt cmd" data-pane="mcp" hidden><button class="copy" type="button" data-copied="복사됨">복사</button><pre id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" tabindex="0">{{prompt.mcp}}</pre></div>
   <p class="req">필요한 것: macOS 또는 Linux, Docker, 그리고 Claude Code나 Codex 로그인. 모델 호출은 본인 구독으로 나가며 API 키는 쓰지 않습니다.</p>
   <div class="ways">
     <a href="https://github.com/kimtoma/ontology"><b>GitHub에서 보기</b><span>소스, 문서, 변경 기록. MIT 라이선스.</span></a>
@@ -304,6 +338,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <a href="{{guide}}#{{a.accounts}}"><b>동료 초대와 역할</b><span>사용자 가이드 9장</span></a>
   </div>
 </div></section>
+</main>
 <footer><div class="wrap">영상은 샘플 프로젝트를 띄운 실제 제품 화면을 녹화한 것이고 소리는 없습니다. 설명 카드를 누르면 그 장면으로 갑니다. Ontology는 MIT 라이선스의 오픈 소스입니다.</div></footer>
 <script>
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -320,16 +355,13 @@ document.querySelectorAll('.stop').forEach(s=>{
   lis.forEach((l,i)=>{const go=()=>{v.currentTime=marks[i];v.play().catch(()=>{});};l.addEventListener('click',go);l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});
   new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){if(!reduce&&!(user&&v.paused))v.play().catch(()=>{});}else v.pause();}),{threshold:.55}).observe(c);
 });
-{const nv=document.querySelector('nav'),first=document.getElementById('stop-overview');let tick=false;const upd=()=>{tick=false;nv.classList.toggle('show',first.getBoundingClientRect().top<=innerHeight*.5);};addEventListener('scroll',()=>{if(!tick){tick=true;requestAnimationFrame(upd);}},{passive:true});addEventListener('resize',upd);upd();}
-const links=[...document.querySelectorAll('nav .steps a')];
-const spy=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.dataset.k===e.target.id));}),{rootMargin:'-45% 0px -50% 0px'});
-document.querySelectorAll('.stop').forEach(s=>spy.observe(s));
-const els=document.querySelectorAll('.stop h2,.stop .sub,.shot,.caps,.card');
+{const nv=document.querySelector('nav'),stops=[...document.querySelectorAll('section.stop[id^="stop-"]')],links=[...document.querySelectorAll('nav .steps a')],first=stops[0],last=stops[stops.length-1];let tick=false;const upd=()=>{tick=false;const mid=innerHeight*.5,firstTop=first.getBoundingClientRect().top,lastBottom=last.getBoundingClientRect().bottom;nv.classList.toggle('show',firstTop<=mid);let active='';if(firstTop<=mid&&lastBottom>mid){for(const s of stops){if(s.getBoundingClientRect().top<=mid)active=s.id;}}links.forEach(a=>{const on=a.dataset.k===active;a.classList.toggle('on',on);if(on)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current');});};const sched=()=>{if(!tick){tick=true;requestAnimationFrame(upd);}};addEventListener('scroll',sched,{passive:true});addEventListener('resize',sched);upd();}
+const els=document.querySelectorAll('.stop h2,.stop .sub,.cap h2,.cap .sub,.shot,.caps,.card');
 els.forEach(e=>e.classList.add('rv'));
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.12});
 els.forEach(e=>io.observe(e));
 
-document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('.prompt').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab);}));
+{const tabs=[...document.querySelectorAll('.tabs [role="tab"]')],panes=[...document.querySelectorAll('.prompt[data-pane]')];const activate=(b,focus)=>{tabs.forEach(x=>{const on=x===b;x.setAttribute('aria-selected',String(on));x.tabIndex=on?0:-1;});panes.forEach(p=>{p.hidden=p.dataset.pane!==b.dataset.tab;});if(focus)b.focus();};tabs.forEach((b,i)=>{b.addEventListener('click',()=>activate(b,false));b.addEventListener('keydown',e=>{let next=-1;if(e.key==='ArrowRight')next=(i+1)%tabs.length;else if(e.key==='ArrowLeft')next=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=tabs.length-1;if(next>=0){e.preventDefault();activate(tabs[next],true);}});});}
 document.querySelectorAll('.copy').forEach(b=>{const label=b.textContent;b.addEventListener('click',async()=>{const text=b.parentElement.querySelector('pre').textContent;try{await navigator.clipboard.writeText(text);}catch(e){const r=document.createRange();r.selectNodeContents(b.parentElement.querySelector('pre'));const s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');}catch(e2){return;}}b.textContent=b.dataset.copied;b.classList.add('ok');setTimeout(()=>{b.textContent=label;b.classList.remove('ok');},1800);});});
 </script>
 </body>

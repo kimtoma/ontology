@@ -1,0 +1,20 @@
+# 1. /ui/connect 또는 서버 CLI에서 에이전트 토큰(aok_...) 발급
+uv run onto agent tokens create my-agent
+
+# 2. Claude Code — Streamable HTTP MCP 연결
+claude mcp add --transport http ontology https://ontology.kimtoma.com/mcp \
+  --header "Authorization: Bearer <aok_token>"
+
+# 3. Cursor · Codex · MCP 클라이언트(mcpServers JSON)
+# { "mcpServers": { "ontology": {
+#     "type": "http",
+#     "url": "https://ontology.kimtoma.com/mcp",
+#     "headers": { "Authorization": "Bearer <aok_token>" }
+# } } }
+
+# 4. 원격 onto CLI 로그인 및 조회
+onto login --server https://ontology.kimtoma.com
+onto ontology concepts -q "계약"
+onto playground chat "연체는 언제 되나요?"
+
+# 로컬 설치는 https://ontology.kimtoma.com 대신 http://127.0.0.1:7800 을 쓰세요.

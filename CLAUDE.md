@@ -11,6 +11,7 @@ OpenAI-compatible API.
 
 ```bash
 scripts/bootstrap.sh --yes --provider claude        # prerequisites, uv sync, init, quickstart demo, UI URL
+scripts/bootstrap.sh --yes --fast --provider claude # ~2-min quickstart using recorded sample LLM answers
 scripts/bootstrap.sh --dry-run                      # print the plan only
 ```
 
@@ -35,8 +36,11 @@ uv run onto demo --set quickstart --no-open          # up, register samples, bui
 #   is the same on the running service (the web UI's "Try with sample data", ~2 min); re-record with
 #   scripts/record_sample_replay.py whenever a prompt, schema or sample file changes
 uv run onto ui                                       # http://127.0.0.1:7800/ui/ (ONTOLOGY_PORT)
-uv run onto doctor                                   # every check with a remedy
+uv run onto doctor [--json]                          # every check with a remedy (--json for CI/scripts)
 uv run ontology doctor                               # `onto` is a short alias of `ontology`
+uv run onto login --server https://... --token-stdin # save remote server + token (~/.config/ontology/cli.json, 0600);
+#   `onto logout`, `onto whoami`, or global `--server URL` / `ONTOLOGY_SERVER` + `ONTOLOGY_TOKEN`
+uv run onto verify "<claim>" --json                  # verify one claim against grounded evidence (local or remote)
 uv run onto down                                     # stop the services (--containers: also Docker;
 #   volumes kept; `onto stop` is the same command; `onto up` restarts the recorded containers)
 uv run onto store migrate --to postgres               # copy the SQLite store into Postgres (ONTOLOGY_STORE=postgres);
@@ -44,13 +48,12 @@ uv run onto store migrate --to postgres               # copy the SQLite store in
 #   `onto worker [--once] [--poll SECONDS]` (README "Running on several nodes")
 uv run onto ontology concepts -q 계약 --json           # every UI page has commands (--json):
 #   ontology revisions|diff|quality|concept|graph|publish|restore, runs show|logs|cancel, source freshness|grade|profile,
-#   samples list|load|try, eval items|add|import|remove|sample|run|runs|show,
-#   exports list|show|get|zip, playground chat|sql|sparql|index,
+#   samples list|load|try, eval items|add|import|remove|sample|run [--revision N --min-accuracy F --max-fabricated N]|runs|show,
+#   exports list|show|get|zip, playground chat|sql|sparql|index, verify, login|logout|whoami,
 #   settings show|test|set|restart, agent tokens list|create|rotate|revoke, agent usage,
 #   project list|show|create|rename|approval|archive|unarchive|delete,
 #   user create|list|disable|enable|link|clearance|sso, member list|add|role|remove, audit
-#   (playground sql|sparql|index are CLI/API only, the web Playground is chat)
-#   (docs/GUIDE.md "The same from a terminal"; outside agents: POST /mcp, /agent/v1)
+#   (docs/GUIDE.md "The same from a terminal"; outside agents: POST /mcp, /agent/v1, /llms.txt, /.well-known/mcp)
 uv run onto -p <slug> build                          # --project/-p (or ONTOLOGY_PROJECT) picks
 #   the project for any command; API: /api/projects/<slug>/... (/api/... = the default project)
 uv run onto user create you@example.com --admin      # first admin (prints an invite link), then
@@ -69,7 +72,10 @@ uv run onto tools build-ui                           # rebuild the committed bun
   `onboarding.py` (init/demo), `structured/`, `unstructured/`, `ontology/`, `export/`,
   `engine/` (upstream client), `web/` (FastAPI service, `/api`, `/v1` chat router,
   `providers/`), `doctor.py`, `i18n.py`.
-- `ui/` — the React web UI (Vite, pnpm); its build is committed under `ontology/web/static/dist`.
+- `ui/` — the React web UI (Vite, pnpm), including the Workspace pages (`/`, `/sources`,
+  `/ontology`, `/graph`, `/review`, `/playground` Workbench, `/eval`, `/connect` Agents,
+  `/governance` hub) and the Authority (BYOA) surface (`/authority`); its build is committed
+  under `ontology/web/static/dist`.
 - `samples/` — sample sets `quickstart` and `hanbit` (Korean content, fictional company).
 - `vendor/auto-ontology` — the upstream engine as a git submodule. Read-only.
 - `docs/` — `GUIDE.md` (domain experts), `QUICKSTART.md` (5-minute tour), `ARCHITECTURE.md`; `scripts/` — bootstrap and generators.

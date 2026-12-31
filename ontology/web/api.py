@@ -36,7 +36,7 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 
 from ontology import __version__, grades
-from ontology.config import LOCAL_HOSTS, Settings, host_name
+from ontology.config import LOCAL_HOSTS, REPO_ROOT, Settings, host_name
 from ontology.engine.export_job import project_exports_dir
 from ontology.store.db import ACTIVE_RUN_STATUSES, ProjectStore, Run, Source, Store
 from ontology.uploads import resolve_upload_path
@@ -965,19 +965,21 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     @router.get("/sources/{name}/profile")
     def source_profile(name: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
         """A source's columns with their statistics, where each table came from and the
-        concepts each column feeds (``ontology/web/source_profile_answer.py``)."""
+        concepts each column feeds (``ontology/web/source_profile_answer.py``). Works with
+        ``ONTOLOGY_DATA_GRADES`` on or off; when off, raw sample values stay masked."""
         ctx.require("project.read")
-        if not api.settings.data_grades:
-            raise ApiError(404, "data_grades_off", "data grades are off (ONTOLOGY_DATA_GRADES)")
         from ontology.web.source_profile_answer import profile_answer
 
         view = ctx.store
         source = api.source(name, project=view)
-        row = view.get_source_grade(source.id)
-        grade = api.source_dict(source, project=view, grade_rows={source.id: row} if row else {})[
-            "grade"
-        ]
-        return profile_answer(api, view, source, grade=grade, grade_row=row)
+        if api.settings.data_grades:
+            row = view.get_source_grade(source.id)
+            grade = api.source_dict(
+                source, project=view, grade_rows={source.id: row} if row else {}
+            )["grade"]
+            return profile_answer(api, view, source, grade=grade, grade_row=row)
+        fallback = _profile_when_grades_off(api, view, source)
+        return profile_answer(api, view, source, grade=None, grade_row=None, fallback=fallback)
 
     @router.delete("/sources/{name}")
     @management_route
@@ -1386,6 +1388,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         kind: str = Query("", max_length=40),
         origin: str = Query("", max_length=20),
         source: str = Query("", max_length=80),
+        status: str = Query("", max_length=40),
         page: int = Query(1, ge=1),
         size: int = Query(50, ge=1, le=200),
         revision: int | None = Query(None, ge=1),
@@ -1397,6 +1400,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             kind=kind,
             origin=origin,
             source=source,
+            status=status,
             page=page,
             size=size,
             revision=revision,
@@ -1503,10 +1507,8 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         )
         return out
 
-    # claim check (ontology/web/verify_api.py) ------------------------------------------
-    from ontology.web.verify_api import add_verify_routes
-
-    add_verify_routes(router, api, ctx_dep)
+    # claim check (ontology/web/verify_api.py, extended with optional revision) ---------
+    _add_verify_route(router, api, ctx_dep)
 
     # publish approval: state, publish, restore (ontology/web/publish_api.py) ------------
     from ontology.web.publish_api import add_publish_routes
@@ -1552,6 +1554,7 @@ def concept_listing(
     kind: str = "",
     origin: str = "",
     source: str = "",
+    status: str = "",
     page: int = 1,
     size: int = 50,
     revision: int | None = None,
@@ -1559,12 +1562,15 @@ def concept_listing(
     project: ProjectStore | None = None,
 ) -> dict[str, Any]:
     """``GET /api/ontology/concepts``: the concept index filtered and paged. Every item
-    carries its trust ``status`` (:mod:`ontology.ontology.trust`); *evidence* > 0 adds up
-    to that many ``evidence`` entries (document title and sha256, page, quote, verified)."""
+    carries its trust ``status`` (:mod:`ontology.ontology.trust`); *status* keeps the
+    concepts of one trust status; *evidence* > 0 adds up to that many ``evidence`` entries
+    (document title and sha256, page, quote, verified)."""
     from ontology.ontology import trust
 
     if origin and origin not in ORIGINS:
         raise ApiError(400, "invalid_origin", f"origin must be one of {', '.join(ORIGINS)}")
+    if status and status not in trust.STATUSES:
+        raise ApiError(400, "invalid_status", f"status must be one of {', '.join(trust.STATUSES)}")
     head, model, index = api.concepts(revision, project=project)
     items = index.items
     needle = q.strip().casefold()
@@ -1576,9 +1582,11 @@ def concept_listing(
         items = [i for i in items if i["origin"] == origin]
     if source:
         items = [i for i in items if i["source"] == source]
+    confirmed = trust.load_confirmed(api._view(project), head.revision)
+    if status:
+        items = [i for i in items if trust.concept_status(model, i["id"], confirmed) == status]
     total = len(items)
     chunk = items[(page - 1) * size : page * size]
-    confirmed = trust.load_confirmed(api._view(project), head.revision)
 
     def shown(i: dict[str, Any]) -> dict[str, Any]:
         out = {k: v for k, v in i.items() if not k.startswith("_")}
@@ -2292,7 +2300,7 @@ def install(app: FastAPI, settings: Settings, runs: RunManager | None = None) ->
                     )
         # accounts on: sign-in required everywhere but the public paths; /v1 and /ingest
         # only for the local engine, the CLI or an admin (auth.engine_refusal)
-        if settings.accounts_enabled:
+        if settings.accounts_enabled and not _is_public_extra_path(request.url.path):
             refused = await anyio.to_thread.run_sync(auth.engine_refusal, api, request)
             if refused is not None:
                 return refused
@@ -2326,12 +2334,190 @@ def install(app: FastAPI, settings: Settings, runs: RunManager | None = None) ->
         )
 
     install_ui(app, public_url=settings.public_url)
+    install_site(app)
 
     @app.get("/", include_in_schema=False)
     def _root() -> RedirectResponse:
         return RedirectResponse("/ui/")
 
     return api
+
+
+def _is_public_extra_path(path: str) -> bool:
+    """Machine-readable discovery and local site preview routes (no tenant data)."""
+    if ".." in path.split("/"):
+        return False
+    if path in ("/llms.txt", "/.well-known/mcp", "/site", "/site/"):
+        return True
+    return path.startswith(("/site/", "/_site/"))
+
+
+class _VerifyRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    statement: str = Field(min_length=1, max_length=500)
+    concept_ids: list[str] = Field(default_factory=list, max_length=50)
+    revision: int | None = Field(default=None, ge=1)
+
+
+def _add_verify_route(router: APIRouter, api: Api, ctx_dep: Any) -> None:
+    """``POST /verify`` over :func:`ontology.web.verify_api.verify_claim`, with optional
+    ``revision`` so ``onto verify --revision N`` works on the console surface too."""
+    from ontology.web import verify_api
+    from ontology.web.projects import allowed_when_archived
+
+    Ctx = Depends(ctx_dep)  # noqa: N806
+    rate = getattr(api, "_verify_rate", None)
+    if rate is None:
+        rate = api._verify_rate = verify_api.UserRate()
+
+    @router.post("/verify")
+    @allowed_when_archived
+    def verify(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
+        """Check one claim against the project's evidence (read-only; sync: threadpool)."""
+        ctx.require("project.read")
+        try:
+            req = _VerifyRequestIn.model_validate(body)
+        except ValidationError as exc:
+            raise ApiError(400, "invalid_request", _validation_text(exc)) from exc
+        wait = rate.retry_after(str(ctx.user_id or ctx.actor))
+        if wait is not None:
+            raise ApiError(
+                429,
+                "rate_limited",
+                f"at most {verify_api.rate_per_min()} claim checks a minute",
+                retry_after=wait,
+            )
+        try:
+            found = verify_api.verify_claim(
+                api, ctx.store, req.statement, req.concept_ids, req.revision
+            )
+        except verify_api.VerifyError as exc:
+            raise ApiError(exc.status, exc.code, exc.message) from exc
+        if found.get("reason") == "model_not_allowed":
+            from ontology import model_route
+
+            grade = model_route.data_grade(ctx.store, api.settings, revision=found.get("revision"))
+            ctx.audit_refusal(api.settings, grade, "model_not_allowed", "verify")
+        ctx.audit(
+            "claim.verify",
+            detail={"verdict": found["verdict"], "model_called": found["model_called"]},
+        )
+        return found
+
+
+#: One lock per source for the lazy profile below, so concurrent first opens of a source
+#: read and profile its files once.
+_PROFILE_LOCKS: dict[str, threading.Lock] = {}
+_PROFILE_LOCKS_GUARD = threading.Lock()
+
+
+def _profile_lock(source_id: str) -> threading.Lock:
+    with _PROFILE_LOCKS_GUARD:
+        return _PROFILE_LOCKS.setdefault(source_id, threading.Lock())
+
+
+def _files_as_loaded(
+    view: ProjectStore, source: Source, stamp: str | None
+) -> list[Path] | Literal["changed", "unknown"]:
+    """The files of *source* when they are still the ones its latest successful load read
+    (same set as the load's manifest, none modified since its stamp), ``"changed"`` when
+    they are not, and ``"unknown"`` when no manifest says what that load read."""
+    from ontology.structured import pipeline
+    from ontology.web import freshness
+
+    manifest = view.get_file_manifest(source.id) or {}
+    if not stamp or not any(
+        isinstance(t, dict) and t.get("source_file") for t in manifest.values()
+    ):
+        return "unknown"
+    if freshness._files_reasons(view, source, stamp):
+        return "changed"
+    return pipeline.files_locator(source).files()
+
+
+def _profile_when_grades_off(api: Api, view: ProjectStore, source: Source) -> dict[str, Any] | None:
+    """With ``ONTOLOGY_DATA_GRADES=0`` builds store no profile, so the first
+    ``GET /sources/{name}/profile`` of a built source takes one. Never raises. Returns what
+    the answer should use when the store has no current profile, else ``None``:
+
+    - a files source whose files are still the loaded ones is profiled once (under a
+      per-source lock), stored and stamped with that load: ``None``;
+    - files that changed since the load are never profiled as if they were the built data:
+      ``{"unavailable": "stale"}``;
+    - otherwise (a database source, a load without a manifest, a failed read) the column
+      names come from the served snapshot and are *not* stored, so they follow every
+      rebuild: ``{"profile": None, "lineage": {...}}``."""
+    if source.kind == "documents" or not source.catalog_database_id:
+        return None
+    from ontology import source_profiles
+
+    def current() -> bool:
+        stored = view.get_source_profile(source.id)
+        return stored is not None and not source_profiles.is_stale(
+            stored, view.get_file_manifest_stamp(source.id)
+        )
+
+    if current():
+        return None
+    if source.kind == "files":
+        with _profile_lock(source.id):
+            if current():  # another request took it while this one waited
+                return None
+            stamp = view.get_file_manifest_stamp(source.id)
+            try:
+                files = _files_as_loaded(view, source, stamp)
+            except Exception:  # noqa: BLE001 - best-effort lazy profile
+                files = "unknown"
+            if files == "changed":
+                return {"unavailable": "stale"}
+            if files and files != "unknown":
+                try:
+                    import duckdb
+
+                    from ontology.structured import loaders
+
+                    duck = duckdb.connect()
+                    try:
+                        plans = loaders.read_tables(files, duck, [])
+                        profile, lineage = source_profiles.profile_tables(plans, duck)
+                    finally:
+                        duck.close()
+                    # The files may have changed while they were being read: what was just
+                    # profiled is then not the built data, and nothing is stored.
+                    if (
+                        view.get_file_manifest_stamp(source.id) != stamp
+                        or _files_as_loaded(view, source, stamp) != files
+                    ):
+                        return {"unavailable": "stale"}
+                    if source_profiles.record(view, source.id, profile, lineage, what=source.name):
+                        source_profiles.stamp(view, source.id, stamp, what=source.name)
+                        return None
+                except Exception:  # noqa: BLE001 - best-effort lazy profile
+                    pass
+    # The lock above is per process: with several API processes two of them may profile
+    # the same source once each, which stores the same answer twice and nothing else.
+    try:
+        _, model = api.snapshot(project=view)
+    except ApiError:
+        return None
+    tables: dict[str, dict[str, Any]] = {}
+    prefix = "public." if source.kind != "database" else ""
+    origin_kind = "table" if source.kind == "database" else "file"
+    for p in model.properties.values():
+        if p.owner != source.name or not p.source_column:
+            continue
+        col_path = p.source_column
+        if prefix and col_path.startswith(prefix):
+            col_path = col_path[len(prefix) :]
+        if "." not in col_path:
+            continue
+        table_name, col_name = col_path.rsplit(".", 1)
+        entry = tables.setdefault(table_name, {"origin": {"kind": origin_kind}, "columns": {}})
+        entry["columns"].setdefault(col_name, {})
+    if not tables:
+        return None
+    return {"profile": None, "lineage": {"tables": tables}}
 
 
 #: The built UI (``ui/`` -> ``pnpm build``), committed so the service needs no Node.
@@ -2433,3 +2619,78 @@ def install_ui(app: FastAPI, dist: Path | None = None, *, public_url: str = "") 
                     {"error": "not_found", "detail": f"no UI file {path!r}"}, status_code=404
                 )
         return index()
+
+
+#: Built public landing page (``site/build.py`` -> ``site/dist/``), optional local preview.
+SITE_DIST = REPO_ROOT / "site" / "dist"
+
+
+def _serve_site_enabled() -> bool:
+    return os.environ.get("ONTOLOGY_SERVE_SITE", "").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+
+
+def install_site(app: FastAPI, dist: Path | None = None) -> bool:
+    """When ``site/dist/index.html`` exists (and ``ONTOLOGY_SERVE_SITE`` is not ``0``),
+    expose the local landing page preview at ``/site``, ``/site/``, ``/site/en``,
+    ``/site/en/`` and ``/_site/{path:path}`` (with path-traversal protection). Does not
+    change ``GET /`` (which still redirects to ``/ui/``). Returns True when mounted."""
+    if not _serve_site_enabled():
+        return False
+    root = (dist or SITE_DIST).resolve()
+    index_html = root / "index.html"
+    if not index_html.is_file():
+        return False
+    en_html = root / "en" / "index.html"
+    assets_root = (root / "_site").resolve()
+
+    def _html_page(path: Path, missing_detail: str) -> Response:
+        if not path.is_file():
+            return JSONResponse({"error": "not_found", "detail": missing_detail}, status_code=404)
+        return FileResponse(
+            path,
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/site", include_in_schema=False)
+    @app.get("/site/", include_in_schema=False)
+    def _site_index() -> Response:
+        return _html_page(index_html, "site index not found")
+
+    @app.get("/site/en", include_in_schema=False)
+    @app.get("/site/en/", include_in_schema=False)
+    def _site_en() -> Response:
+        return _html_page(en_html, "English site page not found")
+
+    @app.get("/_site/{path:path}", include_in_schema=False)
+    def _site_assets(path: str) -> Response:
+        if not path or path.startswith("/") or "\\" in path or "\x00" in path:
+            return JSONResponse(
+                {"error": "not_found", "detail": "invalid site path"}, status_code=404
+            )
+        try:
+            candidate = (assets_root / path).resolve()
+        except (ValueError, OSError):
+            return JSONResponse(
+                {"error": "not_found", "detail": "invalid site path"}, status_code=404
+            )
+        try:  # is_file() raises for names the filesystem refuses (e.g. ENAMETOOLONG)
+            served = candidate.is_relative_to(assets_root) and candidate.is_file()
+        except (ValueError, OSError):
+            served = False
+        if not served:
+            return JSONResponse(
+                {"error": "not_found", "detail": "site file not found"}, status_code=404
+            )
+        return FileResponse(
+            candidate,
+            media_type=UI_MEDIA_TYPES.get(candidate.suffix.lower()),
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    return True

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { useCan } from "@/lib/auth"
 import { useApproval, useArchived } from "@/lib/project"
 import { ProjectLink as Link } from "@/components/project-link"
+import { toastError } from "@/lib/toast-error"
 
 /** The step an apply run is on, in plain words ("" before the first step). */
 function currentStep(run: Run | undefined): string {
@@ -46,7 +47,7 @@ export function ApplyBanner({ className }: { className?: string }) {
       setRunId(run_id)
       qc.invalidateQueries({ queryKey: keys.runs })
     },
-    onError: (e) => toast.error(t("apply.failed"), {
+    onError: (e) => toastError(e, t("apply.failed"), {
       description: e instanceof ApiError && e.status === 409 ? t("apply.busy") : errorMessage(e),
     }),
   })

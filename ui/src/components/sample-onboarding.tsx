@@ -7,7 +7,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, Circle, FlaskConical, ListChecks, Loader2, Network, PackageOpen, Play, X, XCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { toast } from "sonner"
 
 import { ProjectLink as Link } from "@/components/project-link"
 import { RunSheet } from "@/components/run-sheet"
@@ -26,6 +25,7 @@ import {
   STAGE_LABEL, stageStates, TRY_SET,
 } from "@/lib/sample-try"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
 const POLL_MS = 3000
 
@@ -136,7 +136,7 @@ export function SampleOnboarding({ empty }: { empty: boolean | undefined }) {
     },
     onError: (e) => {
       setError(errorMessage(e))
-      toast.error(t("try.error"), { description: errorMessage(e) })
+      toastError(e, t("try.error"), { description: errorMessage(e) })
     },
   })
 

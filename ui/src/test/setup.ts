@@ -1,8 +1,13 @@
 import "@testing-library/jest-dom/vitest"
-import { cleanup } from "@testing-library/react"
+import { cleanup, configure } from "@testing-library/react"
 import { toast } from "sonner"
 
 import { setLang } from "@/i18n/core"
+
+// `findBy*` and `waitFor` give up after 1 s by default. A whole-app render queried by role takes
+// a fraction of that alone, but several seconds when the machine runs other suites or builds
+// next to this one: the assertions are about what appears, not about how fast.
+configure({ asyncUtilTimeout: 5000 })
 
 afterEach(() => {
   cleanup()

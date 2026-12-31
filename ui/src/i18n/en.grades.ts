@@ -93,7 +93,7 @@ export const enGrades = {
   "sourceProfile.skipped": "This table was skipped at the last build ({reason}).",
   "sourceProfile.skipped.timeout": "it took too long",
   "sourceProfile.skipped.failed": "it could not be read",
-  "sourceProfile.unavailable.stale": "The source changed since the last build with data grades on. Build it again to refresh the columns.",
+  "sourceProfile.unavailable.stale": "The source changed after its columns were last read. Build it again to refresh the columns.",
   "sourceProfile.unavailable.not_built": "Build the ontology to see where the columns come from.",
   "sourceProfile.unavailable.no_introspector": "Lineage is not available for this type of database.",
   "sourceProfile.unavailable.unreachable": "The database could not be reached for lineage at the last build.",

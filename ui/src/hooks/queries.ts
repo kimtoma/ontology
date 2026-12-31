@@ -25,6 +25,8 @@ export const keys = {
   get runs() { return [...scope(), "runs"] as const },
   run: (id: string) => [...scope(), "run", id] as const,
   get ontology() { return [...scope(), "ontology"] as const },
+  get quality() { return [...scope(), "quality"] as const },
+  qualityRev: (rev?: number | null) => [...scope(), "quality", rev ?? null] as const,
   get conceptsAll() { return [...scope(), "concepts"] as const },
   concepts: (p: object) => [...scope(), "concepts", p] as const,
   get conceptAll() { return [...scope(), "concept"] as const },
@@ -53,6 +55,7 @@ export const keys = {
   get evalRuns() { return [...scope(), "eval-runs"] as const },
   evalRun: (id: string) => [...scope(), "eval-run", id] as const,
   playgroundSuggestions: (lang: string) => [...scope(), "playground-suggestions", lang] as const,
+  get sparqlExamples() { return [...scope(), "sparql-examples"] as const },
 }
 
 /** The review inbox and its badge poll this often (and refresh after decisions and runs). */
@@ -60,9 +63,9 @@ export const REVIEW_POLL_MS = 30_000
 
 /** Everything a finished run (build, export, apply) may have changed. */
 export function invalidateAfterRun(qc: QueryClient) {
-  for (const key of [keys.runs, keys.sources, keys.sourceProfiles, keys.exports, keys.ontology, keys.graph, keys.conceptsAll,
-                     keys.conceptAll, keys.review, keys.pendingCount, keys.revisions, keys.diffAll, keys.freshness,
-                     keys.projects, keys.publish]) {
+  for (const key of [keys.runs, keys.sources, keys.sourceProfiles, keys.exports, keys.ontology, keys.quality, keys.graph,
+                     keys.conceptsAll, keys.conceptAll, keys.review, keys.pendingCount, keys.revisions, keys.diffAll,
+                     keys.freshness, keys.projects, keys.publish]) {
     qc.invalidateQueries({ queryKey: key })
   }
 }
@@ -100,6 +103,24 @@ export const useSourceProfile = (name: string) =>
 /** `/api/ontology`: revision, workspace and counts of the latest snapshot. */
 export const useOntology = () =>
   useQuery({ queryKey: keys.ontology, queryFn: () => api.ontology(), retry: retryServerErrors })
+
+/** `/api/ontology/quality`: completeness checks of one snapshot revision (default: latest). */
+export const useQuality = (revision?: number | null) =>
+  useQuery({ queryKey: keys.qualityRev(revision), queryFn: () => api.quality(revision), retry: retryServerErrors })
+
+/** `/api/runs`: recent build, apply and export runs. */
+export const useRuns = (limit = 40) =>
+  useQuery({
+    queryKey: limit === 40 ? keys.runs : [...keys.runs, limit],
+    queryFn: () => api.runs(limit),
+  })
+
+/** `/api/exports`: exported revision bundles. */
+export const useExports = () => useQuery({ queryKey: keys.exports, queryFn: api.exports })
+
+/** `/api/playground/sparql/examples`: built-in read-only SPARQL templates. */
+export const useSparqlExamples = () =>
+  useQuery({ queryKey: keys.sparqlExamples, queryFn: api.sparqlExamples, staleTime: 5 * 60_000 })
 
 /** `/api/review/pending-count`: the nav badge and the apply banner. */
 export const usePendingCount = () => {

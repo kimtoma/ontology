@@ -145,6 +145,18 @@ MESSAGES: dict[str, str] = {
     ),
     "help.settings.restart.wait": "새 서비스가 응답할 때까지 기다리고 결과를 알려 줍니다.",
     "help.settings.restart.timeout": "--wait로 기다릴 초.",
+    "ops.local_only": (
+        "이 명령은 이 컴퓨터의 설치본에서만 동작하는데 원격 서버({server})가 지정되어 있습니다. "
+        "서버 호스트에서 실행하거나, 로컬에서 작업하려면 --server / ONTOLOGY_SERVER를 빼세요 "
+        "(저장된 로그인: `onto logout`)"
+    ),
+    "ops.eval_gate_needs_wait": (
+        "--min-accuracy와 --max-fabricated는 --wait가 필요합니다: 없으면 실행 결과를 검사하지 않습니다"
+    ),
+    "ops.eval_revision_mismatch": (
+        "리비전 {asked}을(를) 요청했지만 실행 {id}은(는) 리비전 {got}을(를) 채점합니다: "
+        "게시 승인이 꺼져 있으면 서버는 항상 최신 리비전을 채점합니다"
+    ),
     "ops.service_down": ("{url}에서 서비스가 실행 중이 아닙니다: `uv run onto up`으로 시작하세요"),
     "ops.no_snapshot": "아직 온톨로지 스냅샷이 없습니다: `uv run onto build`를 실행하세요",
     "ops.more": "{count}개 더 (--json은 전부 표시)",

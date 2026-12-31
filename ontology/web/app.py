@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from ontology.config import Settings
 from ontology.engine.pg import connect
@@ -185,6 +185,79 @@ def _recover_exports(settings: Settings, store: Any) -> None:
         logger.exception("startup export recovery failed")
 
 
+def _llms_txt(settings: Settings) -> str:
+    """Machine-readable product & API summary for ``GET /llms.txt`` (no secrets or tenant data)."""
+    from ontology.web.agent_api import MCP_PATH, PROTOCOL, REST_PREFIX, TOOLS, WRITE_TOOLS
+
+    base = settings.public_url.rstrip("/")
+    lines = [
+        "# Ontology",
+        "",
+        "> Versioned enterprise ontology over structured databases/files and unstructured",
+        "> documents, with verifiable evidence quotes, trust statuses, fail-closed claim",
+        "> verification, read-only SPARQL queries, and human-reviewed agent proposals.",
+        "",
+        "## Agent Endpoints",
+        f"- MCP Streamable HTTP (JSON-RPC 2.0, protocol {PROTOCOL}): POST {base}{MCP_PATH}",
+        f"- MCP Discovery: GET {base}/.well-known/mcp",
+        f"- Agent REST API: {base}{REST_PREFIX}",
+        f"- Public OpenAPI 3.1 Schema (unauthenticated): GET {base}{REST_PREFIX}/openapi.json",
+        "",
+        "## Authentication",
+        "- Bearer token: `Authorization: Bearer aok_...`",
+        "- Scopes: `read` (default; read-only tools) and `propose` (adds proposal tools).",
+        "- Proposals wait in the human review inbox and never alter the ontology or act as evidence.",
+        "",
+        "## Trust Envelope",
+        "- Every JSON tool answer includes `revision` and `basis` (`revision_created_at`, `stale_sources`, `stale`).",
+        "- Concepts carry trust `status`: `confirmed`, `table`, `model_verified`, or `model_unverified`.",
+        "- `verify_claim` is fail-closed and cites verbatim stored document quotes.",
+        "",
+        "## Tools",
+    ]
+    for tool in TOOLS:
+        scope = "propose" if tool["name"] in WRITE_TOOLS else "read"
+        first_sentence = tool["description"].split(". ", 1)[0].rstrip(".")
+        lines.append(f"- `{tool['name']}` ({scope}): {first_sentence}.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _well_known_mcp(settings: Settings) -> dict[str, Any]:
+    """Machine-readable MCP discovery document for ``GET /.well-known/mcp`` (no tenant data)."""
+    from ontology import __version__
+    from ontology.web.agent_api import MCP_PATH, PROTOCOL, PROTOCOLS, REST_PREFIX
+
+    base = settings.public_url.rstrip("/")
+    return {
+        "name": "ontology",
+        "version": __version__,
+        "description": (
+            "Versioned enterprise ontology with verifiable evidence, fail-closed claim "
+            "verification, SPARQL queries, and human-reviewed proposals."
+        ),
+        "protocolVersion": PROTOCOL,
+        "supportedProtocolVersions": list(PROTOCOLS),
+        "transport": {
+            "type": "streamable-http",
+            "endpoint": f"{base}{MCP_PATH}",
+            "method": "POST",
+        },
+        "authentication": {
+            "type": "bearer",
+            "scheme": "Bearer",
+            "scopes": ["read", "propose"],
+        },
+        "rest": {
+            "base": f"{base}{REST_PREFIX}",
+            "openapi": f"{base}{REST_PREFIX}/openapi.json",
+        },
+        "documentation": {
+            "llms": f"{base}/llms.txt",
+        },
+    }
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -228,6 +301,14 @@ def create_app(
     @app.get("/health/live")
     def health_live() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/llms.txt", include_in_schema=False)
+    def llms_txt() -> Response:
+        return Response(_llms_txt(settings), media_type="text/plain; charset=utf-8")
+
+    @app.get("/.well-known/mcp", include_in_schema=False)
+    def well_known_mcp() -> JSONResponse:
+        return JSONResponse(_well_known_mcp(settings))
 
     @app.get("/health")
     def health() -> JSONResponse:

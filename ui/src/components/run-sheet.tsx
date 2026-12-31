@@ -21,6 +21,7 @@ import {
   stepFailure, stepLabel, stepSeconds,
 } from "@/lib/labels"
 import { t, tn, useT } from "@/i18n"
+import { toastError } from "@/lib/toast-error"
 
 /** Append *text* to the log, keeping it scrolled to the bottom when it already was. */
 function appendLog(el: HTMLPreElement, text: string) {
@@ -290,7 +291,7 @@ function RunSheetBody({ runId }: { runId: string }) {
       if (logEl) appendLog(logEl, `${t("runSheet.cancelLog")}\n`)
       toast(t("runSheet.cancelRequested"), { description: t("runSheet.cancelRequested.hint") })
     } catch (err) {
-      toast.error(t("runSheet.cancelFailed"), { description: errorMessage(err) })
+      toastError(err, t("runSheet.cancelFailed"), { description: errorMessage(err) })
     } finally {
       setCancelling(false)
     }

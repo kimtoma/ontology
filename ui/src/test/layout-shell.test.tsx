@@ -63,7 +63,7 @@ describe("layout stability: shell", () => {
     }
   })
 
-  it("the sidebar footer line cannot wrap into a second row", () => {
+  it("the service footer line cannot wrap into a second row", () => {
     expect(read("src/components/app-shell.tsx")).toMatch(/<p className="truncate px-2 text-xs/)
   })
 })

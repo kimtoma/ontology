@@ -54,8 +54,8 @@ export const enProjects = {
   "projects.impact.decisions.other": "{n} review decisions",
   "projects.impact.conversations.one": "{n} playground conversation",
   "projects.impact.conversations.other": "{n} playground conversations",
-  "projects.impact.evalItems.one": "{n} evaluation question",
-  "projects.impact.evalItems.other": "{n} evaluation questions",
+  "projects.impact.evalItems.one": "{n} evaluation claim",
+  "projects.impact.evalItems.other": "{n} evaluation claims",
   "projects.impact.proposals.one": "{n} agent proposal",
   "projects.impact.proposals.other": "{n} agent proposals",
   "projects.impact.members.one": "{n} member",
@@ -119,5 +119,4 @@ export const enProjects = {
   "cmd.projects": "Projects",
   "cmd.switchProject": "Switch to {name}",
 
-  "connect.project.scope": "These tokens only read the \"{name}\" project.",
 } as const

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 
 import type { ExploreCanvasProps } from "@/components/graph/explore-canvas"
@@ -83,8 +83,11 @@ beforeEach(() => {
   // the page sizes the canvas from its box; jsdom has no layout
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800)
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600)
+  // a wide desktop: the controls column starts open (below 1520 px it starts folded)
+  setViewport(1600)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); setViewport(1024) })
+const setViewport = (width: number) => Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width })
 
 /** `/ontology/graph/neighborhood` over *whole*: what the server does, in a few lines. */
 function hoodRoute(whole: GraphJson) {
@@ -320,6 +323,18 @@ describe("Explore over a truncated graph", () => {
     await user.click(screen.getByRole("button", { name: "Explore from here" }))
     await waitFor(() => expect(canvas).toHaveAttribute("data-center", "c1"))
     await waitFor(() => expect(nodesShown(canvas)).toEqual(["c1", "c2", "t1"]))
+  })
+
+  it("follows a neighbour in the detail card even when the truncated graph left it out", async () => {
+    await renderGraph("/graph", GRAPH, routes)
+    const canvas = await explorer()
+    await waitFor(() => expect(nodesShown(canvas)).toEqual(["c1", "t1", "t2"]))
+    const user = userEvent.setup()
+    await user.click(within(canvas).getByText("Payment"))
+    const detail = (await screen.findByText("Payment", { selector: "h2" })).closest<HTMLElement>("#graph-detail")!
+    // Invoice (c2) is a neighbour of Payment that neither the graph nor the scene holds
+    await user.click(await within(detail).findByRole("button", { name: /Invoice/ }))
+    await waitFor(() => expect(canvas).toHaveAttribute("data-center", "c2"))
   })
 
   it("opens a ?focus node the truncated graph left out", async () => {
@@ -564,5 +579,129 @@ describe("toolbar stability across views", () => {
       expect(document.querySelector("#graph-panel, #graph-panel-loading")).not.toBeNull()
       expect(shape()).toEqual(explore)
     }
+  })
+})
+
+describe("controls column, catalog link and the chrome's height", () => {
+  it("fills the viewport under the 3.5 rem header", async () => {
+    await renderGraph("/graph", RICH)
+    await explorer()
+    expect(document.getElementById("graph-page")!.className).toContain("h-[calc(100svh-3.5rem)]")
+  })
+
+  it("folds the controls into a rail and back, giving the canvas the room", async () => {
+    const user = userEvent.setup()
+    await renderGraph("/graph", RICH)
+    await explorer()
+    const page = document.getElementById("graph-page")!
+    const column = document.getElementById("graph-controls-column")!
+    const canvas = document.getElementById("graph-canvas")!
+    expect(page).toHaveAttribute("data-controls", "open")
+    expect(document.getElementById("graph-panel")).not.toBeNull()
+    expect(canvas.className).toContain("left-[18.5rem]")
+    await user.click(screen.getByRole("button", { name: "Hide controls" }))
+    expect(page).toHaveAttribute("data-controls", "collapsed")
+    expect(document.getElementById("graph-panel")).toBeNull()
+    // the view switch stays in the rail, as icon buttons
+    const railViews = within(document.getElementById("graph-views")!).getAllByRole("radio")
+    expect(railViews.map((r) => r.getAttribute("aria-label"))).toEqual(["Explore", "Mind map", "3D map"])
+    expect(railViews[0]).toHaveAttribute("aria-checked", "true")
+    expect(column.className).toContain("w-[3.75rem]")
+    expect(canvas.className).toContain("left-[3.75rem]")
+    // find and the catalog stay one click away in the rail
+    expect(screen.getByRole("button", { name: "Find node" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Catalog" })).toHaveAttribute("href", "/ontology")
+    const show = screen.getByRole("button", { name: "Show controls" })
+    expect(show).toHaveAttribute("aria-expanded", "false")
+    await user.click(show)
+    expect(page).toHaveAttribute("data-controls", "open")
+    expect(document.getElementById("graph-panel")).not.toBeNull()
+  })
+
+  it("starts folded below 1520 px", async () => {
+    setViewport(1100)
+    await renderGraph("/graph", RICH)
+    await explorer()
+    expect(document.getElementById("graph-page")).toHaveAttribute("data-controls", "collapsed")
+    expect(document.getElementById("graph-panel")).toBeNull()
+    expect(screen.getByRole("button", { name: "Show controls" })).toBeInTheDocument()
+  })
+
+  it("switches the view from the folded rail", async () => {
+    const user = userEvent.setup()
+    setViewport(1100)
+    await renderGraph("/graph", RICH)
+    await explorer()
+    await user.click(within(document.getElementById("graph-views")!).getByRole("radio", { name: "Mind map" }))
+    await waitFor(() => expect(document.getElementById("graph-page")).toHaveAttribute("data-view", "mindmap"))
+    expect(document.getElementById("graph-page")).toHaveAttribute("data-controls", "collapsed")
+    expect(within(document.getElementById("graph-views")!).getByRole("radio", { name: "Mind map" })).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("folds and unfolds when the window is resized across 1520 px", async () => {
+    const listeners = new Set<(e: { matches: boolean }) => void>()
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: false, media: query, onchange: null, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => { if (query === "(min-width: 1520px)") listeners.add(fn) },
+      removeEventListener: (_: string, fn: (e: { matches: boolean }) => void) => { listeners.delete(fn) },
+    }) as unknown as MediaQueryList)
+    await renderGraph("/graph", RICH)
+    await explorer()
+    const page = document.getElementById("graph-page")!
+    expect(page).toHaveAttribute("data-controls", "open")
+    expect(listeners.size).toBe(1)
+    act(() => listeners.forEach((fn) => fn({ matches: false })))
+    expect(page).toHaveAttribute("data-controls", "collapsed")
+    act(() => listeners.forEach((fn) => fn({ matches: true })))
+    expect(page).toHaveAttribute("data-controls", "open")
+  })
+
+  it("links back to the catalog, and to Sources when nothing is built", async () => {
+    await renderGraph("/graph", RICH)
+    await explorer()
+    expect(screen.getByRole("link", { name: "Catalog" })).toHaveAttribute("href", "/ontology")
+    cleanup()
+    await renderGraph("/graph", () => new Response(JSON.stringify({ error: "no_snapshot", detail: "no ontology yet" }),
+                                                   { status: 404, headers: { "content-type": "application/json" } }))
+    expect(await screen.findByRole("link", { name: "Go to Sources" })).toHaveAttribute("href", "/sources")
+  })
+})
+
+describe("node detail reads like the concept sheet", () => {
+  const NAMED = {
+    ...RICH,
+    nodes: RICH.nodes.map((n) => (n.id === "t1"
+      ? { ...n, label: "Contract (ontology_src_guide__quick.public.contracts)",
+          tables: ["ontology_src_guide__quick.public.contracts"] }
+      : n.id === "c1" ? { ...n, attributes: ["LITERAL | LITERAL", "LITERAL", "amount"] } : n)),
+  }
+
+  it("heads the card with the concept's name and keeps the table as a quiet tag", async () => {
+    await renderGraph("/graph?focus=t1", NAMED)
+    await explorer()
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("#graph-detail[data-node=t1]")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(card.querySelector("[data-node-title]")).toHaveTextContent(/^Contract$/)
+    expect(card.querySelector("[data-table-tag]")).toHaveTextContent("public.contracts")
+    await waitFor(() => expect(card.querySelector("[data-section=tables]")).not.toBeNull())
+    expect(card.querySelector("[data-section=tables]")).toHaveTextContent("public.contracts")
+    expect(card.querySelector("[data-section=tables]")).not.toHaveTextContent("ontology_src_")
+  })
+
+  it("leaves LITERAL placeholders out of a node's attributes", async () => {
+    const user = userEvent.setup()
+    await renderGraph("/graph?focus=t1", NAMED)
+    const el = await explorer()
+    await user.click(el.querySelector<HTMLElement>("[data-node=c1]")!)
+    const card = await waitFor(() => {
+      const c = document.querySelector<HTMLElement>("#graph-detail[data-node=c1]")
+      expect(c).not.toBeNull()
+      return c!
+    })
+    await waitFor(() => expect(card).toHaveTextContent("amount"))
+    expect(card).not.toHaveTextContent("LITERAL")
   })
 })

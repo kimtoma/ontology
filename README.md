@@ -24,16 +24,25 @@ What shipped for running Ontology in an organization, and what may come next, is
 
 ![Overview page](docs/screenshots/overview.png)
 
-The web UI's sidebar is flat: the **project switcher** at the top, then nine pages:
-**Overview** (what needs doing, what waits for a person, how far the concepts can be trusted,
-the freshness of each source), **Sources** (register data and documents, start a build),
-**Ontology** (the unified concept list), **Graph** (explore the ontology as a network), **Review** (confirm what the models proposed),
-**Playground** (questions answered from the ontology, with sources), **Evaluation** (run a set of labelled claims in one batch and see how well the ontology backs them), **Connect** (outside agents over
-MCP and REST, tokens, a download of the latest export) and **Settings**. With [accounts](#accounts) on, Settings and
-**Users** are shown to admins only. Before the first build, the Overview is the
-five-step **Get started** checklist; afterwards the checklist stays under
-**Settings → Setup guide** (`/ui/setup`). The coloured **status badge** in the header opens the
-**Status** page (service, backend, Postgres, models, kordoc); Settings links it too.
+The web UI's sidebar starts with the **project switcher** and the **Workspace ↔ Authority**
+surface switcher. **Workspace** has eight pages: **Overview** (release readiness strip, what
+needs doing, what waits for a person, clickable trust bar, freshness of each source),
+**Sources** (register data and documents, start a build, view **Runs** history and inspect
+source column profiles/lineage), **Ontology** (unified **Catalog**, **Graph** at `/ui/graph`,
+**Changes**, **Quality** and **Exports** views), **Review** (confirm what models and agents
+proposed, with high-confidence batch accept), **Workbench** (`/ui/playground`: **Ask**
+grounded chat, **SQL**, **SPARQL** and **Verify** claim proof), **Evaluation** (run labelled
+claims in one batch and verify failed rows in the Workbench), **Agents** (`/ui/connect`:
+MCP/REST endpoints, tokens, MCP Tool Catalog, interactive Tool Sandbox, usage and latest
+export download) and **Governance** (`/ui/governance`: unified hub with **Members**, **Audit
+log**, **Settings**, **System status** and **Setup guide** tabs, filtered by role). With
+[accounts](#accounts) on, **Users** appears for admins only. Switching to **Authority (BYOA)**
+(`/ui/authority`) opens a calm 3-tab surface: **Decision feed**, **Personal agents** pairing
+and **Claim verification**. Before the first build, Overview is the five-step **Get started**
+checklist; afterwards it stays under **Governance → Setup guide** (`/ui/governance?tab=setup`,
+also `/ui/setup`). The header provides a visible **`⌘K`** search button (jump to pages or
+search concepts live) and the coloured **status badge**, which opens **Governance → System
+status** (`/ui/governance?tab=status`).
 
 ## Quickstart
 
@@ -211,8 +220,9 @@ auth login` on that computer even if you use the desktop app. Cowork has not bee
 for this setup and may not be able to reach Docker, Postgres or Ollama on your computer.
 
 Already cloned? Open Claude Code in the repository and type `/setup-ontology`, or run
-`scripts/bootstrap.sh --yes --provider claude` yourself. `--dry-run` prints the plan
-without changing anything; `--provider codex|ollama|openai`, `--set hanbit`, `--no-demo`
+`scripts/bootstrap.sh --yes --provider claude` yourself (add `--fast` for a ~2-minute
+quickstart using recorded sample LLM answers). `--dry-run` prints the plan
+without changing anything; `--provider codex|ollama|openai`, `--set hanbit`, `--fast`, `--no-demo`
 and `--lang ko` change the defaults. The script is safe to run again in the same folder (a second checkout on the same
 Postgres replaces the first one's sample databases, `ontology_src_quick*`). Ports
 given as `ONTOLOGY_PORT`/`BACKEND_PORT` in the shell are saved into `.env`. Its exit code
@@ -243,10 +253,10 @@ up through Amazon Bedrock, Google Vertex AI or an API key reports `loggedIn: fal
 `bash` runs whatever it contains:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --provider claude
+curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --fast --provider claude
 ```
 
-It clones into `./ontology` (change it with `--dir`).
+It clones into `./ontology` (change it with `--dir`; omit `--fast` for a full live build with your provider).
 
 ## Choose a provider
 
@@ -270,7 +280,8 @@ switches the provider in `.env` (then restart with `uv run onto restart`, or
 
 ### Settings page
 
-The web UI's **Settings** page (`/ui/settings`, the gear in the sidebar) does the same
+The web UI's **Settings** tab under **Governance** (`/ui/governance?tab=settings`, also
+directly at `/ui/settings`) does the same
 from any browser that can open the UI, including another device over
 [Tailscale](#remote-access-over-tailscale): pick the chat provider (Ollama, Claude
 subscription, Codex/ChatGPT subscription, OpenAI-compatible API) and its model, the
@@ -696,8 +707,8 @@ After the first build the ontology is something you run, not a one-off export. T
 1. **Add or change sources.** Drop new files into a source's folder or change a database.
    The **Overview** lists each source's freshness in plain words ("3 files added, 1
    changed").
-2. **Build changed sources.** The Overview's button (or `onto build --resume`)
-   rebuilds only what changed and keeps every other step.
+2. **Rebuild what changed.** The Overview's **Rebuild changed** button at the top (or
+   `onto build --resume`) rebuilds only what changed and keeps every other step.
 3. **Review.** The models propose; a person confirms. The **Review** page (with the count
    on its sidebar entry) groups what waits for a person: *Proposals* (a document concept
    the model thinks means the same as a table Term, which the policy did not fold by
@@ -766,12 +777,18 @@ With `ONTOLOGY_AUTH=accounts` and `ONTOLOGY_DATA_GRADES=1`, every user has a **c
 
 ### Column summaries and lineage
 
-With `ONTOLOGY_DATA_GRADES=1`, the side panel of a structured source (click its name on the Sources page) lists every column with its type, share of empty values, number of distinct values, a value summary and its grade, and says where each table came from and which concepts use each column. Nothing changes while the setting is off (the route answers 404 `data_grades_off`).
+Clicking a structured source's name on the Sources page opens its side panel with every column's
+type, share of empty values, number of distinct values, table origin and the concepts that use
+each column. This works whether `ONTOLOGY_DATA_GRADES` is on or off: when `ONTOLOGY_DATA_GRADES=0`,
+schema, counts and lineage are shown while raw/PII sample values stay masked (files that changed
+since the last build are not profiled: the panel says so until the next build); with
+`ONTOLOGY_DATA_GRADES=1`, value summaries also appear once an owner confirms the source as
+Public or Internal, alongside per-column grades.
 
 - **Files sources** are summarised once per build, while the files are loaded: the origin (file, sheet, original header, SQLite foreign keys), the column types, counts and values below. Columns the engine linked by name are shown as references marked *inferred*; the concepts come from the served revision (the published one when publish approval is on).
 - **Database sources**: lineage only (columns, foreign keys, and for views and materialized views the tables they depend on, from the Postgres dependency catalog, so it works for a role that does not own them). No row is read, no statistics or values are shown. MySQL and Snowflake have no lineage yet and say so.
 - **Masking**, in four rules: (1) a column that a personal-data rule grades above Public never gets a value (shown as masked, with the rule); (2) `min`/`max` exist only for numeric and date or time columns, never text, and not for identifier-like integer columns (nearly every value different, such as a subscriber number); (3) the most frequent values (`top`, up to 5, each cut to 40 characters) exist only for text, numeric, boolean and date or time columns (never nested or JSON ones) with at most 20 distinct values and at most half as many as rows (at most 16 for tables over 100,000 rows, where the count is approximate); a column any of whose candidate values embeds a resident number, phone number or e-mail address is masked by rule and keeps no value; (4) values are shown only while the source's grade is **confirmed** as Public or Internal. Unconfirmed sources count as Restricted, so every column reads "masked (grade not confirmed)" until an owner confirms a grade; confirming (or lowering) the grade changes the panel at once, without a rebuild. Counts and types are always shown.
-- If the source's files changed since the last build with data grades on (a build ran with grades off), the panel and `onto source profile` say the source changed and has not been rebuilt; build it again.
+- If the source's files changed after its columns were last read (a later build ran with grades off, or with grades off the files changed after they were loaded), the panel and `onto source profile` say the source changed and has not been rebuilt; build it again.
 - A files source gets at most 60 seconds of profiling per build (10 seconds per table); a table that exceeds it is marked skipped and never delays the build.
 
 From a terminal: `onto source profile <name> [--json]` prints the same answer (`GET /api/projects/<slug>/sources/<name>/profile`, permission `project.read`).
@@ -832,7 +849,15 @@ OpenAI-compatible endpoint, or to the logged-in `claude` / `codex` CLI. Details 
 
 `--project SLUG` (`-p`, or `ONTOLOGY_PROJECT`) before the command selects the
 project every command below works on (`uv run onto -p contracts runs`); without it, the
-default project. `doctor` and `status` are installation-wide and list the projects.
+default project. `--server URL` (or `ONTOLOGY_SERVER`, or credentials saved by `onto login`)
+targets a remote Ontology server over HTTP (proxy-safe `trust_env=True`; an `aok_` agent token
+automatically routes read/verify/SPARQL/export calls through `/agent/v1`). Commands that work on
+this machine's installation only (`init`, `demo`, `build`, `export`, `apply`, `source add|list|rm`, `review`,
+`provider`, `user`, `member`, `store migrate`) refuse with exit code 2 while a remote server is
+set, instead of changing the local installation: run them on the server host, or drop `--server` /
+`ONTOLOGY_SERVER` (a saved login: `onto logout`). `onto whoami` shows the server's sign-in mode
+(`auth`) and whether the caller is signed in (`authenticated`). `doctor` and `status`
+are installation-wide and list the projects.
 
 | Command | What it does |
 |---|---|
@@ -840,7 +865,9 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace] [--fast]` | Starts the services (and prunes upstream connections whose `ontology_src_*` database is gone; live ones no source here owns are only reported, since another checkout may share the catalog), registers the sample set's sources (already registered ones are kept; a source with the same name but other data is replaced only after you confirm, or with `--replace`, because its database and extracted concepts are deleted), prints the expected build time per provider, builds with per-step times, exports and opens the web UI. `--fast` answers the build's model calls from the recorded answers of the set when it has any (about 2 minutes instead of 9; a call without a recording goes to your chat provider) and ends with how many were replayed. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | Shows every chat provider (available, logged in, model, last test, remedy), runs one test call, or switches the providers in `.env` (warns when a shell variable overrides the file; the API key is never taken on the command line). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | Idempotent preparation: creates the catalog database and the `vector` and `pg_trgm` extensions, runs the migrations, pulls the Ollama models (and `ONTOLOGY_VISION_MODEL` when set) and builds the `openai/qwen3:8b` alias, and with `--docs` installs kordoc and its OCR models (`--skip-ocr-models` leaves the models out). |
-| `onto doctor [--skip-models]` | Checks Postgres, pgvector, migrations, model endpoints, the vector tables, the ports and (with the services up) orphaned upstream connections. |
+| `onto doctor [--skip-models] [--json]` | Checks Postgres, pgvector, migrations, model endpoints, the vector tables, the ports and (with the services up) orphaned upstream connections (`--json` outputs structured results for scripts/CI). |
+| `onto login --server URL [--token TOKEN \| --token-stdin] [-p SLUG] [--json]` / `logout` / `whoami` | Saves, removes or displays remote Ontology CLI credentials in `~/.config/ontology/cli.json` (mode `0600`). Prefer `--token-stdin` or `ONTOLOGY_TOKEN` over `--token` to keep tokens out of shell history. |
+| `onto verify "<claim>" [--revision N] [--concept ID ...] [--json]` | Verifies a claim against the ontology and its grounded evidence (works locally or against a remote server with an agent or user token). |
 | `onto up` / `down [--containers]` / `stop [--containers]` / `status` | Starts, stops or shows the engine backend and the service. `up` first starts the containers in `ONTOLOGY_COMPOSE_SERVICES`; `down --containers` also stops them (volumes are kept, `up` brings them back). `stop` is the same command as `down`. |
 | `onto restart [--only backend]` | Restarts the service and the backend so both load the current `.env` (what the Settings page does after a save). Like `down` + `up`, it does not wait for a running build (the Settings page refuses then). |
 | `onto ui [--no-browser]` | Prints the web UI URL and opens it. |
@@ -860,12 +887,12 @@ default project. `doctor` and `status` are installation-wide and list the projec
 | `onto apply [--force]` | Writes the pending decisions into a new revision (decisions, merge, snapshot) without any model call; with nothing pending it writes none (`--force` writes one anyway). |
 | `onto runs [--limit N] [--json]` | Shows recent runs and their steps. |
 | `onto runs show <id>` / `logs <id> [--follow]` / `cancel <id>` | One run's steps and progress, its log (masked; `--follow` streams the live events until the run ends) and cancelling it. `show`, `logs --follow` and `cancel` need the service (`up`); without it they exit 2. |
-| `onto source profile <name> [--json]` | Columns, types, counts, value summaries (masked until the grade is confirmed Public or Internal), where each table came from and the concepts that use each column. Needs `ONTOLOGY_DATA_GRADES=1`. |
-| `onto source freshness` | Which sources changed since their last build, and why (also `sources freshness`). |
+| `onto source profile <name> [--json]` | Columns, types, counts, table origin and the concepts that use each column (works with `ONTOLOGY_DATA_GRADES=0` with raw sample values masked, or with `ONTOLOGY_DATA_GRADES=1` showing value summaries once confirmed Public or Internal). |
+| `onto source freshness [--refresh] [--json]` | Which sources changed since their last build, and why (`--refresh` bypasses the 60 s cache; also `sources freshness`). |
 | `onto samples list` / `load <set> [--replace]` / `try [<set>] [--wait/--no-wait]` | Lists the sample sets; registers one set's sources without building (a source of the same name with other data is replaced only with `--replace`); `try` is the web UI's **Try with sample data** on the running service: registers the set (default `quickstart`), loads its evaluation set and builds on an empty project with recorded model answers, then follows the run. |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | Lists the export folders; lists one revision's files or prints a text file (e.g. `ossie/validation.json`, `okf/validation.json`); saves a file; saves the whole revision folder as one zip (`--out` a directory: `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | The Playground through the running service: the RAG answer streamed with its citations, the NL-to-SQL agent, a SPARQL query over the latest snapshot, the chat index. |
-| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), a sample set's claims (default: every registered sample set's, else the 40 hanbit ones), a batch run through the running service (`--wait` prints progress, then the metrics and what changed since the previous run) and its results. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait] [--revision N] [--min-accuracy FLOAT] [--max-fabricated INT]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), a sample set's claims (default: every registered sample set's, else the 40 hanbit ones), a batch run through the running service (`--wait` prints progress, metrics and diff against the previous run; `--min-accuracy` and `--max-fabricated` fail with exit code 1 when thresholds are missed, for CI gates) and its results. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | The Settings page: the selection and where each value comes from (never the key), a candidate test (chat pong and embedding dimension), saving to `.env` (`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; the key only from stdin), and the service's self-restart. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose]` / `rotate <id>` / `revoke <id>` | Bearer tokens for outside agents (see [Connect outside agents](#connect-outside-agents)): `create` and `rotate` print the token once (only its SHA-256 is stored; rotating stops the old token at once), `revoke` keeps the token's call history. `--revision` pins the token to one snapshot. `--scope propose` lets the agent propose synonyms, definitions and conflicts (see *Agent proposals* below). |
 | `onto agent usage [--days N]` | Agent calls by tool, by token (MCP and REST) and by day. |
@@ -963,12 +990,13 @@ installation-wide.
 | `POST /api/playground/route` | `{text}` answers `{mode: chat\|sql\|sparql, reason, sql_available}`: which way of asking fits the input (rules only). |
 | `GET /api/playground/sparql/examples` | Example queries. |
 | `POST /api/playground/sparql` | `{query, limit?}` runs a read-only SPARQL query against the snapshot. |
-| `GET /api/agent/tokens` | The outside-agent tokens: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, last_used_at, revoked_at}]}` (never a token or its hash). |
+| `GET /api/agent/tokens` | The outside-agent tokens: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, created_by, last_used_at, revoked_at}]}` (never a token or its hash). |
 | `POST /api/agent/tokens` | `{name, revision_pin?, expires_days?: 30\|90\|null}` creates a token: 201 `{token, record, note}`; the raw `token` is returned only here. 404 `unknown_revision` for a pin no snapshot has. |
 | `POST /api/agent/tokens/{id}/rotate`, `DELETE /api/agent/tokens/{id}` | A new token for the same record (`{token, record, note}`; the old one stops at once; 409 `token_revoked`/`token_expired`), or revoke it (the record, with its call history, stays). |
 | `GET /api/agent/usage[?days=]` | Agent calls: `{days, total, ok, by_tool: [{tool, calls, ok, avg_ms}], by_day: [{day, calls}], by_token: [{token_id, name, calls, ok, by_surface: {mcp, rest}, last_call_at}]}`. |
-| `GET /api/agent/tools` | The agent tools with their descriptions and input schemas, `mcp_path`, `rest_base`, `rate_per_min`. |
-| `POST /mcp`, `/agent/v1/*` | The outside-agent surface (bearer token required): see [Connect outside agents](#connect-outside-agents). |
+| `GET /api/agent/tools` | Full agent tool catalog (`tools[]` with `name`, `description`, `scope`, `rate_weight`, `annotations`, `inputSchema`), `write_tools`, `scopes`, `protocol`, `mcp_path`, `rest_base`, `rate_per_min`, `max_body_bytes`. |
+| `POST /mcp`, `/agent/v1/*` | The outside-agent surface (bearer token required, except `GET /agent/v1/openapi.json` which is public): see [Connect outside agents](#connect-outside-agents). |
+| `GET /llms.txt`, `GET /.well-known/mcp` | Public, unauthenticated machine-readable product/API summary and MCP discovery manifest (no secrets or tenant data). |
 | `POST /v1/chat/completions`, `GET /v1/models` | The model router used by the engine; not meant for clients. |
 | `POST /ingest`, `POST /ingest/delete?database_name=` | Internal: callbacks from the engine when a connection is registered or deleted. They queue an ingest or a graph deletion; not meant for clients. |
 | `GET /health/live`, `GET /health` | Liveness and readiness. |
@@ -1020,7 +1048,10 @@ in its document) or `model_unverified`. `GET /api/ontology/concepts[/{id}]` retu
 same `status`, and its evidence entries the document `sha256`.
 `get_concept`'s `decisions` show the current review state, also when an older revision is
 asked; `pending_proposals` and `open_conflicts` are counts of what agents proposed about the
-concept (counts only: a proposal is never evidence). An MCP request may batch at most 20 messages, and every tool call in a batch counts
+concept (counts only: a proposal is never evidence). Every MCP tool carries `2025-06-18`
+`annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), and
+`tools/list` is scope-filtered (`read` tokens only see read tools; `propose_claim` and
+`report_conflict` appear only for `propose` tokens). An MCP request may batch at most 20 messages, and every tool call in a batch counts
 towards the token's rate limit.
 
 **Claim check.** `verify_claim` (`{statement, concept_ids?, revision?}`, a statement of 1 to
@@ -1041,9 +1072,11 @@ not retrieved, or only unverified quotes) or `no_citation`; all of them are `not
 that come only from tables have no quotes to cite. A call counts as 5 requests in the
 token's rate limit. The service route is `POST /api/projects/<slug>/verify` (`/api/verify`
 for the default project; `{statement, concept_ids?}`, needs `project.read`, 10 checks a
-minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`); the web UI has no page for
-a single claim any more, its **Evaluation** page runs the same check over a whole set (see
-[Evaluation](#evaluation)). `scripts/eval_verify.py` scores the check on
+minute per user across projects, `ONTOLOGY_VERIFY_RATE_PER_MIN`). In the web UI,
+**Workbench → Verify** (`/ui/playground?mode=verify`) and **Authority → Claim verification**
+(`/ui/authority?tab=verify`) check a single claim with 1-click **Add to evaluation**, while
+**Evaluation** runs the same check over a whole set (see [Evaluation](#evaluation)); from a
+terminal, `onto verify "<claim>" [--json]` runs it locally or remotely. `scripts/eval_verify.py` scores the check on
 40 labelled claims about the hanbit sample (`ontology/samples_data/verify_eval_hanbit.json`): it
 fails below 0.9 precision of `supported` or on any fabricated citation.
 
@@ -1058,7 +1091,9 @@ fails below 0.9 precision of `supported` or on any fabricated citation.
 | `POST /agent/v1/proposals/claim`, `POST /agent/v1/proposals/conflict` | `propose_claim`: `{kind: synonym\|definition, concept, value, evidence, note?}`; `report_conflict`: `{concept, statement, evidence, note?}` (propose scope) |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; one revision folder as a zip |
-| `GET /agent/v1/openapi.json` | The OpenAPI description of these routes |
+| `GET /agent/v1/openapi.json` | Public (unauthenticated, rate-limit-exempt) OpenAPI 3.1 schema with full response schemas (`TrustEnvelope`, `Basis`, `VerifyResult`, etc.) |
+| `GET /llms.txt` | Public plain-text summary of agent endpoints, scopes, trust envelope and tools |
+| `GET /.well-known/mcp` | Public JSON MCP discovery manifest (protocol versions, Streamable HTTP transport, auth scopes, REST & `llms.txt` links) |
 
 **Agent proposals: agents may propose, people decide.** A token with the `propose`
 scope may call `propose_claim` (a *synonym* of at most 80 characters for a Term, or a
@@ -1092,11 +1127,14 @@ one (403 `revision_pinned`). Each token may make 120 requests a minute
 (`ONTOLOGY_AGENT_RATE_PER_MIN`; then 429 with `Retry-After`), and request bodies are
 capped at 1 MB (413). Every tool call is recorded (`agent usage`); tokens are never logged
 and only their SHA-256 is stored. The Host and cross-origin checks of the service still
-apply. The web UI's **Connect** page (`/ui/connect`) does the same without a terminal:
-it shows these endpoints, creates, rotates and revokes tokens (scopes *read* and *propose*), fills these snippets with
-a new token the one time it is shown, lists the usage, and has one **Download latest revision**
-button that downloads the files of the latest export as a zip (it exports first when the
-latest revision has no export yet).
+apply. The web UI's **Agents** page (`/ui/connect`) does the same without a terminal:
+it shows these endpoints, manages tokens in a table with token IDs (linking straight to each
+token's audit trail), creator attribution and `MCP · REST` surface call counts, fills
+integration snippets (including **Remote CLI (`onto`)**) with a new token the one time it is
+shown, lists the full **MCP Tool Catalog**, provides an interactive **Tool Sandbox** (preview
+via your session without a token, or run live MCP `tools/call` with a pasted token), charts
+usage (`by_surface` and errors), and has a **Download latest revision** button that downloads
+the latest export as a zip (it exports first when the latest revision has no export yet).
 
 **Token scopes.** Every token reads (`read`). `propose` also lets the agent propose
 synonyms, definitions and conflicts (above). A token can never do more than its creator's
@@ -1138,19 +1176,23 @@ one is in place; the export run is `succeeded` only after that (a backup that ca
 deleted is left with a warning). An export interrupted between the two renames is restored
 from its `.prev-*` backup when the service starts, or by the next export.
 
-### Playground
+### Workbench (Playground)
 
-The web UI's **Playground** page is the chat only: a conversation thread, answers with their
-sources, a history of conversations and sharing a conversation. SQL, SPARQL and the index
-are available from the CLI and the HTTP API.
+The web UI's **Workbench** page (`/ui/playground`) unites four modes under one tab bar
+(`?mode=ask|sql|sparql|verify`): **Ask** (grounded chat with conversation history, sharing and
+side concept inspector), **SQL** (NL-to-SQL with generated SQL and result table), **SPARQL**
+(read-only graph queries with pre-built examples) and **Verify** (single-claim verification
+with verbatim quotes and 1-click add to Evaluation). All four plus the chat index are also
+available from the CLI and HTTP API.
 
-- **Chat** answers questions about the latest snapshot. It retrieves the most relevant
+- **Ask** answers questions about the latest snapshot. It retrieves the most relevant
   elements (Terms, concepts, rules, relations, evidence) and cites them; each citation
-  opens the concept beside the answer. Its system prompt answers in
-  Korean, like the sample data. Conversations are stored per workspace.
-- **SQL** (CLI and API) turns a question into SQL through the engine's NL-to-SQL agent, runs it against
-  a structured source and shows the table.
-- **SPARQL** (CLI and API) runs read-only queries with rdflib over the snapshot's Turtle in up to two
+  opens the concept beside the answer, and citations pointing to `model_unverified` concepts
+  show an amber notice. Its system prompt answers in Korean, like the sample data.
+  Conversations are stored per project.
+- **SQL** turns a question into SQL through the engine's NL-to-SQL agent, runs it against
+  a structured source and shows the generated SQL and result table.
+- **SPARQL** runs read-only queries with rdflib over the snapshot's Turtle in up to two
   worker processes (spawn context). The limits are 10 s per query, 500 rows and 2
   concurrent queries. Past the deadline the worker is killed and the query answers 408, so
   a query that never reads the graph also stops. A worker above 1024 MB resident memory
@@ -1271,6 +1313,9 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_SQL_CONCURRENCY` | `2` | Playground SQL questions running at once in the service; one more answers 429 `sql_busy`. |
 | `ONTOLOGY_SAMPLES_DIR` | `<repo>/samples` | Folder holding the sample sets that `demo` and `/api/samples` use. |
 | `ONTOLOGY_LANG` | `ko` for a Korean locale, else `en` | Language of the CLI messages (`en` or `ko`). The web UI has its own switch. |
+| `ONTOLOGY_SERVER` | unset | Remote Ontology server URL for the `onto` CLI (overridden by `--server`; falls back to `~/.config/ontology/cli.json`). |
+| `ONTOLOGY_TOKEN` | unset | Bearer token (`aok_...` or user bearer token) used by the remote `onto` CLI instead of storing it in `cli.json`. |
+| `ONTOLOGY_CLI_CONFIG` | `~/.config/ontology/cli.json` | Override path for the remote `onto` CLI credentials file (mode `0600`). |
 | `ONTOLOGY_VISION_MODEL` | unset | Ollama vision model (for example `gemma4:e4b`) that describes image documents before their OCR text; `setup` pulls it. Unset: OCR text only. |
 | `ONTOLOGY_CHUNK_TOKENS` / `_CHUNK_OVERLAP_TOKENS` / `_CHUNK_PACK_TOKENS` | `1200` / `100` / `400` | Chunk size, overlap when a section is split, and how far small neighbouring sections are packed together (tiktoken `cl100k_base` tokens). |
 | `ONTOLOGY_LLM_WORKERS` | `1` with ollama, else `3` | Parallel chunk extraction calls, and parallel alignment judge calls (verdicts are still applied in concept order). |
@@ -1464,9 +1509,11 @@ the button posts the token to `POST /api/auth/magic`, which signs in.
 
 In the web UI, a signed-out visitor lands on `/ui/login` (and returns to the page they asked
 for); invitation and reset links open `/ui/invite#token=...` to choose a password. With SSO on, the login page also has the SSO button (see
-[Single sign-on](#single-sign-on)). The header's
-account menu changes the password and signs out. Owners manage members at
-`/ui/p/<project>/members` and read `/ui/p/<project>/audit`; admins have `/ui/users` (invite,
+[Single sign-on](#single-sign-on)). The sidebar's
+account menu changes the password and signs out. Owners and admins use **Governance**
+(`/ui/p/<project>/governance`, with **Members**, **Audit log**, **Settings**, **System status**
+and **Setup guide** tabs; direct routes `/members`, `/audit`, `/settings`, `/status` and `/setup`
+also work); admins have `/ui/users` (invite,
 disable, admin flag, clearance, sign-in and reset links to copy; an SSO badge marks linked users) and the whole audit log at
 `/ui/users/audit`. Buttons a role cannot use are disabled or hidden; the server still decides.
 With accounts off the UI is unchanged.
@@ -1482,7 +1529,7 @@ body. Admins are owners of every project.
 
 | Role | May |
 |---|---|
-| viewer | read everything in the project, download exports, ask the playground (chat in the web UI; SQL and SPARQL through the CLI and API; reading conversations), read evaluation sets and runs |
+| viewer | read everything in the project, download exports, use Workbench (Ask, SQL, SPARQL, Verify; reading conversations), read evaluation sets and runs |
 | reviewer | + decide and undo review items, apply decisions (a new revision) |
 | editor | + add and remove sources, load samples, start builds and exports, try the sample data, manage evaluation sets and run evaluations, list and manage agent tokens and their usage, delete playground conversations |
 | owner | + rename, archive and unarchive the project, manage its members, read its audit log, confirm data grades (`sources.grade`) |
@@ -1518,6 +1565,8 @@ yet), so do not paste anything into it that other members must not see.
   last active admin stays: 409 `last_admin`), `POST /api/users/<id>/link {purpose}` (a fresh
   magic, reset or invite link).
 - Audit log: `GET /api/audit?project=&user=&action=&before_id=&limit=` (admins: all;
+  `user` accepts an email, user id, `agent:tok_...`, `tok_...`, `agent:` prefix for all agent
+  entries, or `local`/`system`/`cli`;
   `GET /api/audit/actions?project=` lists the filter's actions: the registry in
   `ontology/audit_actions.py` plus any other action in the log;
   owners: their projects, `project` required). It records sign-ins, users, members, agent
@@ -1702,7 +1751,7 @@ it is refused. See `docs/ARCHITECTURE.md`, "Public deployment behind a gateway".
 
 ## Troubleshooting
 
-The [guide's troubleshooting table](docs/GUIDE.md#12-troubleshooting) lists every
+The [guide's troubleshooting table](docs/GUIDE.md#11-troubleshooting) lists every
 `doctor` and `init` remedy with its cause. The most common ones:
 
 | Symptom | Fix |

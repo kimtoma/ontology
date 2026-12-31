@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event"
 import { ChipLink, CitedText } from "@/components/playground/shared"
 import { api, parseSse, type SseEvent } from "@/lib/api"
 import { turnsOf } from "@/lib/playground-turns"
+import { Toaster } from "sonner"
 import PlaygroundPage from "@/pages/playground"
 import { AuthContext, type Me } from "@/lib/auth"
-import { mockFetch, renderPage } from "@/test/utils"
+import { mockFetch, renderPage, renderRouted } from "@/test/utils"
 
 const SOURCES = {
   sources: [
@@ -145,11 +146,13 @@ describe("playground page", () => {
   }
   const box = () => screen.findByLabelText("Message")
   const send = () => userEvent.click(screen.getByRole("button", { name: "Send" }))
-  it("is one conversation with one input box, no tabs, no mode switch", async () => {
+  it("asks in one conversation with one input box under the mode bar", async () => {
     mockFetch(BASE)
     renderPage(<PlaygroundPage />, "/playground")
     expect(await screen.findByText(/ollama · openai\/qwen3:8b/)).toBeInTheDocument()
-    expect(screen.queryAllByRole("tab")).toEqual([])
+    // the Workbench modes: Ask is the conversation, the other three are their own panes
+    expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["Ask", "SQL", "SPARQL", "Verify"])
+    expect(screen.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("radiogroup")).toBeNull()
     expect(document.getElementById("playground-mode")).toBeNull()
     // the input box stays at the foot of the page: only the thread above it scrolls
@@ -322,6 +325,9 @@ describe("playground page", () => {
                  installation_permissions: [], magic_link_enabled: false, session_expires_at: null } as unknown as Me
     renderPage(<AuthContext.Provider value={me}><PlaygroundPage /></AuthContext.Provider>, `/playground?c=${mine.id}`)
     await userEvent.click(await screen.findByRole("button", { name: "Show the side panel" }))
+    // below xl the conversation list gives its room to the side panel; the bar brings it back
+    expect(document.getElementById("history-pane")).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Show conversations" }))
     const patches = () => calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)))
     const options = () => userEvent.click(screen.getByRole("button", { name: "Options for 클래스 목록" }))
     await screen.findByRole("button", { name: "Options for 클래스 목록" })
@@ -385,5 +391,179 @@ describe("playground page", () => {
       { status: 404, headers: { "content-type": "application/json" } }) })
     renderPage(<PlaygroundPage />, "/playground")
     expect(await screen.findByText("No ontology yet")).toBeInTheDocument()
+  })
+})
+
+describe("workbench modes", () => {
+  const BASE = { "GET /sources": SOURCES, "GET /status": STATUS, "GET /ontology": ONTOLOGY,
+                 "GET /playground/suggestions": { revision: 2, lang: "en", chat: { examples: [], placeholder: "" } } }
+  const VERDICT = {
+    revision: 2, verdict: "supported", explanation: "The regulation says so.",
+    citations: [{ id: "E1", concept: "c-1", quote: "계약은 서면으로 체결한다", document: "계약관리규정.pdf",
+                  sha256: "abcdef0123456789", page: 2, verified: true, status: "model_verified" }],
+    concepts: [{ id: "c-1", label: "계약", status: "model_verified" }],
+    retrieved: { concepts: 3, relations: 1, evidence: 4 },
+    basis: { revision: 2, revision_created_at: "2026-11-20T00:00:00+00:00", stale_sources: [], stale: false },
+    model_called: true, prompt_version: "v3",
+  }
+
+  it("switches modes from the bar and keeps the mode in the URL", async () => {
+    mockFetch({ ...BASE, "GET /playground/sparql/examples": { examples: [] } })
+    const { router } = renderRouted(<PlaygroundPage />, "/playground")
+    await userEvent.click(await screen.findByRole("tab", { name: "SPARQL" }))
+    expect(router.state.location.search).toBe("?mode=sparql")
+    expect(screen.getByRole("tab", { name: "SPARQL" })).toHaveAttribute("aria-selected", "true")
+    expect(document.getElementById("workbench-sparql")).not.toBeNull()
+    expect(document.getElementById("history-toggle")).toBeNull()
+    await userEvent.click(screen.getByRole("tab", { name: "Ask" }))
+    expect(router.state.location.search).toBe("")
+    expect(document.getElementById("history-toggle")).not.toBeNull()
+    // full-bleed under the 3.5 rem header
+    expect(document.getElementById("playground")!.className).toContain("h-[calc(100svh-3.5rem)]")
+  })
+
+  it("SQL: streams the generated query, the answer and the rows", async () => {
+    const { calls } = mockFetch({
+      ...BASE,
+      "POST /playground/sql": () => sse([
+        ["meta", { target_db: "ontology_src_hanbit", notices: [], notice_codes: [], stateless: true }],
+        ["step", { type: "step", node: "generate_sql", label: "Generating SQL", phase: "start" }],
+        ["result", { type: "result", answer_kind: "sql", answer: {
+          sql_code: "SELECT count(*) AS n FROM contracts", response: "There are 40 contracts.",
+          sql_response_from_db: ['[{"n": 40}]'], sql_columns: ["col_x"] } }],
+        ["done", {}],
+      ]),
+    })
+    const { router } = renderRouted(<PlaygroundPage />, "/playground?mode=sql")
+    await userEvent.type(await screen.findByLabelText("Question"), "How many contracts?")
+    await userEvent.click(screen.getByRole("button", { name: "Run" }))
+    await waitFor(() => expect(document.getElementById("sql-generated")).toHaveTextContent("SELECT count(*) AS n FROM contracts"))
+    expect(document.getElementById("sql-answer")).toHaveTextContent("There are 40 contracts.")
+    const table = within(document.getElementById("sql-result")!)
+    expect(table.getByRole("columnheader", { name: "n" })).toBeInTheDocument()
+    expect(table.getByRole("cell", { name: "40" })).toBeInTheDocument()
+    const sent = JSON.parse(String(calls.find((c) => c.path === "/playground/sql")!.init?.body))
+    expect(sent).toEqual({ question: "How many contracts?", source: null })
+    expect(new URLSearchParams(router.state.location.search).get("q")).toBe("How many contracts?")
+  })
+
+  it("SQL: shows the error of a refused query", async () => {
+    mockFetch({ ...BASE, "POST /playground/sql": () => sse([["error", { status: 409, error: "sql_unavailable", detail: "no semantic layer" }]]) })
+    renderPage(<PlaygroundPage />, "/playground?mode=sql&q=How%20many%3F")
+    expect(await screen.findByLabelText("Question")).toHaveValue("How many?")
+    await userEvent.click(screen.getByRole("button", { name: "Run" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("no semantic layer")
+  })
+
+  it("SPARQL: fills the query from an example and shows the rows", async () => {
+    const { calls } = mockFetch({
+      ...BASE,
+      "GET /playground/sparql/examples": { examples: [
+        { id: "labels", title: "Concept labels", description: "Every label", query: "SELECT ?s ?label WHERE { ?s rdfs:label ?label }" }] },
+      "POST /playground/sparql": { type: "SELECT", columns: ["s", "label"], rows: [["ex:c1", "계약"]],
+                                   total: 1, truncated: false, revision: 2, ttl: "r0002/ontology.ttl" },
+    })
+    renderPage(<PlaygroundPage />, "/playground?mode=sparql")
+    await userEvent.click(await screen.findByRole("button", { name: "Concept labels" }))
+    expect(screen.getByLabelText("Query")).toHaveValue("SELECT ?s ?label WHERE { ?s rdfs:label ?label }")
+    await userEvent.click(screen.getByRole("button", { name: "Run" }))
+    const table = within(await waitFor(() => {
+      const el = document.getElementById("sparql-result")
+      expect(el).not.toBeNull()
+      return el!
+    }))
+    expect(table.getByRole("columnheader", { name: "label" })).toBeInTheDocument()
+    expect(table.getByRole("cell", { name: "계약" })).toBeInTheDocument()
+    expect(JSON.parse(String(calls.find((c) => c.path === "/playground/sparql")!.init?.body)))
+      .toEqual({ query: "SELECT ?s ?label WHERE { ?s rdfs:label ?label }" })
+  })
+
+  it("SPARQL: a graph result counts its own triples, not the whole ontology's", async () => {
+    mockFetch({
+      ...BASE,
+      "GET /playground/sparql/examples": { examples: [
+        { id: "g", title: "A graph", description: "x", query: "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }" }] },
+      // `triples` is the size of the ontology graph; `total` the triples this query built
+      "POST /playground/sparql": { type: "CONSTRUCT", columns: [], rows: [], turtle: "ex:a ex:b ex:c .", total: 12,
+                                   truncated: true, triples: 48213, revision: 2, ttl: "r0002/ontology.ttl" },
+    })
+    renderPage(<PlaygroundPage />, "/playground?mode=sparql")
+    await userEvent.click(await screen.findByRole("button", { name: "A graph" }))
+    await userEvent.click(screen.getByRole("button", { name: "Run" }))
+    const title = await waitFor(() => {
+      const el = document.getElementById("sparql-result-title")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(title).toHaveTextContent("12 triples")
+    expect(title).toHaveTextContent("showing the first 12")
+    expect(title).not.toHaveTextContent("48")
+  })
+
+  it("Verify: checks the claim of the link, shows verdict, quotes and basis, and adds it to the evaluation", async () => {
+    const { calls } = mockFetch({
+      ...BASE,
+      "POST /verify": VERDICT,
+      "POST /eval/items": { id: "i1", claim: "계약은 서면으로 체결한다", expected: "supported", note: "", created_at: "" },
+    })
+    renderPage(<PlaygroundPage />, `/playground?mode=verify&q=${encodeURIComponent("계약은 서면으로 체결한다")}`)
+    await waitFor(() => expect(document.getElementById("verify-result")?.getAttribute("data-verdict")).toBe("supported"))
+    expect(document.getElementById("verify-verdict")).toHaveTextContent("Supported")
+    expect(JSON.parse(String(calls.find((c) => c.path === "/verify")!.init?.body))).toEqual({ statement: "계약은 서면으로 체결한다" })
+    const quote = document.querySelector("[data-quote=E1]") as HTMLElement
+    expect(within(quote).getByText("계약은 서면으로 체결한다")).toBeInTheDocument()
+    expect(within(quote).getByText("Found word for word")).toBeInTheDocument()
+    expect(within(quote).getByText("p. 2")).toBeInTheDocument()
+    const basis = within(document.getElementById("verify-basis")!)
+    expect(basis.getByText("r2")).toBeInTheDocument()
+    expect(basis.getByText("Up to date")).toBeInTheDocument()
+    expect(basis.getByText("3 concepts · 1 relations · 4 evidence")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Add to evaluation" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/eval/items")).toBe(true))
+    expect(JSON.parse(String(calls.find((c) => c.path === "/eval/items")!.init?.body)))
+      .toEqual({ claim: "계약은 서면으로 체결한다", expected: "supported" })
+    expect(await screen.findByRole("button", { name: "In evaluation" })).toBeDisabled()
+  })
+
+  it("Verify: a claim already in the evaluation set is reported in the page language, not as the raw server text", async () => {
+    mockFetch({
+      ...BASE,
+      "POST /verify": VERDICT,
+      "POST /eval/items": () => new Response(
+        JSON.stringify({ error: "duplicate_claim", detail: "this claim is already in the set" }),
+        { status: 409, headers: { "content-type": "application/json" } },
+      ),
+    })
+    renderPage(<><PlaygroundPage /><Toaster /></>, `/playground?mode=verify&q=${encodeURIComponent("계약은 서면으로 체결한다")}`)
+    await waitFor(() => expect(document.getElementById("verify-result")?.getAttribute("data-verdict")).toBe("supported"))
+    await userEvent.click(screen.getByRole("button", { name: "Add to evaluation" }))
+    expect(await screen.findByText("That claim is already in the set.")).toBeInTheDocument()
+    expect(screen.queryByText("this claim is already in the set")).not.toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "In evaluation" })).toBeDisabled()
+  })
+
+  it("Verify: a role that may not manage the evaluation set can check a claim but is not offered to keep it", async () => {
+    mockFetch({ ...BASE, "POST /verify": VERDICT })
+    const me = { auth: "accounts", authenticated: true, actor: "v@example.com", via: "session", is_admin: false,
+                 user: { id: "u9", email: "v@example.com", name: "V", is_admin: false }, memberships: [],
+                 permissions: {}, installation_permissions: [], magic_link_enabled: false, session_expires_at: null } as unknown as Me
+    renderPage(<AuthContext.Provider value={me}><PlaygroundPage /></AuthContext.Provider>,
+               `/playground?mode=verify&q=${encodeURIComponent("계약은 서면으로 체결한다")}`)
+    await waitFor(() => expect(document.getElementById("verify-result")?.getAttribute("data-verdict")).toBe("supported"))
+    expect(screen.queryByRole("button", { name: "Add to evaluation" })).not.toBeInTheDocument()
+  })
+
+  it("Ask: warns quietly when the cited concept is model-extracted and unverified", async () => {
+    const concept = (status: string) => ({
+      id: "abc", name: "Contracts", kind: "term", origin: "documents", status, revision: 2,
+      definition: "d", definitions: ["The agreement."], description: "", synonyms: [], tables: [], attributes: [],
+      merged_concepts: [], folded_into: null, alignments: [], relations: [], evidence: [], evidence_count: 0,
+      source: "hanbit-docs", decisions: [], rejected_aliases: [],
+    })
+    mockFetch({ ...BASE, "GET /ontology/concepts/abc": concept("model_unverified") })
+    renderPage(<PlaygroundPage />, "/playground?concept=abc")
+    await waitFor(() => expect(document.getElementById("inspector-unverified")).toHaveTextContent(/quotes are not verified/))
+    // the side panel is open, so below xl the conversation list starts collapsed
+    expect(document.getElementById("history-pane")).toBeNull()
   })
 })

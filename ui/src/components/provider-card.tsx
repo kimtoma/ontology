@@ -140,7 +140,7 @@ export function ProviderCard({ status, services = false }: { status: ServiceStat
           </Button>
           <span className="text-xs text-muted-foreground">{t("provider.test.hint")}</span>
           <Button size="sm" variant="link" asChild className="h-auto px-0">
-            <Link to="/settings" id="link-provider-settings"><Settings aria-hidden /> {t("settings.link")}</Link>
+            <Link to="/governance?tab=settings" id="link-provider-settings"><Settings aria-hidden /> {t("settings.link")}</Link>
           </Button>
         </div>
       )}

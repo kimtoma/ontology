@@ -774,9 +774,12 @@ class Accounts:
         since: str | None = None,
         before_id: int | None = None,
         limit: int = 100,
+        detail_like: str | None = None,
     ) -> list[dict[str, Any]]:
         """Audit entries, newest first; ``actor`` is the user's email, else the detail's
-        actor, else ``"-"``."""
+        actor, else ``"-"``. *detail_like* (a ``LIKE`` pattern, ``!`` escapes its wildcards)
+        narrows the rows to those of non-user actors whose stored detail matches it: a coarse
+        filter in the database, the caller still compares ``actor`` itself."""
         where, params = [], []
         for column, value in (
             ("a.project_id", project_id),
@@ -792,6 +795,9 @@ class Accounts:
         if before_id is not None:
             where.append("a.id < ?")
             params.append(before_id)
+        if detail_like is not None:
+            where.append("u.email IS NULL AND a.detail_json LIKE ? ESCAPE '!'")
+            params.append(detail_like)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         limit = max(1, min(int(limit), AUDIT_LIMIT_MAX))
         with self.store._conn() as conn:

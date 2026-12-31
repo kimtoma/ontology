@@ -43,6 +43,8 @@ Every change is in the audit log (``user.invite``, ``user.update``, ``user.link`
 
 from __future__ import annotations
 
+import json
+import re
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -446,6 +448,72 @@ def _audit_redactor(api: Api, request: Request) -> Any:
     return redact
 
 
+def actor_filter(raw: str | None) -> tuple[str, bool] | None:
+    """When *raw* names a non-user audit actor, return ``(needle, is_prefix)``:
+    ``agent:`` matches every ``agent:*`` entry; ``agent:<id>`` or ``tok_<id>`` normalizes
+    to exact ``agent:<id>``; ``local``, ``system`` and ``cli`` match themselves. Token ids
+    are stored in lower case (``tok_`` + hex), so one typed in another case still matches.
+    A value with ``@`` is an e-mail address even when it starts with ``tok_``."""
+    value = (raw or "").strip()
+    if not value:
+        return None
+    lower = value.lower()
+    if lower == "agent:":
+        return ("agent:", True)
+    if lower.startswith("agent:"):
+        ident = value[6:]
+        return ("agent:" + (ident.lower() if ident.lower().startswith("tok_") else ident), False)
+    if lower.startswith("tok_") and "@" not in value:
+        return ("agent:" + lower, False)
+    if lower in ("local", "system", "cli"):
+        return (lower, False)
+    return None
+
+
+def list_audit_by_actor(
+    accounts: Accounts,
+    needle: str,
+    *,
+    prefix: bool = False,
+    project_id: str | None = None,
+    action: str | None = None,
+    before_id: int | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Page through ``accounts.list_audit`` keeping rows whose ``actor`` matches *needle*
+    (exact match, or ``startswith`` when *prefix*). Works identically on SQLite and Postgres.
+
+    The database narrows the rows first (non-user actors whose stored detail contains
+    *needle*), so a rare or unknown actor does not pull the whole log through Python; the
+    comparison below still decides (the text may occur in another detail field). The pattern
+    is the needle as the stored JSON spells it, with the ``LIKE`` wildcards escaped."""
+    matched: list[dict[str, Any]] = []
+    cursor = before_id
+    spelled = json.dumps(needle, ensure_ascii=False)[1:-1]
+    like = "%" + re.sub(r"([!%_])", r"!\1", spelled) + "%"
+    batch_size = min(1000, max(limit * 4, 200))
+    while len(matched) < limit:
+        batch = accounts.list_audit(
+            project_id=project_id,
+            action=action,
+            before_id=cursor,
+            limit=batch_size,
+            detail_like=like,
+        )
+        if not batch:
+            break
+        for entry in batch:
+            actor = str(entry.get("actor") or "")
+            if actor.startswith(needle) if prefix else actor == needle:
+                matched.append(entry)
+                if len(matched) >= limit:
+                    break
+        if len(batch) < batch_size:
+            break
+        cursor = batch[-1]["id"]
+    return matched
+
+
 def audit_router(api: Api, prefix: str) -> APIRouter:
     from ontology.web.api import ApiError
     from ontology.web.projects import resolve
@@ -485,19 +553,31 @@ def audit_router(api: Api, prefix: str) -> APIRouter:
     ) -> dict[str, Any]:
         project_id = audit_scope(request, project)
         accounts = Accounts(api.store)
-        user_id = None
-        if user:
-            found = accounts.get(user) or accounts.by_email(user)
-            if found is None:
-                return {"entries": [], "next_before_id": None}
-            user_id = found.id
-        entries = accounts.list_audit(
-            project_id=project_id,
-            user_id=user_id,
-            action=action or None,
-            before_id=before_id,
-            limit=limit,
-        )
+        matched_actor = actor_filter(user)
+        if matched_actor is not None:
+            entries = list_audit_by_actor(
+                accounts,
+                matched_actor[0],
+                prefix=matched_actor[1],
+                project_id=project_id,
+                action=action or None,
+                before_id=before_id,
+                limit=limit,
+            )
+        else:
+            user_id = None
+            if user:
+                found = accounts.get(user) or accounts.by_email(user)
+                if found is None:
+                    return {"entries": [], "next_before_id": None}
+                user_id = found.id
+            entries = accounts.list_audit(
+                project_id=project_id,
+                user_id=user_id,
+                action=action or None,
+                before_id=before_id,
+                limit=limit,
+            )
         slugs = {p.id: p.slug for p in api.store.list_projects(include_archived=True)}
         redact = _audit_redactor(api, request)
         for entry in entries:

@@ -20,6 +20,7 @@ import { api, ApiError, type PublishScoreRun, type PublishState } from "@/lib/ap
 import { useCan } from "@/lib/auth"
 import { pct } from "@/lib/evaluation"
 import { projectErrorMessage, useArchived } from "@/lib/project"
+import { toastError } from "@/lib/toast-error"
 
 /** Names of the people who made the revisions in the candidate range, each once. */
 function creatorNames(state: PublishState): string[] {
@@ -77,7 +78,7 @@ export function PublishBanner({ state }: { state: PublishState }) {
       setConfirming(false)
       // what is on screen is stale: reload it and say so
       invalidateAfterPublish(qc)
-      toast.error(t("publish.failed"), {
+      toastError(e, t("publish.failed"), {
         description: e instanceof ApiError && e.code === "conflict" ? t("publish.conflict.reload") : projectErrorMessage(e),
       })
     },
@@ -85,7 +86,7 @@ export function PublishBanner({ state }: { state: PublishState }) {
   const evaluate = useMutation({
     mutationFn: (revision: number) => api.eval.startRun(revision),
     onSuccess: () => { qc.invalidateQueries({ queryKey: keys.publish }); toast.success(t("publish.eval.started")) },
-    onError: (e) => toast.error(t("publish.eval.failed"), { description: projectErrorMessage(e) }),
+    onError: (e) => toastError(e, t("publish.eval.failed"), { description: projectErrorMessage(e) }),
   })
   if (!cand) return null
   const ev = state.evaluation
@@ -196,7 +197,7 @@ export function ViewingNote({ revision, candidate, wasPublished, onBack, onResto
     onError: (e) => {
       setConfirming(false)
       invalidateAfterPublish(qc)
-      toast.error(t("publish.restore.failed"), { description: projectErrorMessage(e) })
+      toastError(e, t("publish.restore.failed"), { description: projectErrorMessage(e) })
     },
   })
   const canRestore = wasPublished && !candidate && canPublish

@@ -350,6 +350,8 @@ export interface AgentToken {
   created_at: string
   last_used_at: string | null
   revoked_at: string | null
+  /** the user who created or last rotated it; null when created before accounts / via CLI */
+  created_by?: string | null
   /** read (always) | propose; older services: absent */
   scopes?: string[]
 }
@@ -378,13 +380,112 @@ export interface AgentUsage {
   }[]
 }
 
-export interface AgentTools {
+export interface AgentToolAnnotations {
+  title?: string
+  readOnlyHint?: boolean
+  destructiveHint?: boolean
+  idempotentHint?: boolean
+  openWorldHint?: boolean
+}
+
+export interface AgentToolInputProperty {
+  type?: string
+  description?: string
+  enum?: string[]
+  default?: unknown
+  minimum?: number
+  maximum?: number
+  minLength?: number
+  maxLength?: number
+  minItems?: number
+  maxItems?: number
+  items?: Record<string, unknown>
+}
+
+export interface AgentToolInputSchema {
+  type: "object"
+  properties: Record<string, AgentToolInputProperty>
+  required?: string[]
+  additionalProperties?: boolean
+}
+
+export interface AgentToolSpec {
+  name: string
+  description: string
+  inputSchema: AgentToolInputSchema
+  annotations?: AgentToolAnnotations
+}
+
+export interface AgentToolsInfo {
+  tools?: AgentToolSpec[]
+  write_tools?: string[]
   scopes?: TokenScope[]
   protocol: string
   mcp_path: string
   rest_base: string
   rate_per_min: number
   max_body_bytes: number
+}
+
+export type AgentTools = AgentToolsInfo
+
+/* --- quality & claim verification (ontology/ontology/quality.py, web/verify_api.py) ------- */
+
+export type QualityCheckId = "connected" | "defined" | "evidenced" | "grounded"
+
+export interface QualityConceptRef {
+  id: string
+  label: string
+  kind: string
+  source: string
+}
+
+export interface QualityCheck {
+  id: QualityCheckId | string
+  passed: number
+  total: number
+  share: number | null
+  missing: number
+  items: QualityConceptRef[]
+}
+
+export interface OntologyQuality {
+  revision: number
+  concepts: number
+  checks: QualityCheck[]
+}
+
+export interface VerifyCitation {
+  id: string
+  concept: string
+  quote: string
+  document: string
+  sha256: string
+  page: number | null
+  verified: boolean
+  status: TrustStatus | string
+}
+
+export interface VerifyBasis {
+  revision: number | null
+  revision_created_at: string | null
+  stale_sources: string[] | null
+  stale: boolean | null
+  basis_error?: string
+}
+
+export interface VerifyResult {
+  revision: number | null
+  verdict: "supported" | "contradicted" | "not_found" | "stale"
+  explanation: string
+  citations: VerifyCitation[]
+  concepts: { id: string; label: string; status: TrustStatus | string }[]
+  retrieved: { concepts: number; relations: number; evidence: number }
+  basis: VerifyBasis
+  model_called: boolean
+  prompt_version: string
+  reason?: string
+  judged?: "supported" | "contradicted"
 }
 
 /* --- review inbox, revisions, freshness (web/review.py, revisions.py, freshness.py) -------- */
@@ -745,6 +846,8 @@ export interface ServiceStatus {
   doctor: string
   /** ONTOLOGY_UPLOAD_MAX_MB: cap per upload request (all files together). */
   upload_max_mb?: number
+  /** Remote access metadata when Tailscale / remote hosts are configured. */
+  remote?: { tailscale_hosts: string[]; logins_restricted: boolean }
   /** only with model routing on or an internal model configured */
   routing?: RoutingStatus
 }
@@ -896,6 +999,33 @@ export interface RetrievedElement extends ElementChip {
   via: "retrieval" | "neighbour"
 }
 export interface ChatTurn { role: "user" | "assistant"; content: string }
+export interface SparqlExample {
+  id: string
+  title: string
+  description: string
+  query: string
+}
+export interface SparqlResult {
+  type: "SELECT" | "ASK" | "CONSTRUCT" | "DESCRIBE" | string
+  columns: string[]
+  rows: (string | number | boolean | null)[][]
+  boolean?: boolean
+  turtle?: string
+  total: number
+  truncated: boolean
+  triples?: number
+  revision: number
+  ttl: string
+}
+export interface PlaygroundSqlRequest {
+  question: string
+  source?: string | null
+  conversation_id?: string | null
+}
+export interface PlaygroundSparqlRequest {
+  query: string
+  limit?: number
+}
 /** Examples and hints written from the project's own snapshot (`GET /playground/suggestions`). */
 export interface PlaygroundSuggestions {
   revision: number
@@ -1170,6 +1300,8 @@ export interface ConceptQuery {
   kind?: string
   origin?: string
   source?: string
+  /** one trust status (`TRUST_STATUSES`) */
+  status?: string
   page?: number
   size?: number
   revision?: number | null
@@ -1304,6 +1436,8 @@ export const api = {
   runEventsUrl: (id: string) => `${projectApiBase()}/runs/${enc(id)}/events`,
   ontology: (revision?: number | null) =>
     request<OntologySummary>(`/ontology${revision ? `?revision=${revision}` : ""}`),
+  quality: (revision?: number | null) =>
+    request<OntologyQuality>(`/ontology/quality${revision ? `?revision=${revision}` : ""}`),
   revisions: (limit = 50) =>
     request<{ revisions: RevisionEntry[] }>(`/ontology/revisions?limit=${limit}`).then((r) => r.revisions),
   /** Defaults: *to* = the latest revision, *from* = the one before it. */
@@ -1336,7 +1470,7 @@ export const api = {
     request<{ removed: string }>(`/review/${encItem(itemId)}/decision`, { method: "DELETE" }),
   concepts: (params: ConceptQuery) => {
     const sp = new URLSearchParams({ page: String(params.page ?? 1), size: String(params.size ?? 30) })
-    for (const k of ["q", "kind", "origin", "source"] as const) {
+    for (const k of ["q", "kind", "origin", "source", "status"] as const) {
       if (params[k]) sp.set(k, params[k]!)
     }
     if (params.revision) sp.set("revision", String(params.revision))
@@ -1356,13 +1490,31 @@ export const api = {
   exports: () => request<{ exports: ExportEntry[] }>("/exports").then((r) => r.exports),
   /** The whole revision folder as one zip (exactly the listed files). */
   exportZipUrl: (dir: string) => `${projectApiBase()}/exports/${enc(dir)}.zip`,
+  /** Download URL for a single exported file inside *rev* (e.g. `r0002`, `ontology.ttl`). */
+  exportFileUrl: (rev: string, path: string) =>
+    `${projectApiBase()}/exports/${enc(rev)}/${path.split("/").map(enc).join("/")}`,
+  /** Read an exported file as UTF-8 text (`?inline=true`, up to 5 MB). */
+  exportFile: (rev: string, path: string) =>
+    requestText(`/exports/${enc(rev)}/${path.split("/").map(enc).join("/")}?inline=true`),
+  /** Verify a single claim against the project's evidence (read-only). */
+  verifyClaim: (body: { statement: string; concept_ids?: string[] }) =>
+    request<VerifyResult>("/verify", json("POST", body)),
+  /** Stream a natural-language data query (SSE) against a structured source. */
+  playgroundSql: (body: PlaygroundSqlRequest, onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
+    streamSse("/playground/sql", body, onEvent, signal),
+  /** Run a read-only SPARQL query against the latest snapshot. */
+  playgroundSparql: (body: PlaygroundSparqlRequest) =>
+    request<SparqlResult>("/playground/sparql", json("POST", body)),
+  /** Predefined SPARQL examples for the playground workbench. */
+  sparqlExamples: () =>
+    request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
   agent: {
     tokens: () => request<{ tokens: AgentToken[] }>("/agent/tokens").then((r) => r.tokens),
     create: (body: AgentTokenIn) => request<AgentTokenIssued>("/agent/tokens", json("POST", body)),
     rotate: (id: string) => request<AgentTokenIssued>(`/agent/tokens/${enc(id)}/rotate`, { method: "POST" }),
     revoke: (id: string) => request<AgentToken>(`/agent/tokens/${enc(id)}`, { method: "DELETE" }),
     usage: (days = 30) => request<AgentUsage>(`/agent/usage?days=${days}`),
-    tools: () => request<AgentTools>("/agent/tools"),
+    tools: () => request<AgentToolsInfo>("/agent/tools"),
   },
   projects: {
     list: listProjects,
@@ -1408,6 +1560,12 @@ export const api = {
       request<{ deleted: string }>(`/playground/conversations/${enc(id)}`, { method: "DELETE" }),
     suggestions: (lang: string) =>
       request<PlaygroundSuggestions>(`/playground/suggestions?lang=${encodeURIComponent(lang)}`),
+    sql: (body: PlaygroundSqlRequest, onEvent: (ev: SseEvent) => void, signal?: AbortSignal) =>
+      streamSse("/playground/sql", body, onEvent, signal),
+    sparql: (body: PlaygroundSparqlRequest) =>
+      request<SparqlResult>("/playground/sparql", json("POST", body)),
+    sparqlExamples: () =>
+      request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
   },
 }
 
@@ -1483,4 +1641,27 @@ export function conceptIdOfChip(chip: ElementChip): string | null {
     has one: a concept folded into a Term is drawn as that Term. */
 export function graphNodeOfChip(chip: ElementChip): string | null {
   return new URLSearchParams(chip.graph_link.split("?")[1] ?? "").get("focus")
+}
+
+/** Strip internal `ontology_src_<project>__<source>.` database prefixes from a table identifier. */
+export function cleanTableRef(raw: string): string {
+  const m = raw.trim().match(/^ontology_src_[a-z0-9_]+__[a-z0-9_]+\.(.+)$/i)
+  return m ? m[1] : raw.trim()
+}
+
+/** Parse a concept display name such as `Contract (ontology_src_guide__quick.public.contracts)`
+    into its crisp human heading (`Contract`) and optional monospace schema/table tag (`public.contracts`).
+    Ordinary parenthetical acronyms like `Annual Recurring Revenue (ARR)` stay untouched. */
+export function parseConceptName(raw: string): { title: string; tableTag: string | null } {
+  const m = raw.match(/^(.*?)\s*\(([^()]+)\)\s*$/)
+  if (!m) return { title: raw, tableTag: null }
+  const base = m[1].trim()
+  const inner = m[2].trim()
+  if (!base) return { title: raw, tableTag: null }
+  const srcMatch = inner.match(/^ontology_src_[a-z0-9_]+__[a-z0-9_]+\.(.+)$/i)
+  if (srcMatch) return { title: base, tableTag: srcMatch[1] }
+  if (/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_.]*$/i.test(inner)) {
+    return { title: base, tableTag: inner }
+  }
+  return { title: raw, tableTag: null }
 }

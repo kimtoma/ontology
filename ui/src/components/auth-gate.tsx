@@ -14,9 +14,9 @@ import { keys } from "@/hooks/queries"
 import { signedOut, useMeQuery } from "@/hooks/use-auth"
 import { t } from "@/i18n"
 import { isLoginRequired, setAuthErrorHandler, type ApiError } from "@/lib/api"
-import { AuthContext, OFF_ME, useMe, type Me } from "@/lib/auth"
+import { AuthContext, isSigningOut, OFF_ME, useMe, type Me } from "@/lib/auth"
 
-function AuthErrors() {
+export function AuthErrors() {
   const qc = useQueryClient()
   useEffect(() => {
     const onError = (err: ApiError) => {
@@ -59,7 +59,8 @@ export function RequireAuth() {
   const { pathname, search, hash } = useLocation()
   if (me.auth === "accounts" && !me.authenticated) {
     const here = pathname + search + hash
-    const to = here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`
+    // a deliberate sign-out leaves no way back to the page the previous user was on
+    const to = here === "/" || isSigningOut() ? "/login" : `/login?next=${encodeURIComponent(here)}`
     return <Navigate to={to} replace />
   }
   return <Outlet />

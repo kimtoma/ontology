@@ -109,7 +109,6 @@ def test_unauthorized_without_a_valid_token_even_from_localhost(agent, header):
         ("GET", f"{REST}/concepts?limit=abc"),  # auth comes before validation
         ("POST", f"{REST}/sparql"),
         ("GET", f"{REST}/exports/1.zip"),
-        ("GET", f"{REST}/openapi.json"),
         ("POST", f"{REST}/proposals/claim"),
     ):
         for host in ("127.0.0.1:7800", "localhost"):
@@ -117,6 +116,10 @@ def test_unauthorized_without_a_valid_token_even_from_localhost(agent, header):
             assert resp.status_code == 401, (method, path, header)
             assert resp.json()["error"] == "unauthorized"
             assert resp.headers["www-authenticate"].startswith("Bearer")
+    # OpenAPI metadata is public (no tenant data)
+    spec = c.get(f"{REST}/openapi.json", headers={**headers, "host": "127.0.0.1:7800"})
+    assert spec.status_code == 200
+    assert spec.json()["openapi"] == "3.1.0"
 
 
 def test_revoked_and_expired_tokens_are_refused(agent):
@@ -199,10 +202,32 @@ def test_mcp_initialize_ping_and_tools_list(agent):
         "verify_claim",
         "sparql_query",
         "list_exports",
+    ]
+    assert all(
+        t["description"]
+        and t["inputSchema"]["type"] == "object"
+        and t["annotations"]["readOnlyHint"] is True
+        and t["annotations"]["destructiveHint"] is False
+        for t in tools
+    )
+    propose = c.post(
+        "/api/agent/tokens", json={"name": "proposer", "scopes": ["read", "propose"]}
+    ).json()
+    propose_tools = _rpc(c, propose["token"], "tools/list")["result"]["tools"]
+    assert [t["name"] for t in propose_tools] == [
+        "list_revisions",
+        "get_ontology_summary",
+        "search_concepts",
+        "get_concept",
+        "verify_claim",
+        "sparql_query",
+        "list_exports",
         "propose_claim",
         "report_conflict",
     ]
-    assert all(t["description"] and t["inputSchema"]["type"] == "object" for t in tools)
+    by_name = {t["name"]: t for t in propose_tools}
+    assert by_name["propose_claim"]["annotations"]["readOnlyHint"] is False
+    assert by_name["report_conflict"]["annotations"]["readOnlyHint"] is False
 
 
 def test_mcp_tools_call_every_tool(agent):
@@ -710,6 +735,19 @@ def test_trust_summary_counts_every_concept_by_status(agent):
     ]
 
 
+def test_concepts_filter_by_trust_status(agent):
+    c, _settings, _made = agent
+    summary = c.get("/api/ontology/trust", params={"revision": 1}).json()
+    for status, count in summary["by_status"].items():
+        page = c.get(
+            "/api/ontology/concepts", params={"revision": 1, "size": 200, "status": status}
+        ).json()
+        assert page["total"] == count
+        assert {i["status"] for i in page["items"]} <= {status}
+    bad = c.get("/api/ontology/concepts", params={"status": "nope"})
+    assert bad.status_code == 400 and bad.json()["error"] == "invalid_status"
+
+
 def test_applied_decision_confirms_for_the_ui_and_agents(agent):
     from ontology.store.decisions import Decision
 
@@ -784,7 +822,12 @@ def test_removed_agent_tools_are_not_listed_or_callable(agent):
     t = made["token"]
     names = {x["name"] for x in _rpc(c, t, "tools/list")["result"]["tools"]}
     assert not names & set(REMOVED_TOOLS)
-    assert {x["name"] for x in agent_api.TOOLS} == names
+    assert {x["name"] for x in agent_api.TOOLS} - agent_api.WRITE_TOOLS == names
+    propose = c.post(
+        "/api/agent/tokens", json={"name": "proposer", "scopes": ["read", "propose"]}
+    ).json()["token"]
+    all_names = {x["name"] for x in _rpc(c, propose, "tools/list")["result"]["tools"]}
+    assert {x["name"] for x in agent_api.TOOLS} == all_names
     assert not set(REMOVED_TOOLS) & agent_api.WRITE_TOOLS
     tools = c.get("/api/agent/tools").json()
     assert not {x["name"] for x in tools["tools"]} & set(REMOVED_TOOLS)

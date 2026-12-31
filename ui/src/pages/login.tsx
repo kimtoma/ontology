@@ -17,7 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useT } from "@/i18n"
-import { authApi, authErrorMessage, safeNext, ssoStartHref, useMe } from "@/lib/auth"
+import { ApiError } from "@/lib/api"
+import { authApi, authErrorMessage, noteSigningOut, safeNext, ssoStartHref, useMe } from "@/lib/auth"
 
 /** The frame of the sign-in pages: no sidebar, the language and theme switches. */
 export function AuthLayout({ children, id }: { children: ReactNode; id: string }) {
@@ -51,6 +52,8 @@ export default function LoginPage() {
   const me = useMe()
   const navigate = useNavigate()
   const signedIn = useSignedIn()
+  // the sign-out that led here has arrived: later redirects remember their page again
+  useEffect(() => noteSigningOut(false), [])
   const [params] = useSearchParams()
   const next = safeNext(params.get("next"))
   const linkError = params.get("error") === "link"
@@ -76,11 +79,18 @@ export default function LoginPage() {
   })
   const magic = useMutation({
     mutationFn: (to: string) => authApi.magicLink(to),
-    // the answer never tells whether the address has an account: the same notice either way
-    onSettled: (_d, _e, to) => setSentTo(to),
+    // the answer never tells whether the address has an account: the same notice either way.
+    // A request that did not get through (too many attempts, a server or network error) is
+    // not "sent": it says so, the same for every address.
+    onSuccess: (_d, to) => setSentTo(to),
+    onError: (err) => {
+      setProblem(t(err instanceof ApiError && err.status === 429 ? "auth.login.magic.tooMany" : "auth.login.magic.failed"))
+      emailRef.current?.focus()
+    },
   })
 
-  useEffect(() => { if (!sentTo) emailRef.current?.focus() }, [sentTo])
+  const sentRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { (sentTo ? sentRef : emailRef).current?.focus() }, [sentTo])
 
   if (me.auth !== "accounts" || me.authenticated) return <Navigate to={next} replace />
 
@@ -109,7 +119,7 @@ export default function LoginPage() {
       <AuthLayout id="login-page">
         <CardHeader className="px-6">
           <MailCheck className="mb-2 size-8 text-primary" aria-hidden />
-          <CardTitle className="text-xl" id="magic-sent" tabIndex={-1} ref={(el) => el?.focus()}>{t("auth.login.magic.sent.title")}</CardTitle>
+          <CardTitle className="text-xl" id="magic-sent" tabIndex={-1} ref={sentRef}>{t("auth.login.magic.sent.title")}</CardTitle>
           <CardDescription>{t("auth.login.magic.sent", { email: sentTo })}</CardDescription>
         </CardHeader>
         <CardContent className="px-6">

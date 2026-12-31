@@ -49,5 +49,6 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 30_000, // above the 5 s the async queries may wait (src/test/setup.ts), several per test
   },
 })

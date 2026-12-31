@@ -3,13 +3,14 @@
    "Change password", "Users" (admins), the language and theme choices and
    "Sign out". */
 
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ChevronsUpDown, Globe, KeyRound, Loader2, LogOut, Monitor, Moon, ShieldCheck, Sun, Users } from "lucide-react"
 import { useTheme } from "next-themes"
 import { useRef, useState, type FormEvent } from "react"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
 
+import { keys } from "@/hooks/queries"
 import { useSignedOut } from "@/hooks/use-auth"
 import { NewPasswordFields, PasswordInput } from "@/components/password-field"
 import { Badge } from "@/components/ui/badge"
@@ -24,8 +25,9 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
 import { LANG_NAMES, LANGS, useLang, useT, type Lang } from "@/i18n"
 import { noteLangSwitch, useRefocusAfterLangSwitch } from "@/lib/lang-refocus"
-import { authApi, authErrorMessage, newPasswordOk, roleLabel, useMe, useRole } from "@/lib/auth"
+import { authApi, authErrorMessage, newPasswordOk, noteSigningOut, roleLabel, useMe, useRole } from "@/lib/auth"
 import { FormError } from "@/pages/login"
+import { toastError } from "@/lib/toast-error"
 
 function initials(name: string, email: string): string {
   const base = name.trim() || email
@@ -42,9 +44,12 @@ export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; on
   const [tried, setTried] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const reset = () => { setCurrent(""); setNext(""); setConfirm(""); setTried(false); setProblem(null) }
+  const qc = useQueryClient()
   const change = useMutation({
     mutationFn: () => authApi.changePassword(needsCurrent ? current : null, next),
     onSuccess: () => {
+      // a first password now exists: the next change asks for it (`has_password`)
+      void qc.invalidateQueries({ queryKey: keys.me })
       toast.success(t("auth.changePassword.done"))
       reset()
       onOpenChange(false)
@@ -109,11 +114,12 @@ export function UserMenu() {
   const logout = useMutation({
     mutationFn: authApi.logout,
     onSuccess: () => {
+      noteSigningOut(true)
       navigate("/login", { replace: true })
       signedOut()
       toast.success(t("auth.logout.done"))
     },
-    onError: (err) => toast.error(t("auth.logout.failed"), { description: authErrorMessage(err) }),
+    onError: (err) => toastError(err, t("auth.logout.failed"), { description: authErrorMessage(err) }),
   })
   if (me.auth !== "accounts" || !me.user) return null
   const { user } = me

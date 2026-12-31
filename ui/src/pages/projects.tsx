@@ -31,12 +31,15 @@ import { api, type Project, type ProjectList } from "@/lib/api"
 import { allows, roleLabel, useAccounts, useCan, useMe } from "@/lib/auth"
 import { homeSlug, LAST_PROJECT_KEY, lastProject, projectErrorMessage, projectName, projectPath, publishStatus, rememberProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
+/** One labelled figure of a project row; *wrap* lets a longer value (the revision with its date)
+    take a second line instead of being cut. */
+function Stat({ label, wrap, children }: { label: string; wrap?: boolean; children: React.ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-0.5">
+    <div className="grid min-w-0 content-start gap-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="truncate text-sm tabular-nums">{children}</span>
+      <span className={cn("text-sm tabular-nums", wrap ? "break-words" : "truncate")}>{children}</span>
     </div>
   )
 }
@@ -74,7 +77,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
           </Badge>}
         </div>
         <span className="truncate text-label-12-mono text-muted-foreground">{p.slug}</span>
-        {p.description && <p className="line-clamp-2 text-sm text-muted-foreground">{p.description}</p>}
+        {p.description && <p className="text-sm break-words text-muted-foreground" data-project-description>{p.description}</p>}
       </div>
       <div className={cn("grid gap-3", accounts ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4" : "grid-cols-3")}>
         {accounts && (
@@ -82,11 +85,12 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
             <span data-role={me.is_admin ? "admin" : p.role}>{roleLabel(me.is_admin ? "admin" : p.role)}</span>
           </Stat>
         )}
-        <Stat label={t("projects.col.revision")}>
+        <Stat label={t("projects.col.revision")} wrap>
           {p.latest_revision
-            ? <span title={fmtDate(p.latest_revision_at)}>
-                {publishStatus(p) ?? `r${p.latest_revision}`}
-                <span className="text-xs text-muted-foreground"> · {fmtDate(p.latest_revision_at)}</span></span>
+            ? <span className="grid gap-0.5" data-project-revision>
+                <span>{publishStatus(p) ?? `r${p.latest_revision}`}</span>
+                <time dateTime={p.latest_revision_at ?? undefined} className="text-xs whitespace-nowrap text-muted-foreground">{fmtDate(p.latest_revision_at)}</time>
+              </span>
             : <span className="text-muted-foreground">{t("projects.notBuilt")}</span>}
         </Stat>
         <Stat label={t("projects.col.sources")}>{fmtNumber(p.sources)}</Stat>
@@ -103,7 +107,7 @@ function ProjectRow({ p, onEdit, onArchive, onDelete }: {
         </Button>
         {members && (
           <Button variant="ghost" size="sm" asChild>
-            <Link to={projectPath(p.slug, "/members")} data-action="members"
+            <Link to={projectPath(p.slug, "/governance?tab=members")} data-action="members"
                   aria-label={t("projects.members.aria", { name: projectName(p) })}>
               <Users aria-hidden /> {t("projects.members")}
             </Link>
@@ -179,7 +183,7 @@ function DeleteProjectDialog({ project, onClose, returnFocus }: {
     onError: (e) => {
       // a partial remove_failed already dropped some sources: refresh the counts
       qc.invalidateQueries({ queryKey: keys.projects })
-      toast.error(t("projects.deleteFailed"), { description: projectErrorMessage(e) })
+      toastError(e, t("projects.deleteFailed"), { description: projectErrorMessage(e) })
     },
   })
   const ready = !!project && typed === project.slug
@@ -228,7 +232,7 @@ export default function ProjectsPage() {
       setConfirm(null)
       toast.success(t(p.archived ? "projects.archived.done" : "projects.unarchived.done", { name: projectName(p) }))
     },
-    onError: (e) => toast.error(t("projects.saveFailed"), { description: projectErrorMessage(e) }),
+    onError: (e) => toastError(e, t("projects.saveFailed"), { description: projectErrorMessage(e) }),
   })
   const canCreate = useCan("project.create")
   const accounts = useAccounts()

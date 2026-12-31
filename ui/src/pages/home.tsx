@@ -6,7 +6,6 @@ import {
 import { useEffect, useState, type ReactNode } from "react"
 import type { QueryClient } from "@tanstack/react-query"
 import { ProjectLink as Link } from "@/components/project-link"
-import { toast } from "sonner"
 
 import { PageHeader } from "@/components/page-header"
 import { RoleNotice } from "@/components/role-notice"
@@ -37,6 +36,7 @@ import { cn } from "@/lib/utils"
 import { NewSourceDialog } from "@/pages/sources"
 import { useCan } from "@/lib/auth"
 import { publishStatus, useArchived, useProject } from "@/lib/project"
+import { toastError } from "@/lib/toast-error"
 
 /** Poll while a step is incomplete (the runs' SSE stream also refreshes on every step). */
 const POLL_MS = 5000
@@ -190,7 +190,7 @@ export default function HomePage() {
       qc.invalidateQueries({ queryKey: keys.runs })
       qc.invalidateQueries({ queryKey: keys.sources })
     },
-    onError: (e, body) => toast.error(t("home.runFailed", { kind: RUN_LABEL[body.kind] }), { description: errorMessage(e) }),
+    onError: (e, body) => toastError(e, t("home.runFailed", { kind: RUN_LABEL[body.kind] }), { description: errorMessage(e) }),
   })
 
   const names = (sources.data ?? []).map((s) => s.name)

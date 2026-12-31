@@ -149,10 +149,21 @@ def _col(body, table, name):
     return next(c for c in t["columns"] if c["name"] == name)
 
 
-def test_off_is_404_data_grades_off(isolated_env, monkeypatch):
+def test_off_unlocks_schema_and_redacts_raw_values(isolated_env, monkeypatch, tmp_path):
     off = Env(monkeypatch, ONTOLOGY_DATA_GRADES="0")
-    resp = off.admin.get(f"{BETA}/sources/x/profile")
-    assert resp.status_code == 404 and resp.json()["error"] == "data_grades_off"
+    missing = off.admin.get(f"{BETA}/sources/x/profile")
+    assert missing.status_code == 404 and missing.json()["error"] == "unknown_source"
+    _files_source(off, tmp_path, name="hr")
+    resp = off.admin.get(f"{BETA}/sources/hr/profile")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert "grade" not in body
+    assert body["source"] == "hr" and body["tables"]
+    kind = _col(body, "people", "kind")
+    assert kind["type"] == "text" and kind["distinct"] == 2
+    assert "top" not in kind and "min" not in kind and "max" not in kind
+    assert kind["masked"] == "unconfirmed"
+    assert SECRET not in json.dumps(body) and SECRET_KIND not in json.dumps(body)
 
 
 def test_unknown_source_is_404(env):

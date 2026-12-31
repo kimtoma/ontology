@@ -5,6 +5,7 @@
 
 import { en } from "@/i18n/en"
 import { ko } from "@/i18n/ko"
+import { resolveJosa } from "@/lib/hangul"
 
 export type Lang = "en" | "ko"
 export const LANGS: readonly Lang[] = ["en", "ko"]
@@ -73,10 +74,12 @@ const fill = (text: string, vars?: Vars) =>
   vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k] ?? "") : m)) : text
 
 /** The message *key* in the current language, with `{name}` placeholders filled from *vars*.
-    Falls back to English, then to the key itself. */
+    Falls back to English, then to the key itself. Korean particle placeholders such as
+    `{name}\uC744(\uB97C)` are resolved automatically via `resolveJosa`. */
 export function t(key: MessageKey, vars?: Vars): string {
   const text = DICTS[current][key] ?? en[key] ?? key
-  return fill(text, vars)
+  const filled = fill(text, vars)
+  return current === "ko" ? resolveJosa(filled) : filled
 }
 
 /** `{base}.one` for 1, else `{base}.other` (Korean uses the same text for both). */
@@ -89,14 +92,47 @@ export function tx<N>(key: MessageKey, vars: Record<string, string | number | N>
   const text = DICTS[current][key] ?? en[key] ?? key
   const out: (string | N)[] = []
   let last = 0
+  let prevScalar: string | null = null
   for (const m of text.matchAll(/\{(\w+)\}/g)) {
     if (!(m[1] in vars)) continue
-    if (m.index > last) out.push(text.slice(last, m.index))
+    if (m.index > last) {
+      let chunk = text.slice(last, m.index)
+      if (current === "ko") {
+        if (prevScalar !== null) {
+          const resolved = resolveJosa(`${prevScalar}${chunk}`)
+          chunk = resolved.slice(prevScalar.length)
+        } else {
+          chunk = resolveJosa(chunk)
+        }
+      }
+      out.push(chunk)
+    }
     const v = vars[m[1]]
-    out.push(typeof v === "number" ? fmtNumber(v) : v)
+    if (typeof v === "number") {
+      const formatted = fmtNumber(v)
+      out.push(formatted)
+      prevScalar = formatted
+    } else if (typeof v === "string") {
+      out.push(v)
+      prevScalar = v
+    } else {
+      out.push(v)
+      prevScalar = null
+    }
     last = m.index + m[0].length
   }
-  if (last < text.length) out.push(text.slice(last))
+  if (last < text.length) {
+    let tail = text.slice(last)
+    if (current === "ko") {
+      if (prevScalar !== null) {
+        const resolved = resolveJosa(`${prevScalar}${tail}`)
+        tail = resolved.slice(prevScalar.length)
+      } else {
+        tail = resolveJosa(tail)
+      }
+    }
+    out.push(tail)
+  }
   return out
 }
 

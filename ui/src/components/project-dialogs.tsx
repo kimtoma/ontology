@@ -24,6 +24,7 @@ import { useT, type MessageKey } from "@/i18n"
 import { api, EXISTING_SLUG_RE, RESERVED_SLUG_RE, SLUG_RE, type Project, type ProjectChange } from "@/lib/api"
 import { setTryPending } from "@/lib/sample-try"
 import { freeSlug, projectErrorMessage, projectName, rememberProject, suggestSlug } from "@/lib/project"
+import { toastError } from "@/lib/toast-error"
 
 type SlugProblem = "format" | "taken" | null
 
@@ -133,7 +134,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
       toast.success(t("projects.created", { name: projectName(p) }))
       navigate(`/p/${encodeURIComponent(p.slug)}`)
     },
-    onError: (e) => toast.error(t("projects.createFailed"), { description: projectErrorMessage(e) }),
+    onError: (e) => toastError(e, t("projects.createFailed"), { description: projectErrorMessage(e) }),
   })
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!create.isPending) onOpenChange(o) }}>
@@ -264,7 +265,7 @@ export function EditProjectDialog({ project, onClose }: { project: Project | nul
         navigate(`/p/${encodeURIComponent(p.slug)}`)
       }
     },
-    onError: (e) => toast.error(t("projects.saveFailed"), { description: projectErrorMessage(e) }),
+    onError: (e) => toastError(e, t("projects.saveFailed"), { description: projectErrorMessage(e) }),
   })
   return (
     <Dialog open={!!project} onOpenChange={(o) => { if (!o && !save.isPending) onClose() }}>

@@ -444,6 +444,15 @@
   box-shadow: var(--ds-focus-ring);
 }
 
+/* Hide scrollbars on horizontal nav tab strips while preserving touch/wheel scrolling. */
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -457,8 +466,10 @@
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "liga" 1, "calt" 1;
-    word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+  :lang(ko) {
+    word-break: keep-all;
   }
 }
 

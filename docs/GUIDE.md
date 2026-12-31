@@ -64,8 +64,9 @@ auth login` on that computer even if you use the desktop app. Cowork has not bee
 for this setup and may not be able to reach Docker, Postgres or Ollama on your computer.
 
 Already cloned? Open Claude Code in the repository and type `/setup-ontology`, or run
-`scripts/bootstrap.sh --yes --provider claude` yourself. `--dry-run` prints the plan
-without changing anything; `--provider codex|ollama|openai`, `--set hanbit`, `--no-demo`
+`scripts/bootstrap.sh --yes --provider claude` yourself (add `--fast` for a ~2-minute
+quickstart using recorded sample LLM answers). `--dry-run` prints the plan
+without changing anything; `--provider codex|ollama|openai`, `--set hanbit`, `--fast`, `--no-demo`
 and `--lang ko` change the defaults. The script is safe to run again in the same folder (a second checkout on the same
 Postgres replaces the first one's sample databases, `ontology_src_quick*`). Ports
 given as `ONTOLOGY_PORT`/`BACKEND_PORT` in the shell are saved into `.env`. Its exit code
@@ -97,10 +98,10 @@ up through Amazon Bedrock, Google Vertex AI or an API key reports `loggedIn: fal
 `bash` runs whatever it contains:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --provider claude
+curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --fast --provider claude
 ```
 
-It clones into `./ontology` (change it with `--dir`).
+It clones into `./ontology` (change it with `--dir`; omit `--fast` for a full live build with your provider).
 
 ## 1. What you get in 10 minutes
 
@@ -198,8 +199,7 @@ For an OpenAI-compatible API, open `.env` in a text editor after `init` and add 
 `ONTOLOGY_OPENAI_API_KEY=...` yourself. Never paste a key into a chat window or a
 command that is saved in your shell history.
 
-You can also do all of this later from the web UI: the **Settings** page (the gear in the
-sidebar) lets you pick the provider and model, type the API key into a password field
+You can also do all of this later from the web UI: **Governance → Settings** lets you pick the provider and model, type the API key into a password field
 (stored only in `.env`, never shown again; backups show it as `***`), **Test** the choice and **Save and restart**.
 The login itself (`claude auth login`, `codex login`) still has to be typed once in a
 terminal on the computer that runs Ontology.
@@ -341,10 +341,10 @@ a sample set the checklist shows the expected time for your provider instead:
 
 When everything is done, all five steps are ticked (the screenshot at the top of this
 guide), and from then on the start page is the **Overview** (chapter 8). The checklist
-stays under **Settings → Setup guide**. If the demo stops halfway (a closed laptop, a usage limit), run
+stays under **Governance → Setup guide**. If the demo stops halfway (a closed laptop, a usage limit), run
 `uv run onto demo --resume`: finished steps are kept.
 
-**Switch the model later.** Open **Settings** in the sidebar, choose another provider (for
+**Switch the model later.** Open **Governance → Settings** in the sidebar, choose another provider (for
 example Claude instead of Ollama), press **Test** to see it answer, then **Save and
 restart**. The page restarts Ontology (about 5 seconds) and reconnects by itself; the
 status badge in the header then shows the new provider. From a terminal, `uv run onto provider use
@@ -442,8 +442,12 @@ Give each source a short name: lower-case letters, digits and `_` (documents may
   erp`, or **Sources → Add source → DB URL**. The database is read where it is; nothing is
   copied into Ontology.
 
-Then build: `uv run onto build`, or **Build the ontology** on the Sources page. Export with
-`uv run onto export` (the **Connect** page downloads the latest export).
+Then build: `uv run onto build`, or **Build ontology** in the header of the **Sources** page.
+The **Runs** tab on **Sources** lists recent builds, applies and exports (and clicking any
+source's **Last run** opens its live run sheet), while clicking a source's name opens its side
+panel with details, column profile and lineage (even with `ONTOLOGY_DATA_GRADES=0`, keeping raw
+sample values masked), or document summary. Export with `uv run onto export` (**Ontology →
+Exports** previews and downloads files, and **Agents** has a one-click latest zip download).
 
 ### When to split sources
 
@@ -460,20 +464,33 @@ Then build: `uv run onto build`, or **Build the ontology** on the Sources page. 
 
 ### Finding your way
 
-The sidebar starts with the **project switcher**: the project you are looking at. Click it
-to switch to another project, start a **New project** or open **All projects** (with
-accounts on, only admins create projects, and owners also find the project's **Members**
-and **Audit log** here). On **All projects**, admins see a **Delete** button on archived
-projects: it removes the project with its sources, revisions and files for good, after you
-type the project's name. Below it are nine pages, flat, each for
-the current project: **Overview**, **Sources**, **Ontology**, **Graph**, **Review** (with the number of
-items waiting), **Playground**, **Evaluation**, **Connect** (outside agents) and **Settings**. The coloured **status badge** at the top right opens the **Status** page (service, backend, Postgres, models and kordoc, plus the data-grade routing card when routing is on or an internal model is set; read-only), which is not in the sidebar; owners also find it as **Service status** on Settings. With accounts on (chapter 9), Settings and
-**Users** are shown to admins only. The globe menu at the foot of the sidebar (with accounts on: the account menu, under your name) switches between English
-and Korean.
+The sidebar starts with the **project switcher** (click it to switch projects, start a **New
+project** or open **All projects**; on **All projects**, admins can permanently **Delete** an
+archived project after typing its name) and the **Workspace ↔ Authority** surface switcher.
+**Workspace** has eight pages for the current project: **Overview**, **Sources** (with **Runs**
+history), **Ontology** (with **Catalog**, **Graph**, **Changes**, **Quality** and **Exports**),
+**Review** (with the number of items waiting), **Workbench** (`Ask`, `SQL`, `SPARQL`, `Verify`),
+**Evaluation**, **Agents** (outside agents, MCP catalog and sandbox) and **Governance**
+(**Members**, **Audit log**, **Settings**, **System status** and **Setup guide**, shown
+according to your role). Switching to **Authority (BYOA)** (`/ui/authority`) opens a calm
+three-tab surface for human sign-off: **Decision feed**, **Personal agents** pairing and
+**Claim verification**. The sticky header includes a visible **`⌘K`** search button (jump to any
+page or search concepts live) and the coloured **status badge** at the top right, which opens
+**Governance → System status** (service, backend, Postgres, models, kordoc and data-grade
+routing). With accounts on (chapter 9), **Users** appears for admins only. The globe menu at the
+foot of the sidebar (with accounts on: the account menu under your name) switches between
+English and Korean.
 
 ### Ontology page
 
-One searchable list of every concept. Each row has an **origin** badge:
+A top view strip switches between **Catalog** (the searchable concept list), **Graph**
+(`/ui/graph`), **Changes** (diff between any **From → To** revisions), **Quality** (monochrome
+scorecards for *Connected*, *Defined*, *Evidenced* and *Grounded*, where clicking a failing
+concept opens its sheet) and **Exports** (browse revision folders, preview `.ttl`, `.jsonld`,
+`.graphml`, `.json` and `.html` files in place, copy, download `.zip` or trigger an export).
+The summary card also shows the base URI with a copy button.
+
+In **Catalog**, each row has an **origin** badge and a trust status:
 
 - **structured**: a Term from your tables that no document matched.
 - **document**: a concept found only in documents.
@@ -481,13 +498,14 @@ One searchable list of every concept. Each row has an **origin** badge:
   documents add.
 
 Click a concept to see its definition, its **synonyms** (names from the documents that
-were folded into it, such as 고객 for Customers), its table columns, its **alignments**
+were folded into it, such as 고객 for Customers), its SQL columns (with **Document attributes**
+kept separate from SQL columns), its **alignments**
 (which document concepts point at it, with the verdict and the model's confidence), its
 relations, and its **evidence**: the exact sentences, with the document and page. Record
 IDs, numbers/dates and company names with a legal-form marker (only those: 주식회사, ㈜,
 Inc., Ltd and similar; 한빛상사 is kept) never become synonyms; they are listed under the
 synonyms as rejected. Search looks at names, synonyms and definitions; filters narrow by
-origin and kind.
+origin, kind, **Source** and **Trust status**.
 
 ![Ontology page](screenshots/ontology.png)
 
@@ -507,7 +525,10 @@ stays in place, faint) and lists it as a filter you can remove. **Find node** se
 and synonyms. The address bar keeps the view, so a link opens the same picture
 (`?focus=`, `?depth=`, `?rel=`, `?f=`). On a very large ontology, where the server sends only
 the 1,500 best-connected nodes, Explore asks for each neighbourhood separately, so nothing
-near the center is missing.
+near the center is missing. On narrower screens (below 1,520 px viewport / 1,280 px page width),
+the left controls column starts collapsed into a narrow rail so the canvas stays wide (resizing
+the window across that width folds or unfolds it); the rail keeps **Find node**, the three view
+buttons and a **Catalog** button that returns to **Ontology**.
 
 ![Graph page, Explore view](screenshots/graph.png)
 
@@ -531,36 +552,33 @@ tables' Terms (Structured), only the document concepts (Documents) or only what 
 with **Neighbours only** and **Explore from here**. Moving dots on a link mean an accepted
 *same* match.
 
-### Playground
+### Workbench (Playground)
 
-One conversation with one input box at the foot of the page. Type a question and press
-Enter: the answer is written from the ontology (concepts, relations, rules, evidence) and
-cites what it used. Before the first question the page lists example questions written from
-this project's own ontology (its most connected classes, its metrics, its tables), and the
-input hint names one of them. Chat answers about the latest revision only. Use it for
-meanings, rules and how things connect ("연체는 언제 되나요?").
+The **Workbench** (`/ui/playground`) puts four modes under one top bar (`?mode=ask|sql|sparql|verify`):
 
-The page has three parts, like a developer console. The two buttons at the ends of the bar
-above them hide and show the conversation list and the side panel; on a wide screen drag
-the edge of either one to resize it (double-click the edge for the default width; the width
-is remembered in this browser):
+- **Ask** (default): grounded chat about the latest revision with one input box at the foot of
+  the page. Type a question and press Enter: the answer is written from the ontology (concepts,
+  relations, rules, evidence) and cites what it used. Citations pointing to `model_unverified`
+  concepts display an amber notice. Before the first question the page lists example questions
+  written from this project's own ontology. Three panes sit under the bar (buttons hide/show
+  the conversation list and the side inspector; on wide screens drag their edges to resize,
+  and below 1,280 px opening the inspector collapses the conversation list automatically):
+  - **Conversations** (left): everything you ask is kept. With accounts on, a conversation is
+    yours alone until you share it (**Share → Project members**); the **⋯** button renames,
+    shares/unshares, copies its link or deletes it (with confirmation).
+  - **The conversation** (middle): your question, the answer, and folded sources/retrieved items.
+  - **The side panel** (right): clicking a citation opens the concept beside the answer
+    (definition, synonyms, evidence, relations).
+- **SQL**: ask a question about the rows of a structured source; the engine turns it into one
+  read-only SQL query and displays the generated SQL alongside the result table.
+- **SPARQL**: run read-only SPARQL queries directly against the latest snapshot's RDF/OWL graph,
+  with pre-built **Examples** you can click to load and run (`⌘/Ctrl + Enter`).
+- **Verify**: check one statement against the ontology's evidence (`supported`, `contradicted`,
+  `not_found` or `stale`), inspect the verbatim quotes and basis metadata, and click **Add to
+  evaluation** to save it straight into your Evaluation set.
 
-- **Conversations** (left). Everything you ask is kept. With accounts on a conversation is
-  yours alone until you share it: **Share → Project members** lets every member of the
-  project open it by its link and read it, while only you continue, rename or unshare it.
-  Conversations other members shared are listed under yours. The **⋯** button of a
-  conversation renames it, shares it with the project or stops sharing, copies its link and
-  deletes it (deleting asks first: it cannot be undone).
-- **The conversation** (middle). Your question is a tinted block on the right, the answer
-  below it fills the column and is what you read first; its sources, and everything the
-  search retrieved, are folded under it.
-- **The side panel** (right). Click a citation number or a source and the concept opens
-  here, beside the answer: its definition, synonyms, evidence and relations.
-
-Questions about the rows of your tables (SQL) and queries over the ontology graph (SPARQL)
-are not on this page. From a terminal, `uv run onto playground sql "질문" --source S` and
-`uv run onto playground sparql --file q.rq` run them (chapter 8, "The same from a
-terminal").
+The same four modes work from a terminal (`uv run onto playground chat|sql|sparql` and
+`uv run onto verify "<claim>"`, chapter 8, "The same from a terminal").
 
 ### Evaluation
 
@@ -586,9 +604,10 @@ that registered the quickstart sample it loads that set's 20 claims instead).
 **Run it** with **Run evaluation** (needs a built ontology and at least one claim; one run at
 a time). The card at the top shows progress, then the scores; the table below lists every
 claim with the expected answer, what the check said and whether that was right. **Wrong**
-and **Changed** filters narrow the table, and a click on a row shows the citations (the
-quote and a short hash of its document) and the reason when nothing could be cited. Earlier
-runs are listed under **Runs**; click one to look at it. Each score shows how it moved
+and **Changed** filters narrow the table, a **Verify** link on failed rows opens the claim in
+**Workbench → Verify** to inspect it interactively, and a click on a row shows the citations (the
+quote and a short hash of its document) and the reason when nothing could be cited. Deleting a
+claim asks for confirmation first. Earlier runs are listed under **Runs**; click one to look at it. Each score shows how it moved
 since the previous run, and **Changed** marks claims whose answer differs from that run:
 the quickest way to see what a new build or a model change did.
 
@@ -605,7 +624,10 @@ the quickest way to see what a new build or a model change did.
 Reading and running are open to everyone who may use the Playground for reading; adding,
 importing, deleting and running need the **Editor** role. From a terminal:
 `uv run onto eval add "..." --expect supported`, `eval import set.csv`, `eval sample [--set S]`,
-`eval run --wait`, `eval runs`, `eval show <run-id>`.
+`eval run --wait [--revision N] [--min-accuracy 0.9] [--max-fabricated 0]`, `eval runs`, `eval show <run-id>`.
+The two thresholds need `--wait` (without it the command exits 2 and starts nothing), and
+`--revision N` exits 1 when the run scores another revision: with publish approval off the
+server always scores the latest one.
 
 ### Exports
 
@@ -620,24 +642,29 @@ Each export is a folder `exports/r<revision>/`. Who uses which file:
 | `report.md` | A one-page summary with counts and file hashes | You, and whoever reviews the result |
 | `upstream/` | The engine's own exports per table source | NVIDIA Auto Ontology users |
 
-`validation.json` says `"ok": true` when the bundle passed its checks. On the **Connect**
-page, **Download latest revision** saves the files of the latest export as one zip (it
+`validation.json` says `"ok": true` when the bundle passed its checks. On **Ontology →
+Exports** you can browse revisions, preview files in place and download a `.zip`; on **Agents**
+(`/ui/connect`), **Download latest revision** saves the files of the latest export as one zip (it
 exports first when the latest revision has no export yet). From a terminal,
 `uv run onto exports list`, `exports show <rev> [file]` and `exports zip <rev> --out F` do
 the same for any revision.
 
 The **Overview** has a **Trust** card: how far the concepts of the latest revision can be
 trusted, as one bar with four levels: *Confirmed by a person*, *From a table*, *Model, quotes
-verified* and *Model, unverified*. Agents can check one sentence against the evidence
-themselves (`verify_claim`, below).
+verified* and *Model, unverified* (clicking any level filters **Ontology → Catalog** to those
+concepts). Agents and people can check one sentence against the evidence (`verify_claim`,
+**Workbench → Verify**, or `onto verify`).
 
 ### Connect other agents
 
-Your own AI assistants can read the ontology too: Claude Code, Claude Desktop, Cursor or a
-script asks it questions ("what does 계약 mean, and where is that written?") through MCP or
-a small REST API. By default they can only read; a token with the *propose* scope may also propose
-synonyms, definitions and conflicts for a person to review. Each agent gets its own
-token:
+Your own AI assistants can read the ontology too: Claude Code, Claude Desktop, Cursor, Codex,
+Antigravity or a script asks it questions ("what does 계약 mean, and where is that written?")
+through MCP or a small REST API. Public discovery endpoints (`GET /llms.txt`,
+`GET /.well-known/mcp` and unauthenticated `GET /agent/v1/openapi.json`) let agents inspect the
+service before connecting. By default tokens can only read (and MCP `tools/list` hides write
+tools from `read` tokens; all tools carry MCP `2025-06-18` annotations); a token with the
+*propose* scope may also propose synonyms, definitions and conflicts for a person to review.
+Each agent gets its own token:
 
 ```bash
 uv run onto agent tokens create claude-code      # copy the aok_... token it prints
@@ -650,12 +677,23 @@ working at once), `agent tokens revoke <id>` switches it off, and `agent usage` 
 each agent asked. `--revision R` keeps an agent on one reviewed revision while you keep
 building.
 
-The web UI's **Connect** page does all of this without a terminal. It shows the MCP and
-REST addresses with copy buttons, lists every token with its revision, expiry, last use and
+The web UI's **Agents** page (`/ui/connect`) does all of this without a terminal. It shows the
+MCP, REST and OpenAPI addresses with copy buttons, lists every token with its monospace ID
+(linking straight to its audit log), scope, revision, expiry, last use, creator and `MCP · REST`
 call count, and creates, rotates or revokes one after a confirmation. Right after you create
 or rotate a token it shows the token once, with ready-to-copy settings for Claude Code,
-Claude Desktop / Cursor and curl already filled in. Below that are the last 30 days of
-usage and the **Download latest revision** button. With accounts on (chapter 9), managing tokens needs the
+Claude Desktop / Cursor, curl and **Remote CLI (`onto`)** already filled in. Below that are the
+full **MCP Tool Catalog**, an interactive **Tool Sandbox** (run `search_concepts`, `verify_claim`
+or `sparql_query` live — as a session preview without a token, or as a real MCP `tools/call`
+with a pasted token), the last 30 days of usage (including `MCP / REST` breakdown and errors)
+and the **Download latest revision** button.
+
+**Authority (BYOA) surface.** Switch the sidebar surface toggle from **Workspace** to
+**Authority** (`/ui/authority`) for a quiet, single-column view built for daily human
+supervision of personal agents: **Decision feed** (pending proposals, with agent proposals
+first, plus release/publish status), **Personal agents** (one-click pairing snippets for Claude
+Code, Codex, Cursor, Antigravity and `onto` CLI alongside active tokens and usage) and **Claim
+verification** (a focused claim proof card with 1-click **Add to evaluation**). With accounts on (chapter 9), managing tokens needs the
 editor role or higher, and a token stops working when the person who created it is disabled
 or leaves the project. Every answer an agent gets says which revision it came from and
 whether any source changed since (`basis`), and each concept says how far to trust it:
@@ -689,18 +727,22 @@ add or change sources -> build changed sources -> review -> apply -> export
 Once something is built, the start page (**Overview**, first in the sidebar) answers
 "what is new, and what needs me?":
 
-- **Operations notices** (at the top): decisions not applied yet (with **Apply**), changed
+- **Release strip** (at the top): live revision (`rN`), publish status, concept/source counts,
+  freshness dot and one primary action (**Rebuild changed**, **Build ontology** or **View live
+  run**), plus quiet links to **Ontology** and pending candidate publishing.
+- **Operations notices**: decisions not applied yet (with **Apply**), changed
   sources, a build older than 7 days, an export older than the latest revision, a failed
   run. When there is no warning it is one line: "No warnings. Builds, sources and exports are
   fine." (Items waiting in the review inbox are listed separately, below.)
-- **Needs your confirmation**: how many items wait in each review category, and the first
-  five, which you can accept or reject right there.
+- **Needs your confirmation**: how many items wait in each review category (zero-count chips
+  hide once anything waits), and the first five items, which you can accept or reject right there.
 - **Trust**: how far the concepts of the latest revision can be trusted, as one bar with
   four levels (*Confirmed by a person*, *From a table*, *Model, quotes verified*, *Model,
-  unverified*).
+  unverified*); click any level to filter **Ontology → Catalog**.
 - **Sources**: each source and whether it changed since its last build, in plain words
-  ("3 files added, 1 changed", "the database schema changed"). **Build changed sources**
-  rebuilds only those sources and keeps every other step (a resume build).
+  ("3 files added, 1 changed", "the database schema changed"). To rebuild them, use the
+  release strip's **Rebuild changed**: it rebuilds only those sources and keeps every other
+  step (a resume build). The notices and this card explain; the strip holds the one button.
 
 ![Overview](screenshots/overview.png)
 
@@ -722,7 +764,10 @@ sidebar). The categories, in plain words:
 | **Merged** | Document concepts the model merged into a table concept by itself. Nothing waits here, and the tab is not counted in the sidebar number. | **Reject** a wrong merge: the next apply takes it apart and removes the synonym it added. |
 
 Each card shows the concept and its definition, the candidate, the model's confidence and
-reasoning, and up to three sentences from the documents with the document and page. Use
+reasoning, and up to three sentences from the documents with the document and page. Empty
+category tabs hide automatically when other categories have waiting items (the active tab always
+stays visible). When a page has undecided high-confidence items (`≥ 0.90`), **Accept
+high-confidence (≥ 0.90)** accepts them in one confirmed batch. Use
 the keyboard for long lists: `j`/`k` move, `a` accepts, `r` rejects. **Undo** removes a
 decision. Your decision is recorded with your name (your email when you are signed in with
 an account, the tailnet login when you come in over Tailscale, else `local`) and the time, and a later build never overrides it: the model is
@@ -746,7 +791,11 @@ Resident registration numbers, card or account numbers, and passport or driving 
 
 **Confirming (project owners).** Tick one or more sources, or the box in the header for all of them. A bar appears with **Confirm detected grades** (each source gets the grade the build detected) and **Set grade to...** (one grade for all selected). A dialog lists the result before anything is saved; a grade lower than the detected one is flagged "Lower than the detected grade". You may confirm any grade, including a lower one: you know the data, the rules only look at names and patterns. Sources with nothing detected yet cannot be confirmed with **Confirm detected grades**; build first, or set a grade by hand. A confirmed grade stays through later builds. Removing a source and adding it again starts over. With accounts off there is no role check.
 
-**Why this grade, and what is in the columns.** Click a source's name. The side panel shows the confirmation (who and when), the detected grade and the date of that build, and then a **Columns** section. For a files or database source it lists every table with its row count and a line *Where it came from* (the file, the sheet, *View, from orders, customers*, or *Database table*), and one table of all its columns: the name (the original header under it when it differs), the type, the share of empty values (hover for the count), the number of distinct values, the values, the grade with the rule for a flagged column, the reference (`→ departments.부서코드`, marked *inferred* when the engine guessed it from the names) and the concepts that use the column (up to three, each opens that concept; *+2* means two more). Documents sources keep the table of the documents that matched a rule. If nothing matched, the panel says so, and a note tells how this kind of source is checked.
+**Why this grade, and what is in the columns.** Click a source's name. Even with
+`ONTOLOGY_DATA_GRADES=0`, the side panel opens with the source details, table origin, column
+schema/counts and concept lineage (while keeping raw sample values masked). With data grades on,
+it also shows the confirmation (who and when), the detected grade and the date of that build,
+and then a **Columns** section. For a files or database source it lists every table with its row count and a line *Where it came from* (the file, the sheet, *View, from orders, customers*, or *Database table*), and one table of all its columns: the name (the original header under it when it differs), the type, the share of empty values (hover for the count), the number of distinct values, the values, the grade with the rule for a flagged column, the reference (`→ departments.부서코드`, marked *inferred* when the engine guessed it from the names) and the concepts that use the column (up to three, each opens that concept; *+2* means two more). Documents sources keep the table of the documents that matched a rule. If nothing matched, the panel says so, and a note tells how this kind of source is checked.
 
 **What *Hidden* (가려짐) means.** In the **Values** column, *Hidden* with a reason replaces the values: *Grade not confirmed* (the source still counts as Restricted: confirm a grade as above and, when it is Internal or lower, the values appear at once, with no new build), *Source grade* (it is confirmed above Internal) or *Personal-data rule* (the column looks like e-mail, names, phone numbers and so on: its values are never shown or kept, whatever the grade). When shown, a numeric or date column has its smallest and largest value (not an identifier-like integer column such as a subscriber number), and a column with few distinct values its most frequent ones as small chips (*value ×count*). If the files changed after the last build that had data grades on, the panel says the source changed and has not been rebuilt (build it again). Flagged columns also appear in the database source's table, with their grade and rule. Database sources never read a row: their panel says so, hides the statistics and shows only the tables, foreign keys, views and concepts. Counts and types are always shown.
 
@@ -868,20 +917,21 @@ work with it down.
 
 | Area | Commands |
 |---|---|
+| Remote CLI | `uv run onto login --server URL [--token-stdin] [-p SLUG]`, `logout`, `whoami`; global `--server URL` / `ONTOLOGY_SERVER` + `ONTOLOGY_TOKEN` |
 | Overview | `uv run onto ontology`, `ontology diff`, `ontology quality`, `review list`, `source freshness`, `runs` |
 | Review | `uv run onto review list [--category C] [--page P]`, `review accept <id>` / `reject` / `acknowledge` / `undo`, `apply` |
-| Sources | `uv run onto source add` / `list` / `rm`, `source freshness`, `source grade <name>... --set O\|S\|C\|R` *(owners; data grades on)*, `source profile <name> [--json]` *(data grades on: columns, value summaries, origin and concepts)*, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
-| Build (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
-| Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R` |
-| Publish approval *(owners)* | `uv run onto project approval <slug> on\|off`, `ontology publish [--expected N]`, `ontology restore <rev>`; `ontology revisions` gains a STATE column while approval is on. `--as <email>` applies the rules to that user; a candidate's evaluation needs `POST /api/eval/runs` with `{"revision": N}` from a terminal |
+| Sources | `uv run onto source add` / `list` / `rm`, `source freshness [--refresh]`, `source grade <name>... --set O\|S\|C\|R` *(owners; data grades on)*, `source profile <name> [--json]` *(columns, origin and concepts; raw values masked while grades are off or unconfirmed)*, `samples list`, `samples load <set>`, `samples try [<set>]` *(service; the Try with sample data card)*, `demo --fast` |
+| Build & Runs (Sources page) | `uv run onto build [--source S] [--resume]`, `runs`, `runs show <id>` *(service)*, `runs logs <id>`, `runs logs <id> --follow` *(service)*, `runs cancel <id>` *(service)* |
+| Ontology | `uv run onto ontology revisions`, `ontology concepts [-q TEXT]`, `ontology concept <id>`, `ontology diff --from R --to R`, `ontology quality` |
+| Publish approval *(owners)* | `uv run onto project approval <slug> on\|off`, `ontology publish [--expected N]`, `ontology restore <rev>`; `ontology revisions` gains a STATE column while approval is on. `--as <email>` applies the rules to that user; a candidate's evaluation runs with `onto eval run --revision N --wait` |
 | Graph | `uv run onto ontology graph [--layer L] [--out graph.json]` |
-| Playground, SQL and SPARQL *(service; the page is chat only)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild` |
-| Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample [--set S]`, `eval run --wait`, `eval runs`, `eval show <run-id>` |
-| Exports (Connect has a download button) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
-| Status (header badge, Settings → Service status) | `uv run onto status`, `doctor`, `provider status` |
-| Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
-| Connect | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
-| Accounts | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `user clearance <email> --set O\|S\|C\|R` and `user create --clearance` *(data grades on)*, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit` (chapter 9) |
+| Workbench (`Ask`, `SQL`, `SPARQL`, `Verify`) *(service)* | `uv run onto playground chat "질문"`, `playground sql "질문" --source S`, `playground sparql --file q.rq` (`--examples` lists example queries), `playground index --rebuild`, `verify "<claim>" [--revision N] [--json]` |
+| Evaluation *(run needs the service)* | `uv run onto eval items`, `eval add "..." --expect supported`, `eval import set.json\|set.csv`, `eval remove <id>`, `eval sample [--set S]`, `eval run --wait [--revision N] [--min-accuracy FLOAT] [--max-fabricated INT]`, `eval runs`, `eval show <run-id>` |
+| Exports (Ontology → Exports, Agents download) | `uv run onto export`, `exports list`, `exports show <rev> [file]`, `exports get <rev> <file> --out F`, `exports zip <rev> --out F` |
+| Governance → System status | `uv run onto status`, `doctor [--json]`, `provider status` |
+| Governance → Settings | `uv run onto settings show`, `settings test --chat-provider claude`, `settings set ... [--api-key-stdin]`, `settings restart --wait` *(service)* |
+| Agents (Connect) | `uv run onto agent tokens create <name> [--revision R] [--expires-days 30\|90] [--scope propose]`, `agent tokens list`, `agent tokens rotate <id>`, `agent tokens revoke <id>`, `agent usage` |
+| Governance → Members & Audit / Users | `uv run onto user create <email> [--admin]`, `user list`, `user disable\|enable <email>`, `user link <email> --purpose magic\|reset\|invite`, `user clearance <email> --set O\|S\|C\|R` and `user create --clearance` *(data grades on)*, `member list`, `member add <email> --role R`, `member role <email> R`, `member remove <email>`, `audit [--user EMAIL\|agent:\|agent:tok_...]` (chapter 9) |
 | Projects | `uv run onto project list`, `project show [slug]`, `project create <slug> --name N`, `project rename <slug> [--name N] [--slug S]`, `project archive <slug>`, `project unarchive <slug>`, `project delete <slug>` (admins, archived projects only) |
 
 Every command works on the default project unless you name another one before it:
@@ -945,24 +995,25 @@ all: not in the project switcher, not on the Projects page.
 
 | Role | Can |
 |---|---|
-| **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph), download exports, ask questions (chat; SQL and SPARQL through the CLI) and read the conversations, read the evaluation results |
+| **Viewer** | Read everything in the project (Overview, Review list, Sources, Ontology, Graph), download exports, use **Workbench** (Ask, SQL, SPARQL, Verify) and read conversations, read evaluation results |
 | **Reviewer** | Everything a viewer can, plus accept and reject review items (and undo) and **Apply** them |
-| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Connect**, delete conversations on **Playground**, edit the evaluation set and run evaluations on **Evaluation** |
-| **Owner** | Everything an editor can, plus rename and archive the project, manage its members, read its audit log, confirm the data grade of sources |
-| **Admin** | Owner of every project, plus create projects and delete archived ones, change **Settings** and restart, invite and manage users, read the whole audit log |
+| **Editor** | Everything a reviewer can, plus add and remove sources, load samples, start and cancel builds and exports, manage agent tokens on **Agents**, delete conversations on **Workbench**, edit the evaluation set and run evaluations on **Evaluation** |
+| **Owner** | Everything an editor can, plus rename and archive the project, manage its members and read its audit log under **Governance**, confirm the data grade of sources |
+| **Admin** | Owner of every project, plus create projects and delete archived ones, change **Governance → Settings** and restart, invite and manage users, read the whole audit log |
 
 Buttons your role cannot use are disabled (with the reason on hover) or hidden, and pages
 say so, for example "Your role (Viewer) can read the review items but not decide or apply
-them." **Settings** and **Users** are in the sidebar for admins only. The server checks
-every action again, so a hidden button is a convenience, not the protection.
+them." **Governance** only displays the tabs your role permits, and **Users** is in the sidebar
+for admins only. The server checks every action again, so a hidden button is a convenience, not
+the protection.
 
 The **account menu** shows your name and email, your role in the current project, **Change
 password** and **Sign out**; admins also see an **Admin** badge and a link to **Users**.
 
 ### Members (owners)
 
-An owner opens **Members** from the project switcher or from the Projects page
-(`/ui/p/<project>/members`). It lists who can open the project, with their role.
+An owner opens **Governance → Members** (`/ui/p/<project>/governance?tab=members`, also
+`/ui/p/<project>/members`). It lists who can open the project, with their role.
 
 - **Add a member**: type the email, pick the role, press **Add**. An owner can add only
   people who already have an account; for someone new, ask an administrator to invite them.
@@ -1023,11 +1074,11 @@ uv run onto -p contracts member list                                # role <emai
 Who did what, and when: sign-ins (and failed attempts), changes to users and members,
 agent tokens, started and cancelled builds, exports and applies, review decisions and
 undos, sources and samples (with data grades on, each grade confirmation), settings changes and restarts, and project changes, each with
-the person, the project and the client address. Owners read their project's log from the
-Members page (**Audit log**, `/ui/p/<project>/audit`); admins read everything under
-**Users → Audit log** (`/ui/users/audit`). Filter by action and by email; **Load more**
-fetches older entries. From a terminal: `uv run onto audit [--project P] [--user EMAIL]
-[--action A]`.
+the person, the project and the client address. Owners read their project's log under **Governance → Audit log**
+(`/ui/p/<project>/governance?tab=audit`, also `/ui/p/<project>/audit`); admins read everything
+under **Users → Audit log** (`/ui/users/audit`). Filter by action, by actor (email, `agent:tok_...`
+from the **Agents** token table, or the **All** / **Agents** quick chips); **Load more**
+fetches older entries. From a terminal: `uv run onto audit [--project P] [--user EMAIL|agent:|agent:tok_...] [--action A]`.
 
 ## 10. When results look wrong
 

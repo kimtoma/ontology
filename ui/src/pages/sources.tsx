@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Database, FileText, Hammer, Loader2, Plus, Trash2 } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type MouseEvent } from "react"
+import { useSearchParams } from "react-router"
 import { toast } from "sonner"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
@@ -29,8 +30,10 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { isStaleUpward } from "@/hooks/use-confirm-grades"
-import { keys, useSources, useStatus } from "@/hooks/queries"
-import { api, errorMessage, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
+import { keys, REVIEW_POLL_MS, useRuns, useSources, useStatus } from "@/hooks/queries"
+import { api, errorMessage, type Run, type RunRequest, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
+import { isActiveRun } from "@/lib/checklist"
+import { staleSources } from "@/lib/ops"
 import { fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
 import { cn } from "@/lib/utils"
 import { t, tn, tx, useT, type MessageKey } from "@/i18n"
@@ -43,25 +46,94 @@ import {
   acceptList, classifyFile, extensionOf, extensionsByEngine, extLabel, isIgnoredName, KORDOC_INSTALL,
   type Family, type Formats,
 } from "@/lib/formats"
+import { toastError } from "@/lib/toast-error"
 
 /** Server default of ONTOLOGY_UPLOAD_MAX_MB when /status has not answered yet. */
 const DEFAULT_UPLOAD_MAX_MB = 200
 
-function LastRun({ s }: { s: Source }) {
+/** The last (or running) run of a source; a click opens its run sheet. */
+function LastRun({ s, onOpen }: { s: Source; onOpen: (runId: string) => void }) {
+  const open = "rounded-sm text-left hover:underline focus-visible:focus-ring"
   if (s.active_run) {
-    return <StatusChip status="running" label={t("sources.runRunning", { kind: RUN_LABEL[s.active_run.kind] ?? s.active_run.kind })} />
+    const id = s.active_run.id
+    return (
+      <button type="button" className={open} aria-label={t("sources.openRun", { id })} data-run={id} onClick={() => onOpen(id)}>
+        <StatusChip status="running" label={t("sources.runRunning", { kind: RUN_LABEL[s.active_run.kind] ?? s.active_run.kind })} />
+      </button>
+    )
   }
   if (!s.last_run) return <span className="text-muted-foreground">-</span>
+  const id = s.last_run.id
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <button type="button" className={cn(open, "flex flex-col gap-1")} aria-label={t("sources.openRun", { id })}
+            data-run={id} onClick={() => onOpen(id)}>
+      <span className="flex flex-wrap items-center gap-1.5">
         <span>{RUN_LABEL[s.last_run.kind] ?? s.last_run.kind}</span>
         <StatusChip status={s.last_run.status} />
-      </div>
-      <span className="text-xs text-muted-foreground">{fmtTime(s.last_run.finished_at)}</span>
-    </div>
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">{fmtTime(s.last_run.finished_at)}</span>
+    </button>
   )
 }
+
+/** "42s", "3m 05s", "1h 02m": how long a run took (or has been running). */
+function runDuration(r: Run, now = Date.now()): string {
+  if (!r.started_at) return "-"
+  const end = r.finished_at ? new Date(r.finished_at).getTime() : isActiveRun(r) ? now : NaN
+  const sec = Math.round((end - new Date(r.started_at).getTime()) / 1000)
+  if (!Number.isFinite(sec) || sec < 0) return "-"
+  const pad = (n: number) => String(n).padStart(2, "0")
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${pad(sec % 60)}s`
+  return `${Math.floor(sec / 3600)}h ${pad(Math.floor((sec % 3600) / 60))}m`
+}
+
+/** The `Runs` tab: the recent build, apply and export runs, newest first; a row opens its sheet. */
+function RunsList({ onOpen }: { onOpen: (runId: string) => void }) {
+  const t = useT()
+  const { data: runs, isPending, error, refetch } = useRuns(30)
+  if (error) return <ErrorState error={error} onRetry={() => refetch()} />
+  if (isPending) return <Skeleton className="h-48 w-full" />
+  if (!runs.length) return <EmptyState icon={Hammer} title={t("sources.runs.empty")} hint={t("sources.runs.empty.hint")} />
+  return (
+    <Card className="py-0">
+      <CardContent className="px-0">
+        <Table id="runs-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-4">{t("sources.runs.col.run")}</TableHead>
+              <TableHead>{t("sources.runs.col.status")}</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">{t("sources.runs.col.duration")}</TableHead>
+              <TableHead className="hidden pr-4 md:table-cell">{t("sources.runs.col.started")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {runs.map((r) => (
+              <TableRow key={r.id} data-run={r.id} className="cursor-pointer" onClick={() => onOpen(r.id)}>
+                <TableCell className="pl-4 whitespace-normal">
+                  <button type="button" aria-label={t("sources.runs.open", { id: r.id })}
+                          className="rounded-sm text-left font-medium hover:underline focus-visible:focus-ring"
+                          onClick={(e) => { e.stopPropagation(); onOpen(r.id) }}>
+                    {RUN_LABEL[r.kind] ?? r.kind}
+                  </button>
+                  <div className="text-xs break-all text-muted-foreground">
+                    {r.source ?? t("sources.runs.allSources")} · <span className="text-label-12-mono">{r.id}</span>
+                  </div>
+                </TableCell>
+                <TableCell><StatusChip status={r.status} /></TableCell>
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">{runDuration(r)}</TableCell>
+                <TableCell className="hidden pr-4 text-muted-foreground tabular-nums md:table-cell">{fmtTime(r.started_at)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** A click on a row opens it, unless it landed on a control of its own (checkbox, button, link). */
+const onOwnControl = (e: MouseEvent) => !!(e.target as HTMLElement).closest("button, a, input, label, [role=checkbox]")
 
 export default function SourcesPage() {
   const t = useT()
@@ -77,14 +149,27 @@ export default function SourcesPage() {
   const canGradeRole = useCan("sources.grade")
   const canRunsStart = useCan("runs.start")
   const qc = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get("tab") === "runs" ? "runs" : "sources"
+  const setTab = (v: string) => setParams((prev) => {
+    const next = new URLSearchParams(prev)
+    if (v === "runs") next.set("tab", "runs"); else next.delete("tab")
+    return next
+  }, { replace: true })
+  // which sources changed since the last build (a failed check just means "build everything")
+  const fresh = useQuery({ queryKey: keys.freshness, queryFn: () => api.freshness(), retry: false,
+                           refetchInterval: REVIEW_POLL_MS })
+  const stale = staleSources(fresh.data?.sources).filter((n) => (sources ?? []).some((s) => s.name === n))
+  // only some changed, and something is built already: resume with just those
+  const changedOnly = stale.length > 0 && stale.length < (sources ?? []).length && (sources ?? []).some((s) => s.built)
   const build = useMutation({
-    mutationFn: () => api.startRun({ kind: "build" }),
+    mutationFn: (body: RunRequest) => api.startRun(body),
     onSuccess: ({ run_id }) => {
       setRunId(run_id)
       qc.invalidateQueries({ queryKey: keys.sources })
       qc.invalidateQueries({ queryKey: keys.runs })
     },
-    onError: (e) => toast.error(t("home.runFailed", { kind: RUN_LABEL.build }), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("home.runFailed", { kind: RUN_LABEL.build }), { description: errorMessage(e) }),
   })
   const graded = (sources ?? []).some((s) => s.grade)
   // below the project's grade: the side panel (profile of the data) is not offered
@@ -106,11 +191,28 @@ export default function SourcesPage() {
           documents: <b key="d">{t("sources.description.documents")}</b>,
           build: <b key="b">{t("sources.description.build")}</b>,
         })}
-        actions={<Button onClick={() => setAdding(true)} id="btn-new-source" disabled={archived}>
-          <Plus aria-hidden /> {t("sources.add")}</Button>}
+        actions={<>
+          <Button variant={sources?.length ? "outline" : "default"} onClick={() => setAdding(true)} id="btn-new-source" disabled={archived}>
+            <Plus aria-hidden /> {t("sources.add")}</Button>
+          {!!sources?.length && (
+            <Button id="btn-build" data-mode={changedOnly ? "changed" : "all"}
+                    disabled={archived || !canRunsStart || building}
+                    onClick={() => build.mutate(changedOnly ? { kind: "build", resume: true, sources: stale } : { kind: "build" })}>
+              {building ? <Loader2 className="animate-spin" aria-hidden /> : <Hammer aria-hidden />}
+              {building ? t("sources.building") : changedOnly ? t("sources.buildChanged") : t("sources.buildOntology")}
+            </Button>
+          )}
+        </>}
       />
       <RoleNotice permission="sources.write" message="auth.notice.sources" />
-      {error ? <ErrorState error={error} onRetry={() => refetch()} />
+      <Tabs value={tab} onValueChange={setTab} className="mb-6">
+        <TabsList variant="line" id="sources-tabs" className="w-full justify-start">
+          <TabsTrigger value="sources" className="flex-none">{t("sources.tab.sources")}</TabsTrigger>
+          <TabsTrigger value="runs" className="flex-none">{t("sources.tab.runs")}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === "runs" ? <RunsList onOpen={setRunId} />
+        : error ? <ErrorState error={error} onRetry={() => refetch()} />
         : isPending ? <Skeleton className="h-48 w-full" />
         : !sources.length ? (
           <EmptyState icon={Database} title={t("sources.empty")}
@@ -143,7 +245,8 @@ export default function SourcesPage() {
                   </TableHeader>
                   <TableBody>
                     {sources.map((s) => (
-                      <TableRow key={s.name} data-source={s.name}>
+                      <TableRow key={s.name} data-source={s.name} className={locked ? undefined : "cursor-pointer"}
+                                onClick={(e) => { if (!locked && !onOwnControl(e)) setOpenName(s.name) }}>
                         {canSelect && (
                           <TableCell className="pl-4">
                             <GradeCheckbox label={t("sources.grade.select", { name: s.name })}
@@ -151,7 +254,7 @@ export default function SourcesPage() {
                           </TableCell>
                         )}
                         <TableCell className={cn("max-w-48 whitespace-normal", !canSelect && "pl-4")}>
-                          {graded && !locked ? (
+                          {!locked ? (
                             <button type="button" aria-label={t("sources.grade.open", { name: s.name })}
                                     onClick={() => setOpenName(s.name)}
                                     className="rounded-sm text-left font-medium break-all hover:underline focus-visible:focus-ring">
@@ -192,7 +295,7 @@ export default function SourcesPage() {
                           <span className="block truncate text-label-12-mono" title={s.locator}>{s.locator}</span>
                         </TableCell>
                         <TableCell className="hidden md:table-cell">{sourceState(s)}</TableCell>
-                        <TableCell className="hidden sm:table-cell"><LastRun s={s} /></TableCell>
+                        <TableCell className="hidden sm:table-cell"><LastRun s={s} onOpen={setRunId} /></TableCell>
                         <TableCell className="pr-4 text-right">
                           <Button variant="ghost" size="icon" aria-label={t("sources.delete.aria", { name: s.name })}
                                   data-delete={s.name} disabled={!!s.active_run || archived}
@@ -206,17 +309,6 @@ export default function SourcesPage() {
                 </Table>
               </CardContent>
             </Card>
-            <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              {tx("sources.next", {
-                link: (
-                  <Button key="build" id="btn-build" size="sm" disabled={archived || !canRunsStart || building}
-                          onClick={() => build.mutate()}>
-                    {building ? <Loader2 className="animate-spin" aria-hidden /> : <Hammer aria-hidden />}
-                    {t("sources.next.link")}
-                  </Button>
-                ),
-              })}
-            </p>
           </>
         )}
       <NewSourceDialog open={adding} onOpenChange={setAdding} />
@@ -448,7 +540,7 @@ function DeleteSourceDialog({ source, onClose }: { source: Source | null; onClos
       setDropDb(false)  // a prop-driven close fires no onOpenChange
       onClose()
     },
-    onError: (e) => toast.error(t("sources.delete.failed"), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("sources.delete.failed"), { description: errorMessage(e) }),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.sources }),
   })
   const what = source?.kind === "documents" ? t("sources.delete.what.docs") : t("sources.delete.what.files")

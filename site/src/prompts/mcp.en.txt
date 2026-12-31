@@ -1,0 +1,20 @@
+# 1. Issue an agent token (aok_...) in /ui/connect or server CLI
+uv run onto agent tokens create my-agent
+
+# 2. Claude Code — connect over Streamable HTTP MCP
+claude mcp add --transport http ontology https://ontology.kimtoma.com/mcp \
+  --header "Authorization: Bearer <aok_token>"
+
+# 3. Cursor, Codex & JSON MCP clients (mcpServers)
+# { "mcpServers": { "ontology": {
+#     "type": "http",
+#     "url": "https://ontology.kimtoma.com/mcp",
+#     "headers": { "Authorization": "Bearer <aok_token>" }
+# } } }
+
+# 4. Remote onto CLI login and queries
+onto login --server https://ontology.kimtoma.com
+onto ontology concepts -q "contract"
+onto playground chat "When is an invoice overdue?"
+
+# For local installs, use http://127.0.0.1:7800 instead of https://ontology.kimtoma.com.

@@ -464,7 +464,7 @@ PROMPT_EN = (
 )
 CURL = (
     "curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh"
-    " | bash -s -- --yes --provider claude"
+    " | bash -s -- --yes --fast --provider claude"
 )
 SKILL = REPO / ".claude" / "skills" / "setup-ontology" / "SKILL.md"
 ONE_PROMPT_DOCS = {

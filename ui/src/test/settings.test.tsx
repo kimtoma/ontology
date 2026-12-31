@@ -2,9 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Toaster } from "sonner"
 
-import { NAV } from "@/components/nav"
+import { isCurrent, NAV } from "@/components/nav"
 import type { SettingsState } from "@/lib/api"
-import { changeOf, formFrom, providerState, RestartTimeout, waitForRestart } from "@/lib/settings"
+import { changeOf, formFrom, providerState, RestartAborted, RestartTimeout, waitForRestart } from "@/lib/settings"
 import SettingsPage from "@/pages/settings"
 import { setLang } from "@/i18n/core"
 import { mockFetch, renderPage } from "@/test/utils"
@@ -55,9 +55,14 @@ describe("settings form model", () => {
     expect(changeOf(s, { ...f, chatProvider: "codex" })).toEqual({ chat_provider: "codex" })
     expect(changeOf(s, { ...f, chatProvider: "codex", chatModels: { ...f.chatModels, codex: "gpt-5.5" } }))
       .toEqual({ chat_provider: "codex", chat_model: "gpt-5.5" })
-    expect(changeOf(s, { ...f, baseUrl: "https://api.test/v1/" })).toEqual({})
-    expect(changeOf(s, { ...f, apiKey: "  sk-new  " })).toEqual({ api_key: "sk-new" })
-    expect(changeOf(s, { ...f, clearKey: true })).toEqual({ clear_api_key: true })
+    // the OpenAI address and key count only while a provider uses them (their fields are shown)
+    const o = { ...f, embedProvider: "openai" as const }
+    const base = changeOf(s, o)
+    expect(changeOf(s, { ...o, baseUrl: "https://api.test/v1/" })).toEqual(base)
+    expect(changeOf(s, { ...o, apiKey: "  sk-new  " })).toEqual({ ...base, api_key: "sk-new" })
+    expect(changeOf(s, { ...o, clearKey: true })).toEqual({ ...base, clear_api_key: true })
+    // typed, then switched away: hidden fields are neither a change nor sent
+    expect(changeOf(s, { ...f, baseUrl: "https://other.test/v1", apiKey: "sk-typed", clearKey: true })).toEqual({})
     expect(providerState(s, "openai")).toBe("ready")
     expect(providerState(s, "openai", { ...f, clearKey: true })).toBe("needsSetup")
     expect(providerState(s, "codex")).toBe("notLoggedIn")
@@ -90,6 +95,16 @@ describe("settings form model", () => {
     let t = 0
     await expect(waitForRestart("abc", 100, { sleep: async () => {}, now: () => (t += 1000), timeoutMs: 5000 }))
       .rejects.toBeInstanceOf(RestartTimeout)
+  })
+
+  it("stops polling once its signal is aborted", async () => {
+    const { calls } = mockFetch({ "GET /health/live": { status: "ok" },
+                                  "GET /settings/restart/abc": { id: "abc", state: "running", service_pid: 100 } })
+    const controller = new AbortController()
+    let ticks = 0
+    const sleep = async () => { ticks += 1; if (ticks === 3) controller.abort() }
+    await expect(waitForRestart("abc", 100, { sleep, signal: controller.signal })).rejects.toBeInstanceOf(RestartAborted)
+    expect(calls.filter((c) => c.path === "/health/live")).toHaveLength(2)
   })
 })
 
@@ -317,6 +332,34 @@ describe("Settings page", () => {
     expect(calls.some((c) => c.path === "/settings/restart")).toBe(false)
   })
 
+  it("forgets the re-ingest consent when the save is cancelled", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /settings": settings({ supervised: false }),
+      "PUT /settings": () => new Response(JSON.stringify({ error: "embedding_dimension_changed", detail: "x", dimension: 768,
+                                                           stored_dimension: 1024, rows: 120 }),
+                                          { status: 409, headers: { "content-type": "application/json" } }),
+    })
+    renderPage(<><SettingsPage /><Toaster /></>)
+    await user.type(await screen.findByRole("combobox", { name: "Embedding model" }), "-v2")
+    await user.click(screen.getByRole("button", { name: "Save and restart" }))
+    let dialog = await screen.findByRole("alertdialog")
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    await within(dialog).findByText(/has 768 dimensions/)
+    await user.click(within(dialog).getByRole("switch"))
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    // the next attempt starts clean: no ticked consent is carried into it
+    await user.click(screen.getByRole("button", { name: "Save and restart" }))
+    dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).queryByRole("switch")).toBeNull()
+    await user.click(within(dialog).getByRole("button", { name: "Save" }))
+    await within(dialog).findByText(/has 768 dimensions/)
+    expect(within(dialog).getByRole("switch")).not.toBeChecked()
+    expect(calls.filter((c) => c.method === "PUT").map((c) => bodyOf(c.init)))
+      .toEqual([{ embed_model: "bge-m3-v2" }, { embed_model: "bge-m3-v2" }])
+  })
+
   it("asks for the key again when the endpoint changes", async () => {
     const user = userEvent.setup()
     mockFetch({ "GET /settings": settings({ chat: { provider: "openai", model: "gpt-x", origin: ".env" },
@@ -377,17 +420,18 @@ describe("Settings page", () => {
   it("links the setup guide (the first-run checklist)", async () => {
     mockFetch({ "GET /settings": settings() })
     renderPage(<SettingsPage />)
-    expect(await screen.findByRole("link", { name: /Setup guide/ })).toHaveAttribute("href", "/setup")
+    expect(await screen.findByRole("link", { name: /Setup guide/ })).toHaveAttribute("href", "/governance?tab=setup")
   })
 
   it("links the service status page", async () => {
     mockFetch({ "GET /settings": settings() })
     renderPage(<SettingsPage />)
-    expect(await screen.findByRole("link", { name: /Open status/ })).toHaveAttribute("href", "/status")
+    expect(await screen.findByRole("link", { name: /Open status/ })).toHaveAttribute("href", "/governance?tab=status")
   })
 
-  it("has a nav entry after Connect", () => {
+  it("sits under the Governance tab, the entry after Agents", () => {
     const paths = NAV.map((n) => n.path)
-    expect(paths.slice(-2)).toEqual(["/connect", "/settings"])
+    expect(paths.slice(-2)).toEqual(["/connect", "/governance"])
+    expect(isCurrent(NAV[NAV.length - 1], "/settings")).toBe(true)
   })
 })

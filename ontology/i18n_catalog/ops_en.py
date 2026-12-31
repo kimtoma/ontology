@@ -162,6 +162,18 @@ MESSAGES: dict[str, str] = {
     ),
     "help.settings.restart.wait": "Wait until the new service answers and report the result.",
     "help.settings.restart.timeout": "Seconds to wait with --wait.",
+    "ops.local_only": (
+        "this command works on this machine's installation only, but a remote server is set "
+        "({server}). Run it on the server host, or drop --server / ONTOLOGY_SERVER "
+        "(a saved login: `onto logout`) to work locally"
+    ),
+    "ops.eval_gate_needs_wait": (
+        "--min-accuracy and --max-fabricated need --wait: without it the run is not checked"
+    ),
+    "ops.eval_revision_mismatch": (
+        "asked for revision {asked} but run {id} scores revision {got}: with publish approval "
+        "off the server always scores the latest revision"
+    ),
     "ops.service_down": ("the service is not running at {url}: start it with `uv run onto up`"),
     "ops.no_snapshot": "no ontology snapshot yet: run `uv run onto build`",
     "ops.more": "{count} more (--json lists all)",

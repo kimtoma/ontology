@@ -65,6 +65,15 @@ export interface Me {
   password_login?: boolean
 }
 
+/* A deliberate sign-out is on its way to `/login`. The cache says "signed out" at once while the
+   navigation is a transition that may render later, so the gate could still see the old page
+   and send it to `/login?next=<that page>`: the next person to sign in would land on the
+   previous user's page. While this is set the gate goes to the bare `/login`; the login page
+   clears it once it shows. */
+let signingOut = false
+export const noteSigningOut = (on: boolean) => { signingOut = on }
+export const isSigningOut = () => signingOut
+
 /** The answer when accounts are off, or when the service has no `/api/auth/me` (older
     versions): no sign-in, everything allowed. */
 export const OFF_ME: Me = {

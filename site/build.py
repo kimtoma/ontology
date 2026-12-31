@@ -2,10 +2,11 @@
 """Build the public product page: `python3 site/build.py` writes site/dist/.
 
 One Korean template (src/index.html) and one dictionary (src/en.json) give two static pages:
-`/` (Korean) and `/en/` (English). Media (screen recordings per language) is copied to
-`/_site/`. Text is translated at build time by exact match of a text node or of an
-aria-label/alt/content attribute; a Korean string left in the English page fails the build
-unless it is listed in KEEP (sample data that really is Korean).
+`/` (Korean) and `/en/` (English), plus domain-level AX discovery files (`llms.txt` and
+`.well-known/mcp`). Media (screen recordings per language) is copied to `/_site/`. Text is
+translated at build time by exact match of a text node or of an aria-label/alt/content
+attribute; a Korean string left in the English page fails the build unless it is listed in
+KEEP (sample data that really is Korean).
 """
 
 from __future__ import annotations
@@ -115,10 +116,151 @@ def translate(page: str, table: dict[str, str]) -> str:
     return "".join(tr.out)
 
 
+def build_jsonld(lang: str) -> str:
+    is_ko = lang == "ko"
+    payload = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Ontology",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "macOS, Linux",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": ORIGIN + ("/" if is_ko else "/en/"),
+        "inLanguage": lang,
+        "description": (
+            "DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다."
+            if is_ko
+            else "Tables and documents become one ontology. People confirm it, answers cite their sources, and accuracy is measured."
+        ),
+        "codeRepository": REPO,
+        "softwareHelp": {
+            "@type": "CreativeWork",
+            "url": GUIDE[lang][0],
+        },
+        "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD",
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def build_llms_txt() -> str:
+    return f"""# Ontology
+
+> Open-source (MIT) organizational knowledge platform that builds one evidence-backed ontology from databases, tables, and documents, with human review, measurable claim verification, and built-in enterprise governance.
+
+- Website (Korean): {ORIGIN}/
+- Website (English): {ORIGIN}/en/
+- Source & Documentation: {REPO}
+- User Guide (EN): {GUIDE["en"][0]}
+- User Guide (KO): {GUIDE["ko"][0]}
+- Web UI: {ORIGIN}/ui/
+- MCP Discovery Manifest: {ORIGIN}/.well-known/mcp
+
+## Built-in Enterprise Capabilities
+
+- **Data Grades (`O/S/C/R`) & Korean PII Detection**: Public, Internal, Confidential, and Restricted tiers with automatic detection for resident IDs, financial accounts, phone numbers, email, names, and addresses. Unconfirmed sources stay Restricted (fail-closed).
+- **Grade-Based Model Routing**: Routes builds, Playground queries, definition drafts, claim checks, and evaluations above `ONTOLOGY_EXTERNAL_MAX_GRADE` strictly to an in-house model (Ollama or OpenAI-compatible). Refuses requests when no allowed model is configured.
+- **HWP / HWPX (`kordoc`) & Korean OCR**: Reads Hancom HWP/HWPX/HWPML, PDF, DOCX, PPTX, Excel, CSV/Parquet/JSON/SQLite, and scanned images via built-in PP-OCRv5 Korean OCR while keeping verbatim sentence-level evidence.
+- **Two-Person Publish Approval & Instant Restore**: New builds wait as candidate revisions until a second owner compares evaluation scores and publishes. Earlier published revisions can be restored immediately by moving the publish pointer.
+- **SSO (OIDC / SAML 2.0), 4-Tier Roles & Air-Gapped Bundle**: Supports OIDC and SAML 2.0 sign-in, four roles (`viewer`, `reviewer`, `editor`, `owner`), per-user grade clearance, PostgreSQL scale-out workers, and offline Linux x86_64 install bundles.
+- **MCP, Agent REST API & Remote `onto` CLI**: External agents (Claude Code, Cursor, Codex, scripts) read the ontology, verify claims, run read-only SPARQL, and submit verbatim-evidenced proposals that people confirm.
+
+## Agent & MCP Surfaces
+
+Bearer token (`Authorization: Bearer aok_...`, issued at `{ORIGIN}/ui/connect` or via `uv run onto agent tokens create <name>`) is required for `/mcp` and `/agent/v1/*`.
+
+- Streamable HTTP MCP (JSON-RPC 2.0, protocol `2025-06-18`): `POST {ORIGIN}/mcp`
+- Agent REST Base: `{ORIGIN}/agent/v1`
+- OpenAPI Specification: `GET {ORIGIN}/agent/v1/openapi.json`
+- Read Tools (`read` scope): `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept`, `verify_claim`, `sparql_query`, `list_exports`
+- Proposal Tools (`propose` scope): `propose_claim`, `report_conflict` (wait in human review inbox; never mutate the ontology directly)
+- Exports: RDF/OWL, GraphML, Ossie, OKF (`GET {ORIGIN}/agent/v1/exports/{{rev}}.zip`)
+
+## Quickstart (`--fast` 2-minute setup)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh \\
+  | bash -s -- --yes --fast --provider claude
+```
+
+- Omit `--fast` for a full live build (~15 min), or pass `--provider codex`.
+- Connect Claude Code via Streamable HTTP MCP:
+
+```bash
+claude mcp add --transport http ontology {ORIGIN}/mcp \\
+  --header "Authorization: Bearer <aok_token>"
+```
+
+- Connect remotely via `onto` CLI:
+
+```bash
+onto login --server {ORIGIN}
+```
+"""
+
+
+def build_mcp_manifest() -> str:
+    manifest = {
+        "name": "ontology",
+        "title": "Ontology Knowledge Platform",
+        "description": (
+            "Evidence-backed organizational ontology built from tables and documents, "
+            "with human review, claim verification, and grade-based governance."
+        ),
+        "homepage": f"{ORIGIN}/",
+        "documentation": f"{ORIGIN}/llms.txt",
+        "repository": REPO,
+        "license": "MIT",
+        "protocolVersion": "2025-06-18",
+        "supportedProtocolVersions": ["2025-06-18", "2025-03-26", "2024-11-05"],
+        "transport": {
+            "type": "streamable-http",
+            "endpoint": f"{ORIGIN}/mcp",
+            "path": "/mcp",
+            "method": "POST",
+            "batchLimit": 20,
+            "sse": False,
+        },
+        "rest": {
+            "baseUrl": f"{ORIGIN}/agent/v1",
+            "path": "/agent/v1",
+            "openapi": f"{ORIGIN}/agent/v1/openapi.json",
+            "openapiPath": "/agent/v1/openapi.json",
+        },
+        "authentication": {
+            "type": "bearer",
+            "header": "Authorization",
+            "scheme": "Bearer",
+            "tokenPrefix": "aok_",
+            "scopes": ["read", "propose"],
+            "tokenManagementUi": f"{ORIGIN}/ui/connect",
+        },
+        "capabilities": {
+            "tools": {"listChanged": False},
+            "readTools": [
+                "list_revisions",
+                "get_ontology_summary",
+                "search_concepts",
+                "get_concept",
+                "verify_claim",
+                "sparql_query",
+                "list_exports",
+            ],
+            "proposeTools": ["propose_claim", "report_conflict"],
+            "exports": ["rdf-owl", "graphml", "ossie", "okf"],
+        },
+    }
+    return json.dumps(manifest, indent=2) + "\n"
+
+
 def fill(page: str, lang: str, marks: dict) -> str:
     other = "en" if lang == "ko" else "ko"
     guide, anchors = GUIDE[lang]
     agent = (SRC / "prompts" / f"agent.{lang}.txt").read_text().strip()
+    mcp = (SRC / "prompts" / f"mcp.{lang}.txt").read_text().strip()
     values = {
         "L": lang,
         "locale": "ko_KR" if lang == "ko" else "en_US",
@@ -126,16 +268,27 @@ def fill(page: str, lang: str, marks: dict) -> str:
         "other": "/en/" if other == "en" else "/",
         "canonical": ORIGIN + ("/" if lang == "ko" else "/en/"),
         "guide": guide,
+        "jsonld": build_jsonld(lang),
         "prompt.claude": html.escape(agent.replace("{{provider}}", "claude"), quote=False),
         "prompt.codex": html.escape(agent.replace("{{provider}}", "codex"), quote=False),
         "prompt.shell": html.escape(
             (SRC / "prompts" / "shell.txt").read_text().strip(), quote=False
         ),
+        "prompt.mcp": html.escape(mcp, quote=False),
         **{f"a.{k}": v for k, v in anchors.items()},
         **{f"marks.{s}": ",".join(str(x) for x in marks[lang][s]) for s in STOPS},
     }
     page = re.sub(r"\{\{([A-Za-z.]+)\}\}", lambda m: values[m.group(1)], page)
     return page
+
+
+def check_no_stray_hangul(en_html: str) -> None:
+    cleaned = en_html
+    for kept in KEEP:
+        cleaned = cleaned.replace(kept, "")
+    stray = sorted(set(re.findall(r"[가-힣][^<>\"'\n]*", cleaned)))
+    if stray:
+        sys.exit("untranslated Hangul in /en/: " + " | ".join(stray))
 
 
 def main() -> None:
@@ -145,14 +298,20 @@ def main() -> None:
     if DIST.exists():
         shutil.rmtree(DIST)
     (DIST / "en").mkdir(parents=True)
+    (DIST / ".well-known").mkdir(parents=True)
     shutil.copytree(MEDIA, DIST / "_site", ignore=shutil.ignore_patterns("marks.json", ".*"))
-    (DIST / "index.html").write_text(fill(template, "ko", marks))
-    (DIST / "en" / "index.html").write_text(fill(translate(template, table), "en", marks))
+    ko_html = fill(template, "ko", marks)
+    en_html = fill(translate(template, table), "en", marks)
+    check_no_stray_hangul(en_html)
+    (DIST / "index.html").write_text(ko_html)
+    (DIST / "en" / "index.html").write_text(en_html)
+    (DIST / "llms.txt").write_text(build_llms_txt())
+    (DIST / ".well-known" / "mcp").write_text(build_mcp_manifest())
     missing = [
         m
         for m in re.findall(
             r'/_site/[^"\s]+',
-            (DIST / "index.html").read_text() + (DIST / "en" / "index.html").read_text(),
+            ko_html + en_html,
         )
         if not (DIST / m.lstrip("/")).exists()
     ]

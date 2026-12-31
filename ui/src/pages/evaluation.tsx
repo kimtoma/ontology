@@ -8,6 +8,10 @@ import { NativeSelect } from "@/components/native-select"
 import { PageHeader } from "@/components/page-header"
 import { ProjectLink } from "@/components/project-link"
 import { RoleNotice } from "@/components/role-notice"
+import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { StatusChip } from "@/components/status-chip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,7 +21,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   keys, useEvalItems, useEvalRun, useEvalRuns, useOntology,
 } from "@/hooks/queries"
@@ -33,6 +37,7 @@ import {
 } from "@/lib/evaluation"
 import { useArchived } from "@/lib/project"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
 type Filter = "all" | "wrong" | "changed"
 const FILTERS: Filter[] = ["all", "wrong", "changed"]
@@ -69,14 +74,12 @@ function Metric({ id, label, tip, value, delta }: {
 }) {
   return (
     <div data-metric={id} className="min-w-0">
-      <TooltipProvider delayDuration={200}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <dt tabIndex={0} className="w-fit cursor-help text-label-12 text-gray-900 focus-visible:focus-ring">{label}</dt>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-64 text-wrap">{tip}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <dt tabIndex={0} className="w-fit cursor-help text-label-12 text-gray-900 focus-visible:focus-ring">{label}</dt>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-64 text-wrap">{tip}</TooltipContent>
+      </Tooltip>
       <dd className="mt-0.5 text-heading-20 tabular-nums">{value}{delta}</dd>
     </div>
   )
@@ -303,6 +306,13 @@ function Results({ detail }: { detail: EvalRunDetail }) {
                           <ChevronRight className={cn("mt-0.5 size-4 shrink-0 transition-transform", expanded && "rotate-90")} aria-hidden />
                           <span className="break-words">{r.claim}</span>
                         </button>
+                        {!r.correct && (
+                          <ProjectLink to={`/playground?mode=verify&q=${encodeURIComponent(r.claim)}`} data-verify-link={r.item_id}
+                                       aria-label={t("eval.row.verify.aria", { claim: r.claim })}
+                                       className="mt-1 ml-5.5 inline-flex rounded-sm text-label-12 text-gray-900 underline-offset-4 hover:text-gray-1000 hover:underline focus-visible:focus-ring">
+                            {t("eval.row.verify")}
+                          </ProjectLink>
+                        )}
                       </TableCell>
                       <TableCell><VerdictBadge verdict={r.expected} /></TableCell>
                       <TableCell>
@@ -381,17 +391,19 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
     onSuccess: () => { toast.success(t("eval.item.added")); setClaim(""); setNote(""); refresh() },
     onError: (e) => e instanceof ApiError && e.code === "duplicate_claim"
       ? toast.error(t("eval.item.duplicate"))
-      : toast.error(t("eval.item.addFailed"), { description: errorMessage(e) }),
+      : toastError(e, t("eval.item.addFailed"), { description: errorMessage(e) }),
   })
+  // the claim waiting for its delete confirmation
+  const [confirm, setConfirm] = useState<EvalItem | null>(null)
   const remove = useMutation({
     mutationFn: (id: string) => api.eval.deleteItem(id),
-    onSuccess: () => { toast.success(t("eval.item.deleted")); refresh() },
-    onError: (e) => toast.error(t("eval.item.deleteFailed"), { description: errorMessage(e) }),
+    onSuccess: () => { setConfirm(null); toast.success(t("eval.item.deleted")); refresh() },
+    onError: (e) => { setConfirm(null); toastError(e, t("eval.item.deleteFailed"), { description: errorMessage(e) }) },
   })
   const sample = useMutation({
     mutationFn: api.eval.sample,
     onSuccess: (r) => { toast.success(t("eval.sample.added", { added: r.added, skipped: r.skipped })); refresh() },
-    onError: (e) => toast.error(t("eval.import.failed"), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("eval.import.failed"), { description: errorMessage(e) }),
   })
   const upload = useMutation({
     mutationFn: async (f: File) => {
@@ -410,7 +422,7 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
       setReport({ result, rows: result.invalid.slice(0, 5).map((x) => t("eval.import.invalidRow", { n: x.index + 1, detail: x.detail })) })
       refresh()
     },
-    onError: (e) => toast.error(t("eval.import.failed"), {
+    onError: (e) => toastError(e, t("eval.import.failed"), {
       description: e instanceof ImportError ? t(`eval.import.err.${e.code}` as MessageKey) : errorMessage(e),
     }),
   })
@@ -500,7 +512,7 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
                 <TableHead>{t("eval.col.claim")}</TableHead>
                 <TableHead>{t("eval.col.expected")}</TableHead>
                 <TableHead>{t("eval.col.note")}</TableHead>
-                {writable && <TableHead className="w-12"><span className="sr-only">{t("eval.item.deleted")}</span></TableHead>}
+                {writable && <TableHead className="w-12"><span className="sr-only">{t("eval.col.actions")}</span></TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -512,7 +524,7 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
                   {writable && (
                     <TableCell>
                       <Button variant="ghost" size="icon" aria-label={t("eval.item.delete", { claim: i.claim })}
-                              disabled={remove.isPending} onClick={() => remove.mutate(i.id)}>
+                              disabled={remove.isPending} onClick={() => setConfirm(i)}>
                         <Trash2 aria-hidden />
                       </Button>
                     </TableCell>
@@ -523,6 +535,23 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
           </Table>
         </div>
       )}
+      <AlertDialog open={!!confirm} onOpenChange={(o) => { if (!o && !remove.isPending) setConfirm(null) }}>
+        <AlertDialogContent id="eval-delete-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("eval.item.delete.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("eval.item.delete.body")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {confirm && <p className="rounded-md bg-background-200 px-3 py-2 text-copy-14 break-words shadow-border">{confirm.claim}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={remove.isPending}>{t("common.cancel")}</AlertDialogCancel>
+            <Button variant="destructive" disabled={remove.isPending} id="btn-eval-delete"
+                    onClick={() => confirm && remove.mutate(confirm.id)}>
+              {remove.isPending && <Loader2 className="animate-spin" aria-hidden />}
+              {t("eval.item.delete.confirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   )
 }
@@ -552,12 +581,12 @@ export default function EvaluationPage() {
       refreshRuns()
       qc.invalidateQueries({ queryKey: keys.evalRun(run.id) })
     },
-    onError: (e) => { toast.error(t("eval.run.failed"), { description: errorMessage(e) }); refreshRuns() },
+    onError: (e) => { toastError(e, t("eval.run.failed"), { description: errorMessage(e) }); refreshRuns() },
   })
   const cancel = useMutation({
     mutationFn: (id: string) => api.eval.cancel(id),
     onSuccess: ({ run }) => { refreshRuns(); qc.invalidateQueries({ queryKey: keys.evalRun(run.id) }) },
-    onError: (e) => toast.error(t("eval.cancel.failed"), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("eval.cancel.failed"), { description: errorMessage(e) }),
   })
 
   const runsLoading = !runs.data

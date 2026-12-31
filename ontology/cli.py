@@ -30,6 +30,8 @@ app.add_typer(review_app, name="review")
 _project_ref: str | None = None
 #: ``--as`` / ``ONTOLOGY_AS``: whom the audit log attributes the command to.
 _as_ref: str | None = None
+#: ``--server`` / ``ONTOLOGY_SERVER``: remote Ontology server URL (None = local or cli.json).
+_server_ref: str | None = None
 
 
 @app.callback()
@@ -49,10 +51,18 @@ def main(
         metavar="EMAIL",
         help=msg("help.opt.as"),
     ),
+    server: str = typer.Option(
+        None,
+        "--server",
+        envvar="ONTOLOGY_SERVER",
+        metavar="URL",
+        help="Remote Ontology server URL (overrides ~/.config/ontology/cli.json).",
+    ),
 ) -> None:
-    global _project_ref, _as_ref
+    global _project_ref, _as_ref, _server_ref
     _project_ref = (project or "").strip() or None
     _as_ref = (as_user or "").strip().lower() or None
+    _server_ref = (server or "").strip() or None
 
 
 def _project() -> str | None:
@@ -63,6 +73,22 @@ def _project() -> str | None:
 def _as_user() -> str | None:
     """``--as``: the user (email) the CLI's audit entries are attributed to (None = ``cli``)."""
     return _as_ref
+
+
+def _server() -> str | None:
+    """``--server`` / ``ONTOLOGY_SERVER``: explicit remote Ontology server URL."""
+    return _server_ref
+
+
+def _local_only() -> None:
+    """Refuse a command that works on this machine's installation (its store, sources or
+    ``.env``) while a remote server is set by ``--server``, ``ONTOLOGY_SERVER`` or a saved
+    ``onto login``: running it here would change the local installation, not that server."""
+    from ontology import cli_ops
+
+    target = cli_ops.remote_target()
+    if target is not None:
+        cli_ops._error("local_only", msg("ops.local_only", server=target[0]), 2)
 
 
 def _settings():
@@ -105,13 +131,35 @@ def version() -> None:
 @app.command(help=msg("help.doctor"))
 def doctor(
     skip_models: bool = typer.Option(False, "--skip-models", help=msg("help.doctor.skip_models")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
 ) -> None:
     """Check Postgres, pgvector, migrations, model endpoints and ports."""
+    import json
+
     from ontology.doctor import exit_code, format_checks, run_checks
 
     checks = run_checks(_settings(), skip_models=skip_models)
-    typer.echo(format_checks(checks))
-    raise typer.Exit(code=exit_code(checks))
+    code = exit_code(checks)
+    if as_json:
+        statuses = {c.status for c in checks}
+        overall = "fail" if "FAIL" in statuses else ("warn" if "WARN" in statuses else "ok")
+        payload = {
+            "status": overall,
+            "ok": code == 0,
+            "checks": [
+                {
+                    "name": c.name,
+                    "status": c.status,
+                    "detail": c.detail,
+                    "remedy": localized_remedy(c.remedy) if c.remedy else "",
+                }
+                for c in checks
+            ],
+        }
+        typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        typer.echo(format_checks(checks))
+    raise typer.Exit(code=code)
 
 
 @app.command()
@@ -617,6 +665,7 @@ def source_add(
     recursive: bool = typer.Option(False, "--recursive", help="Scan directories recursively."),
 ) -> None:
     """Register a source (nothing is loaded until `onto build`)."""
+    _local_only()
     from pathlib import Path
 
     from ontology.structured import pipeline
@@ -667,6 +716,7 @@ def source_add(
 @source_app.command("list")
 def source_list() -> None:
     """List registered sources."""
+    _local_only()
     from ontology.structured import pipeline
 
     settings = _settings()
@@ -733,6 +783,7 @@ def source_rm(
     Waits for the ingested graph to be deleted before dropping the database, so the
     teardown never runs against a database that is already gone.
     """
+    _local_only()
     from ontology.structured.remove import RemoveError, remove_source
 
     settings = _settings()
@@ -842,6 +893,7 @@ def build(
     register -> ingest -> compile), documents (read -> extract -> consolidate), align to
     the structured Terms, merge, snapshot. With ONTOLOGY_RUN_MODE=queue the build is queued
     for `onto worker` and followed until it ends (--local: run it here)."""
+    _local_only()
     import contextlib
     import time
 
@@ -908,6 +960,7 @@ def apply_decisions(
     snapshot, without any model call (needs `onto up` for the structured Terms).
     With nothing pending it writes no revision (exit 0), so a scheduled
     `onto build --resume && onto apply` adds no empty revisions."""
+    _local_only()
     import time
 
     from ontology.engine import jobs
@@ -970,6 +1023,7 @@ def review_list(
     as_json: bool = typer.Option(False, "--json", help="Print the items as JSON."),
 ) -> None:
     """List the review items (pending ones by default), one page at a time."""
+    _local_only()
     import json
 
     from ontology.web.review import CATEGORIES, STATUSES
@@ -1144,6 +1198,7 @@ def review_accept(
 ) -> None:
     """Accept an alignment proposal, an axiom, a rejected alias or, with --text, the
     definition of a concept that has none."""
+    _local_only()
     _decide(item_id, "accept", relation, term, note, text)
 
 
@@ -1157,6 +1212,7 @@ def review_reject(
 ) -> None:
     """Reject an alignment or a fold (the concept stays or becomes its own class; apply takes
     its synonyms off the Term) or keep an alias off its Term."""
+    _local_only()
     _decide(item_id, "reject", None, None, note)
 
 
@@ -1166,12 +1222,14 @@ def review_acknowledge(
     note: str = typer.Option("", "--note"),
 ) -> None:
     """Acknowledge an unaligned concept (it stays its own class)."""
+    _local_only()
     _decide(item_id, "acknowledge", None, None, note)
 
 
 @review_app.command("undo")
 def review_undo(item_id: str = typer.Argument(...)) -> None:
     """Remove the decision on an item (the align judge decides again)."""
+    _local_only()
     from ontology.web.review import ReviewError, undo_item
 
     settings = _settings()
@@ -1291,6 +1349,7 @@ def export(
     """Write an ontology snapshot (default: the latest) as ontology.ttl, ontology.jsonld,
     ontology.graphml, an Apache Ossie bundle (ossie/) and an OKF bundle (okf/), plus
     report.md and the structured sources' upstream exports."""
+    _local_only()
     import time
     from pathlib import Path
 
@@ -1680,6 +1739,7 @@ def init(
 ) -> None:
     """Set everything up step by step: Postgres, chat provider, embeddings, documents,
     .env, `setup`, the services and the quickstart sample. Safe to run again."""
+    _local_only()
     import os
     from pathlib import Path
 
@@ -2011,6 +2071,7 @@ def tools_prune_connections(
 ) -> None:
     """Delete upstream connections whose ontology_src_* database is gone (one of them
     makes every ingest time out). Live connections no source owns need --include-unowned."""
+    _local_only()
     import psycopg
 
     from ontology.engine.client import BackendClient, BackendError, BackendUnavailable
@@ -2098,6 +2159,7 @@ def demo(
 ) -> None:
     """Run the whole pipeline on a sample set: start the services, register the sample
     sources, build, export and open the web UI."""
+    _local_only()
     import time
 
     import click
@@ -2186,6 +2248,7 @@ def demo(
 @provider_app.command("status", help=msg("help.provider.status"))
 def provider_status() -> None:
     """Every chat provider: available, logged in, model, last test, and what to do."""
+    _local_only()
     from ontology import onboarding
     from ontology.config import CHAT_PROVIDERS
     from ontology.web.providers import probe
@@ -2223,6 +2286,7 @@ def provider_test(
     provider: str = typer.Option(None, "--provider", help=msg("help.provider.test.provider")),
 ) -> None:
     """One structured test call ("pong") through the chat router."""
+    _local_only()
     from ontology.web.providers import probe
 
     settings = _settings()
@@ -2273,6 +2337,7 @@ def provider_use(
     ),
 ) -> None:
     """Switch the chat provider in .env (comments and other lines are kept)."""
+    _local_only()
     import re
 
     from ontology import onboarding

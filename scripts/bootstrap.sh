@@ -3,8 +3,8 @@
 # a model provider, build the quickstart sample set and print the web UI URL.
 #
 # Usage: scripts/bootstrap.sh [--dir PATH] [--provider claude|codex|ollama|openai]
-#                             [--set quickstart|hanbit] [--no-demo] [--yes] [--dry-run]
-#                             [--lang en|ko]
+#                             [--set quickstart|hanbit] [--fast] [--no-demo] [--yes]
+#                             [--dry-run] [--lang en|ko]
 #   curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh \
 #     | bash -s -- --yes --provider claude
 #
@@ -18,7 +18,7 @@
 #                    then the services; the demo step below builds the sample set)
 #                    (+ ONTOLOGY_PORT / BACKEND_PORT from the shell saved into .env)
 #                    (+ ONTOLOGY_CLAUDE_BIN when claude was found outside PATH)
-#   5 demo           uv run onto demo --set S --no-open --replace   (unless --no-demo)
+#   5 demo           uv run onto demo --set S --no-open --replace [--fast]   (unless --no-demo)
 #   6 done           print the UI URL and the next steps
 #
 # Exit codes:
@@ -46,6 +46,7 @@ Usage: bootstrap.sh [options]
                        when run inside one, else ./ontology)
   --provider NAME      chat provider: claude (default) | codex | ollama | openai
   --set NAME           sample set for the demo: quickstart (default) | hanbit
+  --fast               pass --fast to `onto demo` (replay recorded sample LLM answers)
   --no-demo            stop after `onto init` (services up, no sample build)
   --yes                non-interactive: install uv if missing, accept init's defaults,
                        replace sample sources of the same name (required without a terminal)
@@ -183,7 +184,7 @@ main() {
   local UV_INSTALLER="https://astral.sh/uv/install.sh"
   DIR=""
   DRY=0
-  local PROVIDER="claude" SET="quickstart" DEMO=1 YES=0
+  local PROVIDER="claude" SET="quickstart" DEMO=1 YES=0 FAST=0
   local LANG_CHOICE="${ONTOLOGY_LANG:-}" REPO_URL="$DEFAULT_REPO"
   # the claude CLI path when the app's own PATH lookup would not find it (saved in .env)
   local CLAUDE_BIN_SAVE=""
@@ -211,6 +212,7 @@ main() {
         REPO_URL="$2"; shift 2 ;;
       --repo=*) REPO_URL="${1#*=}"; shift ;;
       --no-demo) DEMO=0; shift ;;
+      --fast) FAST=1; shift ;;
       --yes|-y) YES=1; shift ;;
       --dry-run) DRY=1; shift ;;
       -h|--help) usage; exit 0 ;;
@@ -517,11 +519,15 @@ if env.changes():
   # --- 5. Demo ----------------------------------------------------------------------------
   if [ "$DEMO" -eq 1 ]; then
     step 5 "build the $SET sample set (onto demo)"
+    local demo_args
+    demo_args=(--set "$SET" --no-open)
     if [ "$YES" -eq 1 ]; then
-      run_in_dir "sample set built and exported" uv run onto demo --set "$SET" --no-open --replace
-    else
-      run_in_dir "sample set built and exported" uv run onto demo --set "$SET" --no-open
+      demo_args=( "${demo_args[@]}" --replace )
     fi
+    if [ "$FAST" -eq 1 ]; then
+      demo_args=( "${demo_args[@]}" --fast )
+    fi
+    run_in_dir "sample set built and exported" uv run onto demo "${demo_args[@]}"
   else
     step 5 "demo skipped (--no-demo)"
   fi

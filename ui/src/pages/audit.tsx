@@ -5,49 +5,64 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Loader2, ScrollText } from "lucide-react"
 import { useState, type FormEvent } from "react"
+import { useSearchParams } from "react-router"
 
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { NativeSelect } from "@/components/native-select"
 import { PageHeader } from "@/components/page-header"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { keys } from "@/hooks/queries"
 import { fmtDate, useT } from "@/i18n"
 import { AUDIT_PAGE_SIZE, auditActionLabel, authApi, detailSummary, useCan, type AuditEntry } from "@/lib/auth"
 import { projectName, useProject } from "@/lib/project"
+import { cn } from "@/lib/utils"
 import { UsersTabs } from "@/pages/users"
 
+/** The `user` filter that lists every agent token's entries (the service matches the prefix). */
+const AGENT_PREFIX = "agent:"
+
 function EntryRow({ e, showProject }: { e: AuditEntry; showProject: boolean }) {
-  const t = useT()
   const detail = detailSummary(e.detail)
-  const cols = showProject
-    ? "md:grid-cols-[10rem_minmax(0,1.2fr)_9rem_minmax(0,1fr)_6rem_minmax(0,1.4fr)]"
-    : "md:grid-cols-[10rem_minmax(0,1.2fr)_9rem_minmax(0,1fr)_minmax(0,1.4fr)]"
   return (
-    <li data-audit={e.id} className={`grid gap-1 rounded-lg border p-3 text-sm md:items-baseline md:gap-3 md:rounded-none
-                                      md:border-0 md:border-t md:px-1 md:py-2 ${cols}`}>
-      <time dateTime={e.at} className="text-xs text-muted-foreground tabular-nums">{fmtDate(e.at)}</time>
-      <span className="truncate" title={e.actor}><span className="sr-only">{t("audit.col.actor")}: </span>{e.actor}</span>
-      <span><Badge variant="outline" className="font-mono text-[11px]">{e.action}</Badge></span>
-      <span className="truncate text-muted-foreground" title={e.target}>
-        <span className="sr-only">{t("audit.col.target")}: </span>{e.target || "—"}
-      </span>
-      {showProject && <span className="truncate text-label-12-mono text-muted-foreground">{e.project ?? "—"}</span>}
-      <span className="min-w-0 break-words text-xs text-muted-foreground" title={detail}>{detail || "—"}</span>
-    </li>
+    <TableRow data-audit={e.id} className="align-baseline">
+      <TableCell className="whitespace-nowrap text-xs text-gray-900 tabular-nums">
+        <time dateTime={e.at}>{fmtDate(e.at)}</time>
+      </TableCell>
+      <TableCell className="max-w-[16rem] truncate" title={e.actor}>
+        <span className={e.actor.startsWith(AGENT_PREFIX) ? "font-mono text-[13px]" : undefined}>{e.actor}</span>
+      </TableCell>
+      <TableCell><span className="font-mono text-[12px] text-gray-1000">{e.action}</span></TableCell>
+      <TableCell className="max-w-[14rem] truncate text-gray-900" title={e.target}>{e.target || "—"}</TableCell>
+      {showProject && <TableCell className="text-label-12-mono text-gray-900">{e.project ?? "—"}</TableCell>}
+      <TableCell className="min-w-[10rem] whitespace-normal break-words text-xs text-gray-900" title={detail}>{detail || "—"}</TableCell>
+    </TableRow>
   )
 }
 
-/** The audit table of *project* (null: the whole installation). */
+/** The audit table of *project* (null: the whole installation). The `?user=` search parameter
+    pre-fills the user filter (the Connect page links a token's id as `user=agent:tok_…`). */
 export function AuditLog({ project }: { project: string | null }) {
   const t = useT()
+  const [params, setParams] = useSearchParams()
+  const user = (params.get("user") ?? "").trim()
   const [action, setAction] = useState("")
-  const [userText, setUserText] = useState("")
-  const [user, setUser] = useState("")
+  const [userText, setUserText] = useState(user)
+  // a link to another `?user=` while the log is open (a token id on Connect) refills the field
+  const [seen, setSeen] = useState(user)
+  if (seen !== user) { setSeen(user); setUserText(user) }
+  const setUser = (value: string) => {
+    setUserText(value)
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (value) next.set("user", value); else next.delete("user")
+      return next
+    }, { replace: true })
+  }
   const query = { project, action, user }
   const pages = useInfiniteQuery({
     queryKey: keys.audit(query),
@@ -60,10 +75,24 @@ export function AuditLog({ project }: { project: string | null }) {
   const entries = pages.data?.pages.flatMap((p) => p.entries) ?? []
   const showProject = project === null
   const apply = (e: FormEvent) => { e.preventDefault(); setUser(userText.trim()) }
-  const clear = () => { setAction(""); setUser(""); setUserText("") }
+  const clear = () => { setAction(""); setUser("") }
+  const agents = user.startsWith(AGENT_PREFIX)
+  const chips: { id: string; label: string; on: boolean; pick: () => void }[] = [
+    { id: "all", label: t("audit.chip.all"), on: !user, pick: () => setUser("") },
+    { id: "agents", label: t("audit.chip.agents"), on: agents, pick: () => setUser(AGENT_PREFIX) },
+  ]
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <form onSubmit={apply} className="grid gap-3 sm:flex sm:flex-wrap sm:items-end" id="audit-filters">
+        <div role="group" aria-label={t("audit.chip.label")} className="flex h-10 items-center gap-1" id="audit-chips">
+          {chips.map((c) => (
+            <button key={c.id} type="button" aria-pressed={c.on} data-chip={c.id} onClick={c.pick}
+                    className={cn("h-8 rounded-md px-2.5 text-button-14 outline-none transition-colors focus-visible:focus-ring",
+                                  c.on ? "bg-gray-1000 text-background-100" : "text-gray-900 hover:bg-gray-100 hover:text-gray-1000")}>
+              {c.label}
+            </button>
+          ))}
+        </div>
         <div className="grid gap-2 sm:w-56">
           <Label htmlFor="audit-action">{t("audit.filter.action")}</Label>
           <NativeSelect id="audit-action" value={action} onChange={(e) => setAction(e.target.value)}>
@@ -87,16 +116,21 @@ export function AuditLog({ project }: { project: string | null }) {
             : !entries.length ? <EmptyState icon={ScrollText} title={t("audit.empty")} />
             : (
               <>
-                <div aria-hidden className={`hidden gap-3 px-1 pb-2 text-xs text-muted-foreground md:grid ${showProject
-                  ? "md:grid-cols-[10rem_minmax(0,1.2fr)_9rem_minmax(0,1fr)_6rem_minmax(0,1.4fr)]"
-                  : "md:grid-cols-[10rem_minmax(0,1.2fr)_9rem_minmax(0,1fr)_minmax(0,1.4fr)]"}`}>
-                  <span>{t("audit.col.time")}</span><span>{t("audit.col.actor")}</span><span>{t("audit.col.action")}</span>
-                  <span>{t("audit.col.target")}</span>{showProject && <span>{t("audit.col.project")}</span>}
-                  <span>{t("audit.col.detail")}</span>
-                </div>
-                <ul className="grid gap-2 md:gap-0" aria-label={t("audit.title")}>
-                  {entries.map((e) => <EntryRow key={e.id} e={e} showProject={showProject} />)}
-                </ul>
+                <Table aria-label={t("audit.title")}>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead scope="col">{t("audit.col.time")}</TableHead>
+                      <TableHead scope="col">{t("audit.col.actor")}</TableHead>
+                      <TableHead scope="col">{t("audit.col.action")}</TableHead>
+                      <TableHead scope="col">{t("audit.col.target")}</TableHead>
+                      {showProject && <TableHead scope="col">{t("audit.col.project")}</TableHead>}
+                      <TableHead scope="col">{t("audit.col.detail")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {entries.map((e) => <EntryRow key={e.id} e={e} showProject={showProject} />)}
+                  </TableBody>
+                </Table>
                 <div className="mt-3 flex justify-center">
                   {pages.hasNextPage ? (
                     <Button variant="outline" size="sm" id="btn-audit-more" disabled={pages.isFetchingNextPage}
@@ -104,7 +138,7 @@ export function AuditLog({ project }: { project: string | null }) {
                       {pages.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden />}
                       {t("audit.more")}
                     </Button>
-                  ) : <p className="text-xs text-muted-foreground" id="audit-end">{t("audit.end")}</p>}
+                  ) : <p className="text-xs text-gray-900" id="audit-end">{t("audit.end")}</p>}
                 </div>
               </>
             )}

@@ -75,6 +75,10 @@ export function formFrom(s: SettingsState): SettingsForm {
   }
 }
 
+export function usesOpenai(f: Pick<SettingsForm, "chatProvider" | "embedProvider">): boolean {
+  return f.chatProvider === "openai" || f.embedProvider === "openai"
+}
+
 /** The body for test/PUT: only the fields that differ from the saved settings. */
 export function changeOf(s: SettingsState, f: SettingsForm): SettingsChange {
   const out: SettingsChange = {}
@@ -84,10 +88,14 @@ export function changeOf(s: SettingsState, f: SettingsForm): SettingsChange {
   if (f.embedProvider !== s.embed.provider) out.embed_provider = f.embedProvider
   const embedModel = f.embedModels[f.embedProvider].trim()
   if (embedModel !== savedEmbedModels(s)[f.embedProvider]) out.embed_model = embedModel
-  const url = f.baseUrl.trim().replace(/\/+$/, "")
-  if (url !== s.openai.base_url) out.openai_base_url = url
-  if (f.apiKey.trim()) out.api_key = f.apiKey.trim()
-  else if (f.clearKey && s.openai.api_key_set) out.clear_api_key = true
+  // the OpenAI address and key are only on the form while a provider uses them: what was typed
+  // there before switching away is hidden, so it is neither a change nor sent
+  if (usesOpenai(f)) {
+    const url = f.baseUrl.trim().replace(/\/+$/, "")
+    if (url !== s.openai.base_url) out.openai_base_url = url
+    if (f.apiKey.trim()) out.api_key = f.apiKey.trim()
+    else if (f.clearKey && s.openai.api_key_set) out.clear_api_key = true
+  }
   if (f.externalMaxGrade !== s.routing.external_max_grade) out.external_max_grade = f.externalMaxGrade
   const internalModel = f.internalModel.trim()
   if (internalModel !== s.routing.internal_chat_model) out.internal_chat_model = internalModel
@@ -106,7 +114,6 @@ export const internalKeyElsewhere = (s: SettingsState, f: SettingsForm) =>
   s.routing.internal_api_key_set && !f.clearInternalKey && !f.internalKey.trim()
   && f.internalBaseUrl.trim().replace(/\/+$/, "") !== s.routing.internal_base_url
 
-export const usesOpenai = (f: SettingsForm) => f.chatProvider === "openai" || f.embedProvider === "openai"
 
 /** Read-only: set by the service's shell, or every setting is managed by a shared deployment. */
 export const isLocked = (s: SettingsState, key: string) => !!s.managed || s.locked_keys.includes(key)
@@ -159,6 +166,16 @@ export interface WaitOptions {
   sleep?: (ms: number) => Promise<void>
   now?: () => number
   onTick?: (elapsedMs: number) => void
+  /** Stops the polling (the page went away): the promise then rejects with RestartAborted. */
+  signal?: AbortSignal
+}
+
+/** The wait was abandoned through `WaitOptions.signal`; nothing is known about the restart. */
+export class RestartAborted extends Error {
+  constructor() {
+    super("restart wait aborted")
+    this.name = "RestartAborted"
+  }
 }
 
 /** Poll until the restart *id* is over: `/health/live` answers again, then the (new) service
@@ -167,22 +184,25 @@ export interface WaitOptions {
 export async function waitForRestart(id: string, previousPid: number, opts: WaitOptions = {}): Promise<RestartState> {
   const {
     timeoutMs = 240_000, intervalMs = 1_500,
-    sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), onTick,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), onTick, signal,
   } = opts
   const start = now()
   let last: RestartState | null = null
   while (now() - start < timeoutMs) {
     await sleep(intervalMs)
+    if (signal?.aborted) throw new RestartAborted()
     onTick?.(now() - start)
     try {
-      const live = await fetch("/health/live", { cache: "no-store" })
+      const live = await fetch("/health/live", { cache: "no-store", signal })
       if (!live.ok) continue
       const st = await api.restartState(id)
+      if (signal?.aborted) throw new RestartAborted()
       last = st
       if (st.state === "failed") return st
       if (st.state === "done" && st.service_pid !== previousPid) return st
     } catch (err) {
       // the service is down while it restarts; a 404 means the record is gone (another home)
+      if (err instanceof RestartAborted || signal?.aborted) throw new RestartAborted()
       if (err instanceof ApiError && err.status === 404) throw err
     }
   }

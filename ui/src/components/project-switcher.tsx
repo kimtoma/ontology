@@ -1,7 +1,8 @@
 /* The project switcher at the top of the sidebar: the current project, the other projects
-   (archived ones greyed under a separator), "New project" and "All projects". */
+   (archived ones greyed under a separator), "New project" and "All projects". Members and the
+   audit log live in Governance, not here. */
 
-import { Archive, Check, ChevronsUpDown, FolderKanban, Lock, Plus, ScrollText, Users } from "lucide-react"
+import { Archive, Check, ChevronsUpDown, FolderKanban, Lock, Plus } from "lucide-react"
 import { useState } from "react"
 import { useLocation, useNavigate } from "react-router"
 
@@ -14,7 +15,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/c
 import { useProjects } from "@/hooks/queries"
 import { useT, type MessageKey } from "@/i18n"
 import type { Project } from "@/lib/api"
-import { useAccounts, useCan } from "@/lib/auth"
+import { useCan } from "@/lib/auth"
 import { pagePathname, projectName, projectPath, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
 
@@ -37,17 +38,14 @@ export function ProjectSwitcher() {
   const { pathname } = useLocation()
   const { isMobile, setOpenMobile } = useSidebar()
   const [creating, setCreating] = useState(false)
-  const accounts = useAccounts()
   const canCreate = useCan("project.create")
-  const canMembers = useCan("members.manage") && accounts && !!scope?.project
-  const canAudit = useCan("audit.read") && accounts && !!scope?.project
   const list = projects.data?.projects ?? []
   const current = scope?.project ?? list.find((p) => p.slug === scope?.slug) ?? null
   const name = projectName(current, scope?.slug ?? "")
   const page = pagePathname(pathname)
   const go = (to: string) => { if (isMobile) setOpenMobile(false); navigate(to) }
-  // the same page in the other project (the projects page itself opens the project's home)
-  const open = (p: Project) => go(projectPath(p.slug, page.startsWith("/projects") ? "/" : page))
+  // the same page in the other project (installation pages open the project's home)
+  const open = (p: Project) => go(projectPath(p.slug, page.startsWith("/projects") || page.startsWith("/users") ? "/" : page))
   const active = list.filter((p) => !p.archived)
   const archived = list.filter((p) => p.archived)
   const item = (p: Project) => (
@@ -94,16 +92,6 @@ export function ProjectSwitcher() {
                 </>
               )}
               <DropdownMenuSeparator />
-              {canMembers && (
-                <DropdownMenuItem onSelect={() => go(projectPath(scope!.slug, "/members"))} id="project-menu-members">
-                  <Users aria-hidden /> {t("nav.members")}
-                </DropdownMenuItem>
-              )}
-              {canAudit && (
-                <DropdownMenuItem onSelect={() => go(projectPath(scope!.slug, "/audit"))} id="project-menu-audit">
-                  <ScrollText aria-hidden /> {t("nav.audit")}
-                </DropdownMenuItem>
-              )}
               {canCreate && (
                 <DropdownMenuItem onSelect={() => setCreating(true)} id="project-menu-new">
                   <Plus aria-hidden /> {t("projects.new")}

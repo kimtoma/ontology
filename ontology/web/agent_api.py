@@ -433,10 +433,25 @@ _REQUIRED = {
 #: tools that change data (``agent/tools`` lists them; their calls are audited)
 WRITE_TOOLS = frozenset({"propose_claim", "report_conflict"})
 
+#: MCP 2025-06-18 tool annotations
+_READ_ANNOTATIONS: dict[str, bool] = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+_PROPOSE_ANNOTATIONS: dict[str, bool] = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": name,
         "description": description,
+        "annotations": dict(_PROPOSE_ANNOTATIONS if name in WRITE_TOOLS else _READ_ANNOTATIONS),
         "inputSchema": {
             "type": "object",
             "properties": props,
@@ -446,6 +461,30 @@ TOOLS: list[dict[str, Any]] = [
     }
     for name, description, props, _ in TOOL_SPECS
 ]
+
+
+def tools_for_token(token: AgentToken) -> list[dict[str, Any]]:
+    """The MCP tools visible to *token*: write tools require the ``propose`` scope."""
+    if write_mode(token.scopes) is not None:
+        return TOOLS
+    return [t for t in TOOLS if t["name"] not in WRITE_TOOLS]
+
+
+def tool_catalog() -> list[dict[str, Any]]:
+    """Full tool catalog entries for ``GET /api/agent/tools`` (UI Connect page & sandbox)."""
+    return [
+        {
+            "name": t["name"],
+            "description": t["description"],
+            "scope": "propose" if t["name"] in WRITE_TOOLS else "read",
+            "rate_weight": TOOL_WEIGHTS.get(t["name"], 1),
+            "annotations": t["annotations"],
+            "inputSchema": t["inputSchema"],
+        }
+        for t in TOOLS
+    ]
+
+
 _MODELS: dict[str, type[_Args]] = {name: model for name, _, _, model in TOOL_SPECS}
 
 
@@ -1081,7 +1120,7 @@ def build_router(service: AgentService) -> APIRouter:
         elif method == "ping":
             res = {}
         elif method == "tools/list":
-            res = {"tools": TOOLS}
+            res = {"tools": tools_for_token(token)}
         elif method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or name not in _MODELS:
@@ -1256,10 +1295,7 @@ def build_router(service: AgentService) -> APIRouter:
             )
 
     @router.get(f"{REST_PREFIX}/openapi.json", include_in_schema=False)
-    async def rest_openapi(request: Request) -> Response:
-        token = await gate(request)
-        if isinstance(token, Response):
-            return token
+    async def rest_openapi() -> Response:
         return JSONResponse(openapi_schema())
 
     return router
@@ -1271,23 +1307,46 @@ def openapi_schema() -> dict[str, Any]:
     def param(name: str, where: str, schema: dict[str, Any], **kw: Any) -> dict[str, Any]:
         return {"name": name, "in": where, "schema": schema, **kw}
 
+    def ref(name: str) -> dict[str, str]:
+        return {"$ref": f"#/components/schemas/{name}"}
+
     revision = param("revision", "query", {"type": "integer", "minimum": 1})
+    err_content = {"application/json": {"schema": ref("ErrorResponse")}}
     errors = {
-        "401": {"description": "Missing, invalid, revoked or expired token."},
+        "401": {
+            "description": "Missing, invalid, revoked or expired token.",
+            "content": err_content,
+        },
         "403": {
             "description": "revision_pinned: the token serves another revision; "
-            "scope_required, forbidden: the propose tools' refusals."
+            "scope_required, forbidden: the propose tools' refusals.",
+            "content": err_content,
         },
-        "404": {"description": "Unknown revision or concept, or no snapshot yet."},
-        "429": {"description": "Rate limit; see Retry-After."},
+        "404": {
+            "description": "Unknown revision or concept, or no snapshot yet.",
+            "content": err_content,
+        },
+        "429": {
+            "description": "Rate limit; see Retry-After.",
+            "content": err_content,
+        },
     }
 
-    def op(summary: str, params: list[dict[str, Any]] | None = None, **extra: Any) -> Any:
+    def op(
+        summary: str,
+        params: list[dict[str, Any]] | None = None,
+        *,
+        response_schema: str = "TrustEnvelope",
+        **extra: Any,
+    ) -> Any:
         return {
             "summary": summary,
             "parameters": params or [],
             "responses": {
-                "200": {"description": "OK (JSON with `revision` and `basis`)"},
+                "200": {
+                    "description": "OK (JSON with `revision` and `basis`)",
+                    "content": {"application/json": {"schema": ref(response_schema)}},
+                },
                 **errors,
             },
             **extra,
@@ -1295,15 +1354,261 @@ def openapi_schema() -> dict[str, Any]:
 
     tools = {t["name"]: t for t in TOOLS}
 
+    schemas: dict[str, Any] = {
+        "ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "error": {"type": "string"},
+                "detail": {"type": "string"},
+            },
+            "required": ["error", "detail"],
+        },
+        "TrustStatus": {
+            "type": "string",
+            "enum": ["confirmed", "table", "model_verified", "model_unverified"],
+            "description": "Verification status of a concept or cited evidence.",
+        },
+        "Basis": {
+            "type": "object",
+            "description": "Evidence freshness envelope attached to every agent response.",
+            "properties": {
+                "revision": {"type": ["integer", "null"], "minimum": 1},
+                "revision_created_at": {"type": ["string", "null"], "format": "date-time"},
+                "stale_sources": {"type": ["array", "null"], "items": {"type": "string"}},
+                "stale": {"type": ["boolean", "null"]},
+                "basis_error": {"type": "string"},
+            },
+            "required": ["revision", "revision_created_at", "stale_sources", "stale"],
+        },
+        "TrustEnvelope": {
+            "type": "object",
+            "description": "Trust envelope carried by every JSON response: revision and freshness basis.",
+            "properties": {
+                "revision": {"type": ["integer", "null"], "minimum": 1},
+                "basis": ref("Basis"),
+            },
+            "required": ["revision", "basis"],
+        },
+        "EvidenceEntry": {
+            "type": "object",
+            "properties": {
+                "quote": {"type": "string"},
+                "verified": {"type": "boolean"},
+                "page": {"type": ["integer", "null"]},
+                "document": {"type": "string"},
+                "path": {"type": "string"},
+                "sha256": {"type": "string"},
+            },
+            "required": ["quote", "verified", "document", "sha256"],
+        },
+        "ConceptHit": {
+            "type": "object",
+            "description": "Concept summary returned by search_concepts.",
+            "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "kind": {"type": "string"},
+                "origin": {"type": "string", "enum": ["structured", "document", "aligned"]},
+                "source": {"type": ["string", "null"]},
+                "synonyms": {"type": "array", "items": {"type": "string"}},
+                "definition": {"type": ["string", "null"]},
+                "evidence_count": {"type": "integer", "minimum": 0},
+                "status": ref("TrustStatus"),
+                "evidence": {"type": "array", "items": ref("EvidenceEntry")},
+            },
+            "required": ["id", "name", "kind", "origin", "status"],
+        },
+        "ConceptSearchResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {
+                        "items": {"type": "array", "items": ref("ConceptHit")},
+                        "total": {"type": "integer", "minimum": 0},
+                    },
+                    "required": ["items", "total"],
+                },
+            ]
+        },
+        "ConceptDetail": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "name": {"type": "string"},
+                        "kind": {"type": "string"},
+                        "origin": {"type": "string"},
+                        "source": {"type": ["string", "null"]},
+                        "definition": {"type": ["string", "null"]},
+                        "synonyms": {"type": "array", "items": {"type": "string"}},
+                        "status": ref("TrustStatus"),
+                        "relations": {"type": "array", "items": {"type": "object"}},
+                        "evidence": {"type": "array", "items": ref("EvidenceEntry")},
+                        "alignments": {"type": "array", "items": {"type": "object"}},
+                        "decisions": {"type": "array", "items": {"type": "object"}},
+                        "pending_proposals": {"type": "integer", "minimum": 0},
+                        "open_conflicts": {"type": "integer", "minimum": 0},
+                    },
+                    "required": ["id", "name", "kind", "origin", "status"],
+                },
+            ]
+        },
+        "Citation": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "concept": {"type": "string"},
+                "quote": {"type": "string"},
+                "document": {"type": "string"},
+                "sha256": {"type": "string"},
+                "page": {"type": ["integer", "null"]},
+                "verified": {"type": "boolean"},
+                "status": ref("TrustStatus"),
+            },
+            "required": ["id", "concept", "quote", "document", "sha256", "verified", "status"],
+        },
+        "VerifyResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "description": "Fail-closed claim verification verdict with verbatim citations.",
+                    "properties": {
+                        "verdict": {
+                            "type": "string",
+                            "enum": ["supported", "contradicted", "not_found", "stale"],
+                        },
+                        "explanation": {"type": "string"},
+                        "citations": {"type": "array", "items": ref("Citation")},
+                        "concepts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "label": {"type": "string"},
+                                    "status": ref("TrustStatus"),
+                                },
+                                "required": ["id", "label", "status"],
+                            },
+                        },
+                        "retrieved": {
+                            "type": "object",
+                            "properties": {
+                                "concepts": {"type": "integer", "minimum": 0},
+                                "relations": {"type": "integer", "minimum": 0},
+                                "evidence": {"type": "integer", "minimum": 0},
+                            },
+                            "required": ["concepts", "relations", "evidence"],
+                        },
+                        "model_called": {"type": "boolean"},
+                        "prompt_version": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "judged": {"type": "string", "enum": ["supported", "contradicted"]},
+                    },
+                    "required": [
+                        "verdict",
+                        "explanation",
+                        "citations",
+                        "concepts",
+                        "retrieved",
+                        "model_called",
+                        "prompt_version",
+                    ],
+                },
+            ]
+        },
+        "RevisionListResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {"revisions": {"type": "array", "items": {"type": "object"}}},
+                    "required": ["revisions"],
+                },
+            ]
+        },
+        "OntologySummary": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {
+                        "created_at": {"type": "string"},
+                        "run_id": {"type": "string"},
+                        "workspace": {"type": "string"},
+                        "base_iri": {"type": "string"},
+                        "sources": {"type": "array", "items": {"type": "object"}},
+                        "counts": {"type": "object"},
+                        "alignment": {"type": "object"},
+                    },
+                    "required": ["workspace", "base_iri", "sources", "counts"],
+                },
+            ]
+        },
+        "SparqlResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "enum": ["SELECT", "ASK", "CONSTRUCT", "DESCRIBE"],
+                        },
+                        "columns": {"type": "array", "items": {"type": "string"}},
+                        "rows": {"type": "array", "items": {"type": "array"}},
+                        "boolean": {"type": "boolean"},
+                        "turtle": {"type": "string"},
+                        "total": {"type": "integer", "minimum": 0},
+                        "truncated": {"type": "boolean"},
+                    },
+                    "required": ["type"],
+                },
+            ]
+        },
+        "ProposalResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {
+                        "proposal": {"type": "object"},
+                        "duplicate": {"type": "boolean"},
+                    },
+                    "required": ["proposal", "duplicate"],
+                },
+            ]
+        },
+        "ExportListResult": {
+            "allOf": [
+                ref("TrustEnvelope"),
+                {
+                    "type": "object",
+                    "properties": {"exports": {"type": "array", "items": {"type": "object"}}},
+                    "required": ["exports"],
+                },
+            ]
+        },
+    }
+
     paths = {
         f"{REST_PREFIX}/revisions": {
             "get": op(
                 tools["list_revisions"]["description"],
                 [param("limit", "query", {"type": "integer", "minimum": 1, "maximum": 500})],
+                response_schema="RevisionListResult",
             )
         },
         f"{REST_PREFIX}/ontology": {
-            "get": op(tools["get_ontology_summary"]["description"], [revision])
+            "get": op(
+                tools["get_ontology_summary"]["description"],
+                [revision],
+                response_schema="OntologySummary",
+            )
         },
         f"{REST_PREFIX}/concepts": {
             "get": op(
@@ -1314,17 +1619,20 @@ def openapi_schema() -> dict[str, Any]:
                     param("kind", "query", {"type": "string"}),
                     revision,
                 ],
+                response_schema="ConceptSearchResult",
             )
         },
         f"{REST_PREFIX}/concepts/{{concept_id}}": {
             "get": op(
                 tools["get_concept"]["description"],
                 [param("concept_id", "path", {"type": "string"}, required=True), revision],
+                response_schema="ConceptDetail",
             )
         },
         f"{REST_PREFIX}/verify": {
             "post": op(
                 tools["verify_claim"]["description"],
+                response_schema="VerifyResult",
                 requestBody={
                     "required": True,
                     "content": {
@@ -1336,6 +1644,7 @@ def openapi_schema() -> dict[str, Any]:
         f"{REST_PREFIX}/sparql": {
             "post": op(
                 tools["sparql_query"]["description"],
+                response_schema="SparqlResult",
                 requestBody={
                     "required": True,
                     "content": {
@@ -1347,6 +1656,7 @@ def openapi_schema() -> dict[str, Any]:
         f"{REST_PREFIX}/proposals/claim": {
             "post": op(
                 tools["propose_claim"]["description"],
+                response_schema="ProposalResult",
                 requestBody={
                     "required": True,
                     "content": {
@@ -1358,6 +1668,7 @@ def openapi_schema() -> dict[str, Any]:
         f"{REST_PREFIX}/proposals/conflict": {
             "post": op(
                 tools["report_conflict"]["description"],
+                response_schema="ProposalResult",
                 requestBody={
                     "required": True,
                     "content": {
@@ -1366,7 +1677,9 @@ def openapi_schema() -> dict[str, Any]:
                 },
             )
         },
-        f"{REST_PREFIX}/exports": {"get": op(tools["list_exports"]["description"])},
+        f"{REST_PREFIX}/exports": {
+            "get": op(tools["list_exports"]["description"], response_schema="ExportListResult")
+        },
         f"{REST_PREFIX}/exports/{{rev}}.zip": {
             "get": {
                 **op(
@@ -1396,7 +1709,10 @@ def openapi_schema() -> dict[str, Any]:
             ),
         },
         "paths": paths,
-        "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+        "components": {
+            "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+            "schemas": schemas,
+        },
         "security": [{"bearer": []}],
     }
 
@@ -1447,7 +1763,24 @@ def add_management_routes(router: APIRouter, api: Api, ctx_dep: Any = None) -> N
     @router.get("/agent/tokens")
     def list_agent_tokens(ctx: ProjectContext = Ctx) -> dict[str, Any]:
         ctx.require("agent.tokens")
-        return {"tokens": [t.to_dict() for t in ctx.store.agent_tokens().list_tokens()]}
+        tokens = ctx.store.agent_tokens().list_tokens()
+        emails: dict[str, str] = {}
+        creator_ids = {t.created_by for t in tokens if t.created_by}
+        if creator_ids:
+            from ontology.store.accounts import Accounts
+
+            accounts = Accounts(api.store)
+            for uid in creator_ids:
+                user = accounts.get(uid)
+                if user is not None:
+                    emails[uid] = user.email
+        items = []
+        for t in tokens:
+            item = t.to_dict()
+            item["id"] = t.id
+            item["created_by"] = emails.get(t.created_by, t.created_by) if t.created_by else None
+            items.append(item)
+        return {"tokens": items}
 
     @router.post("/agent/tokens", status_code=201)
     def create_agent_token(body: dict[str, Any], ctx: ProjectContext = Ctx) -> dict[str, Any]:
@@ -1524,7 +1857,7 @@ def add_management_routes(router: APIRouter, api: Api, ctx_dep: Any = None) -> N
     @router.get("/agent/tools")
     def agent_tools(ctx: ProjectContext = Ctx) -> dict[str, Any]:  # noqa: ARG001 - access
         return {
-            "tools": TOOLS,
+            "tools": tool_catalog(),
             "write_tools": sorted(WRITE_TOOLS),
             "scopes": ["read", "propose"],
             "protocol": PROTOCOL,

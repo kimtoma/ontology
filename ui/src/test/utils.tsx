@@ -3,6 +3,8 @@ import { render } from "@testing-library/react"
 import type { ReactElement } from "react"
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router"
 
+import { TooltipProvider } from "@/components/ui/tooltip"
+
 type Handler = (url: string, init?: RequestInit) => unknown
 
 /** Stub fetch: *routes* maps "METHOD /path" (path without /api) to a JSON body
@@ -36,7 +38,8 @@ export function renderPage(ui: ReactElement, path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+      {/* main.tsx wraps the app in one TooltipProvider */}
+      <TooltipProvider><MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter></TooltipProvider>
     </QueryClientProvider>,
   )
 }
@@ -46,7 +49,7 @@ export function renderRouted(ui: ReactElement, path = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter([{ path: "*", element: ui }], { initialEntries: [path] })
   const result = render(
-    <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>,
+    <QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>,
   )
   return { ...result, router }
 }

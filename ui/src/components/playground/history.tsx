@@ -24,6 +24,7 @@ import { fmtDate, useT } from "@/i18n"
 import { api, errorMessage, type PlaygroundConversation } from "@/lib/api"
 import { useAccounts } from "@/lib/auth"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
 function Row({ c, active, onSelect, onDeleted }: {
   c: PlaygroundConversation; active: boolean; onSelect: (id: string) => void; onDeleted: (id: string) => void
@@ -45,12 +46,12 @@ function Row({ c, active, onSelect, onDeleted }: {
       onDeleted(c.id)
       toast.success(t("playground.history.deleted"))
     },
-    onError: (err) => toast.error(errorMessage(err)),
+    onError: (err) => toastError(err, errorMessage(err)),
   })
   const change = useMutation({
     mutationFn: (body: { title?: string; visibility?: "private" | "project" }) => api.playground.updateConversation(c.id, body),
     onSuccess: refresh,
-    onError: (err) => toast.error(errorMessage(err)),
+    onError: (err) => toastError(err, errorMessage(err)),
   })
   const title = c.title || t("playground.history.untitled")
   const shared = c.visibility === "project" && !!c.owner

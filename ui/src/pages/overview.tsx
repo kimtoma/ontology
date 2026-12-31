@@ -4,12 +4,12 @@ import {
 } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
-import { toast } from "sonner"
 
 import { ApplyBanner } from "@/components/apply-banner"
 import { ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
 import { ReviewCard } from "@/components/review-card"
+import { RoleNotice } from "@/components/role-notice"
 import { RunSheet } from "@/components/run-sheet"
 import { SampleOnboarding } from "@/components/sample-onboarding"
 import { TrustBadge } from "@/components/trust-badge"
@@ -21,15 +21,16 @@ import { keys, REVIEW_POLL_MS, retryServerErrors, useOntology, usePendingCount }
 import { useRunEnd } from "@/hooks/use-run-events"
 import { useBuildChanged, useReviewActions } from "@/hooks/use-review"
 import { useNow } from "@/hooks/use-now"
-import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
-import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type RunRequest } from "@/lib/api"
+import { fmtDate, fmtNumber, tn, useT, type MessageKey } from "@/i18n"
+import { api, errorMessage, TRUST_STATUSES, WAITING_CATEGORIES, type OntologySummary, type Run, type RunRequest } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
 import { RUN_LABEL } from "@/lib/labels"
 import { ago, freshnessText, opsNotices, staleSources, type Notice } from "@/lib/ops"
 import { cn } from "@/lib/utils"
 import HomePage from "@/pages/home"
 import { useCan } from "@/lib/auth"
-import { useArchived } from "@/lib/project"
+import { publishStatus, useArchived, useProject } from "@/lib/project"
+import { toastError } from "@/lib/toast-error"
 
 const POLL = REVIEW_POLL_MS
 
@@ -116,11 +117,15 @@ function TrustCard({ revision, className }: { revision: number; className?: stri
                      style={{ flexGrow: by[s], flexBasis: 0 }} />
               ))}
             </div>
-            <ul className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2" id="ops-trust-legend">
+            <ul className="grid grid-cols-1 gap-x-6 gap-y-0.5 sm:grid-cols-2" id="ops-trust-legend">
               {TRUST_STATUSES.map((s) => (
-                <li key={s} data-status={s} data-count={by[s]} className="flex min-w-0 items-center justify-between gap-2 text-sm">
-                  <TrustBadge status={s} variant="dot" />
-                  <b className="tabular-nums">{fmtNumber(by[s])}</b>
+                <li key={s} data-status={s} data-count={by[s]} className="min-w-0">
+                  <Link to={`/ontology?status=${s}`}
+                        aria-label={`${t("overview.trust.filter", { status: t(`trust.${s}` as MessageKey) })}: ${fmtNumber(by[s])}`}
+                        className="-mx-2 flex min-w-0 items-center justify-between gap-2 rounded-md px-2 py-1 text-sm hover:bg-gray-100 focus-visible:focus-ring">
+                    <TrustBadge status={s} variant="dot" />
+                    <b className="tabular-nums">{fmtNumber(by[s])}</b>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -140,13 +145,16 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
   const counts = pending.data?.counts
   const total = counts?.total ?? 0
   const items = (top.data?.items ?? []).slice(0, 5)
+  // empty categories only add noise next to the ones that wait; all of them show when none does
+  const waiting = counts ? WAITING_CATEGORIES.filter((c) => counts[c]) : []
+  const pills = waiting.length ? waiting : WAITING_CATEGORIES
   return (
     <OpsCard id="ops-review" title={t("overview.confirm")} className={className}
              action={<Button size="sm" variant="ghost" asChild><Link to="/review" id="btn-open-review">{t("overview.confirm.open")} <ArrowRight aria-hidden /></Link></Button>}>
       {!counts && !pending.error && <CountsSkeleton />}
       {counts && (
         <ul className="flex flex-wrap gap-1.5" id="ops-review-counts">
-          {WAITING_CATEGORIES.map((c) => (
+          {pills.map((c) => (
             <li key={c}>
               <Link to={`/review?category=${c}`} data-category={c} data-count={counts[c] ?? 0}
                     className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs hover:bg-accent",
@@ -176,14 +184,9 @@ function ConfirmCard({ onBuild, className }: { onBuild: (sources: string[]) => v
   )
 }
 
-/** ③ Each source's freshness, and a resume build of the changed ones. */
-function SourcesCard({ onBuild, building, now, className }: {
-  onBuild: (s: string[]) => void; building: boolean; now: number; className?: string
-}) {
+/** ③ Each source's freshness. Building the changed ones is the release strip's action. */
+function SourcesCard({ now, className }: { now: number; className?: string }) {
   const t = useT()
-  const canRunsStart = useCan("runs.start")
-  // read-only: archived, or a role without the permission (the server decides too)
-  const archived = useArchived() || !canRunsStart
   const fresh = useQuery({ queryKey: keys.freshness, queryFn: () => api.freshness(), refetchInterval: POLL })
   const stale = staleSources(fresh.data?.sources)
   return (
@@ -208,14 +211,8 @@ function SourcesCard({ onBuild, building, now, className }: {
                 </li>
               ))}
             </ul>
-            {stale.length ? (
-              <div>
-                <Button size="sm" id="btn-build-changed" disabled={building || archived} onClick={() => onBuild(stale)}>
-                  {building ? <Loader2 className="animate-spin" aria-hidden /> : <Hammer aria-hidden />}
-                  {building ? t("overview.sources.building") : t("overview.sources.build")}
-                </Button>
-              </div>
-            ) : <p className="text-xs text-muted-foreground">{t("overview.sources.fresh")}</p>}
+            {/* the build itself is the release strip's one action (#btn-release) */}
+            {!stale.length && <p className="text-xs text-muted-foreground">{t("overview.sources.fresh")}</p>}
           </>
         )}
     </OpsCard>
@@ -238,9 +235,7 @@ function NoticesCard({ notices, onAction, busy, loading, className }: {
   const canRunsStart = useCan("runs.start")
   // read-only: archived, or a role without the permission (the server decides too)
   const archived = useArchived() || !canRunsStart
-  const actionLabel: Record<string, string> = {
-    build: t("overview.sources.build"), export: t("overview.export"), "open-run": t("overview.openRun"),
-  }
+  const actionLabel: Record<string, string> = { export: t("overview.export"), "open-run": t("overview.openRun") }
   // unapplied decisions get the apply banner (with its progress) instead of a plain row
   const rows = notices.filter((n) => n.id !== "unapplied")
   if (loading) {
@@ -275,10 +270,11 @@ function NoticesCard({ notices, onAction, busy, loading, className }: {
                   className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
                 <Icon className={cn("size-4 shrink-0", n.tone === "error" ? "text-destructive" : n.tone === "warn" ? "text-amber-900" : "text-muted-foreground")} aria-hidden />
                 <span className="min-w-0 flex-1">{n.text}</span>
-                {n.action && n.action !== "apply" && (
+                {/* a build notice says why; the build button is the release strip's (#btn-release) */}
+                {n.action && n.action !== "apply" && n.action !== "build" && (
                   <Button size="sm" variant="outline" disabled={(busy || archived) && n.action !== "open-run"} data-notice-action={n.action}
                           onClick={() => onAction(n)}>
-                    {n.action === "export" ? <Download aria-hidden /> : n.action === "build" ? <Hammer aria-hidden /> : null}
+                    {n.action === "export" ? <Download aria-hidden /> : null}
                     {actionLabel[n.action]}
                   </Button>
                 )}
@@ -291,6 +287,80 @@ function NoticesCard({ notices, onAction, busy, loading, className }: {
   )
 }
 
+/** The top strip: which revision is live, how fresh it is, and the one next action. */
+function ReleaseStrip({ ontology, conceptTotal, active, stale, freshKnown, busy, onRebuild, onBuildAll, onOpenRun }: {
+  ontology: OntologySummary
+  conceptTotal?: number
+  active: Run | undefined
+  stale: string[]
+  /** false while the freshness check failed: no claim about "up to date" then */
+  freshKnown: boolean
+  busy: boolean
+  onRebuild: (sources: string[]) => void
+  onBuildAll: () => void
+  onOpenRun: (id: string) => void
+}) {
+  const t = useT()
+  const canRunsStart = useCan("runs.start")
+  const readOnly = useArchived() || !canRunsStart
+  const project = useProject()?.project
+  const published = project ? publishStatus(project) : null
+  const candidate = project?.publish_approval ? project.candidate_revision : null
+  const concepts = typeof conceptTotal === "number" ? conceptTotal
+    : typeof ontology.counts.classes === "number" ? ontology.counts.classes : null
+  const state = active ? "running" : stale.length ? "stale" : "ready"
+  const dot = { running: "bg-blue-700", stale: "bg-amber-700", ready: "bg-green-700" }[state]
+  const stateText = active ? t("overview.release.running", { kind: RUN_LABEL[active.kind] ?? active.kind })
+    : stale.length ? tn("overview.release.stale", stale.length)
+    : t("overview.release.ready")
+  return (
+    <section id="ops-release" role="region" aria-label={t("overview.release.region")} data-state={state}
+             className="mb-6 flex flex-col gap-4 rounded-lg bg-background-100 p-6 shadow-border sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-heading-24 tabular-nums" id="ops-release-revision">r{ontology.revision}</span>
+          {(active || freshKnown) && (
+            <span className="inline-flex items-center gap-1.5 text-label-13 text-gray-900" id="ops-release-state">
+              <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden />
+              {stateText}
+            </span>
+          )}
+          {published && <span className="text-label-13 text-gray-900 tabular-nums" id="ops-release-published">{published}</span>}
+        </div>
+        <p className="flex flex-wrap gap-x-2 text-label-13 text-gray-900 tabular-nums">
+          {concepts != null && <span>{tn("overview.release.concepts", concepts, { n: fmtNumber(concepts) })}</span>}
+          {concepts != null && <span aria-hidden>·</span>}
+          <span>{tn("overview.release.sources", ontology.sources.length, { n: fmtNumber(ontology.sources.length) })}</span>
+          {ontology.created_at && <span aria-hidden>·</span>}
+          {ontology.created_at && <time dateTime={ontology.created_at}>{fmtDate(ontology.created_at)}</time>}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" asChild><Link to="/ontology">{t("overview.release.ontology")}</Link></Button>
+        {candidate != null && (
+          <Button size="sm" variant="ghost" asChild>
+            <Link to={`/ontology?revision=${candidate}`}>{t("overview.release.publish")}</Link>
+          </Button>
+        )}
+        {active ? (
+          <Button size="sm" id="btn-release" data-action="open-run" onClick={() => onOpenRun(active.id)}>
+            <Loader2 className="animate-spin" aria-hidden /> {t("overview.release.openRun")}
+          </Button>
+        ) : stale.length ? (
+          <Button size="sm" id="btn-release" data-action="rebuild" disabled={busy || readOnly} onClick={() => onRebuild(stale)}>
+            <Hammer aria-hidden /> {t("overview.release.rebuildChanged")}
+          </Button>
+        ) : (
+          // nothing changed: a full build is offered, quietly
+          <Button size="sm" variant="outline" id="btn-release" data-action="build" disabled={busy || readOnly} onClick={onBuildAll}>
+            <Hammer aria-hidden /> {t("overview.release.buildAll")}
+          </Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 /** The overview's frame while the snapshot answers: the same header, the same #overview grid and
     cards (ids included), so the dashboard replacing it moves nothing. */
 export function OverviewSkeleton() {
@@ -298,6 +368,10 @@ export function OverviewSkeleton() {
   return (
     <div id="index-loading" aria-busy>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
+      <div id="ops-release" data-loading className="mb-6 flex flex-col gap-2 rounded-lg bg-background-100 p-6 shadow-border">
+        <Skeleton className="h-8 w-24" />
+        <Skeleton className="h-4 w-64 max-w-full" />
+      </div>
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
         <div id="ops-notices" data-loading className="lg:col-span-2"><Skeleton className="h-5 w-64 max-w-full" /></div>
         <OpsCard id="ops-trust" title={t("overview.trust")} className="lg:col-span-2"><TrustSkeleton /></OpsCard>
@@ -318,6 +392,7 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   const exports = useQuery({ queryKey: keys.exports, queryFn: api.exports, refetchInterval: POLL })
   const fresh = useQuery({ queryKey: keys.freshness, queryFn: () => api.freshness(), refetchInterval: POLL })
   const pending = usePendingCount()
+  const trust = useQuery({ queryKey: [...keys.trust, ontology.revision], queryFn: () => api.trust(), retry: retryServerErrors })
   // the snapshot header itself (a build or an apply from the CLI moves it too)
   useQuery({ queryKey: keys.ontology, queryFn: () => api.ontology(), retry: retryServerErrors, refetchInterval: POLL })
   const active = (runs.data ?? []).find(isActiveRun)
@@ -326,15 +401,15 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   const start = useMutation({
     mutationFn: (body: RunRequest) => api.startRun(body),
     onSuccess: ({ run_id }) => { setRunId(run_id); qc.invalidateQueries({ queryKey: keys.runs }) },
-    onError: (e, body) => toast.error(t("home.runFailed", { kind: RUN_LABEL[body.kind] }), { description: errorMessage(e) }),
+    onError: (e, body) => toastError(e, t("home.runFailed", { kind: RUN_LABEL[body.kind] }), { description: errorMessage(e) }),
   })
   const notices = opsNotices({ ontology, runs: runs.data, exports: exports.data, pending: pending.data,
                                freshness: fresh.data?.sources, now })
   const busy = !!active || build.isPending || start.isPending
+  const stale = staleSources(fresh.data?.sources)
   const noticesLoading = [runs, exports, fresh, pending].some((q) => q.isPending)
   const onAction = (n: Notice) => {
     if (n.action === "export") start.mutate({ kind: "export" })
-    else if (n.action === "build") build.mutate(staleSources(fresh.data?.sources))
     else if (n.action === "open-run" && n.runId) setRunId(n.runId)
   }
   // The notices card is a quiet line or a card of unknown height, so it cannot be reserved: until
@@ -344,13 +419,17 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
   return (
     <>
       <PageHeader title={t("overview.title")} description={t("overview.description")} />
+      <RoleNotice permission="runs.start" message="overview.roleNotice" />
+      <ReleaseStrip ontology={ontology} conceptTotal={trust.data?.total} active={active} stale={stale} freshKnown={!fresh.error} busy={busy}
+                    onRebuild={(s) => build.mutate(s)} onBuildAll={() => start.mutate({ kind: "build" })}
+                    onOpenRun={setRunId} />
       <div className="mb-4 grid gap-4 empty:hidden"><SampleOnboarding empty={false} /></div>
       {/* DOM order = phone order: what to do, trust, what needs a person, sources. */}
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
         <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />
         <TrustCard revision={ontology.revision} className="lg:col-span-2" />
         <ConfirmCard onBuild={(s) => build.mutate(s)} />
-        <SourcesCard onBuild={(s) => build.mutate(s)} building={build.isPending || active?.kind === "build"} now={now} />
+        <SourcesCard now={now} />
       </div>
       <RunSheet runId={runId} onClose={() => setRunId(null)} />
     </>

@@ -195,7 +195,7 @@ describe("layout stability: counters use tabular figures", () => {
     ["components/run-sheet.tsx", /tabular-nums" id="live-total"/],
     ["components/run-sheet.tsx", /tabular-nums" role="status" aria-live="polite"/],
     ["pages/settings.tsx", /tabular-nums" role="status" id="settings-restarting"/],
-    ["pages/projects.tsx", /truncate text-sm tabular-nums/],
+    ["pages/projects.tsx", /cn\("text-sm tabular-nums", wrap \? "break-words" : "truncate"\)/],
     ["pages/evaluation.tsx", /text-gray-900 tabular-nums">\{t\("eval.progress"/],
     ["pages/evaluation.tsx", /data-filter=\{f\} onClick=\{\(\) => setFilter\(f\)\} className="tabular-nums"/],
     ["pages/connect.tsx", /data-calls className="tabular-nums"/],

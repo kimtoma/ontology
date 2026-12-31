@@ -13,8 +13,9 @@
 
 import { useQuery } from "@tanstack/react-query"
 import {
-  ArrowLeft, ArrowRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Expand, Hammer,
-  House, ListTree, LocateFixed, Network, RotateCw, Search, Shrink, SlidersHorizontal, X,
+  ArrowLeft, ArrowRight, BookOpen, Box, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Expand, Hammer,
+  House, ListTree, LocateFixed, Network, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Shrink, SlidersHorizontal, Waypoints, X,
+  type LucideIcon,
 } from "lucide-react"
 import { useTheme } from "next-themes"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -299,7 +300,28 @@ function Controls3D({ view, setView, evidence, setEvidence, ground, setGround }:
   )
 }
 
-function ViewSwitch({ view, setView, fill }: { view: GraphView; setView: (v: GraphView) => void; fill?: boolean }) {
+const VIEW_ICONS: Record<GraphView, LucideIcon> = { explore: Waypoints, mindmap: ListTree, "3d": Box }
+
+function ViewSwitch({ view, setView, fill, compact }: {
+  view: GraphView; setView: (v: GraphView) => void; fill?: boolean; compact?: boolean
+}) {
+  // the folded rail keeps the switch as three icon buttons, one under the other
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={t("graph.views")} id="graph-views">
+        {GRAPH_VIEWS.map((v) => {
+          const Icon = VIEW_ICONS[v]
+          return (
+            <Button key={v} variant="ghost" size="icon-sm" role="radio" aria-checked={view === v} data-view={v}
+                    onClick={() => setView(v)} aria-label={t(`graph.views.${v}`)} title={t(`graph.views.${v}`)}
+                    className={cn(view === v ? "bg-background-200 text-foreground shadow-border-small" : "text-muted-foreground")}>
+              <Icon aria-hidden />
+            </Button>
+          )
+        })}
+      </div>
+    )
+  }
   return (
     <div className={cn("inline-flex min-w-0 rounded-md bg-background-200 p-0.5 shadow-border-small", fill && "flex-1")}
          role="radiogroup" aria-label={t("graph.views")} id="graph-views">
@@ -429,6 +451,9 @@ function leafNode(n: MindTreeNode, color: string): GNode {
   return { ...j, group: nodeGroup(j), originGroup: originGroup(j), color, ring: j.origin === "aligned", degree: 0, val: 1, labelled: true }
 }
 
+/** Below this viewport width the desktop controls column starts collapsed. */
+const PANEL_OPEN_MIN_WIDTH = 1520
+
 export default function GraphPage() {
   const t = useT()
   const q = useQuery({ queryKey: keys.graph, queryFn: api.graph, retry: retryServerErrors })
@@ -473,6 +498,20 @@ export default function GraphPage() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [controlsOpen, setControlsOpen] = useState(false)
+  // desktop: the left controls column folds into a narrow rail, and starts folded below 1520 px
+  // (1280 px of page next to the 240 px sidebar)
+  // so the two side columns never crush the canvas between them
+  const [panelCollapsed, setPanelCollapsed] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < PANEL_OPEN_MIN_WIDTH)
+  // a window resized across the threshold folds or unfolds the column the same way a fresh
+  // load at that width would; the toggle still wins until the next crossing
+  useEffect(() => {
+    const wide = window.matchMedia?.(`(min-width: ${PANEL_OPEN_MIN_WIDTH}px)`)
+    if (!wide?.addEventListener) return
+    const onChange = (e: MediaQueryListEvent) => setPanelCollapsed(!e.matches)
+    wide.addEventListener("change", onChange)
+    return () => wide.removeEventListener("change", onChange)
+  }, [])
   const [fullscreen, setFullscreen] = useState(false)
   const [canvasRef, size] = useSize<HTMLDivElement>()
   const exploreHandle = useRef<ExploreHandle>(null)
@@ -840,7 +879,8 @@ export default function GraphPage() {
 
   /** a node picked in the search, the detail's lists or a link */
   const goTo = (id: string) => {
-    if (!graphIds.has(id)) return
+    // a truncated graph left concepts out: Explore still opens them (their neighbourhood is asked for)
+    if (!graphIds.has(id) && !(truncated && view === "explore")) return
     if (view === "3d") return pick3d(id)
     if (view === "mindmap") { revealInMind({ ref: id }); setSelectedId(id); return }
     if (nh?.depth.has(id)) setSelectedId(id)
@@ -900,7 +940,7 @@ export default function GraphPage() {
     setTreeOpen(false)
     if (v === "mindmap" && selectedId) revealInMind({ ref: selectedId })
     // the 3D map opens on the selection; Explore on the 3D selection (or where it was)
-    if (v === "explore" && selectedId && graphIds.has(selectedId)) update({ view: v, focus: selectedId })
+    if (v === "explore" && selectedId && (graphIds.has(selectedId) || truncated)) update({ view: v, focus: selectedId })
     else update({ view: v })
     if (v === "3d" && selectedId) window.setTimeout(() => handle.current?.focus(selectedId), 0)
   }
@@ -1016,6 +1056,10 @@ export default function GraphPage() {
   // the detail column on the right is always there), so switching views moves nothing but the
   // panel's own contents. Only the canvas differs: 3D stays full-bleed under the two columns.
   const column = !isMobile
+  // the column folded to a rail: the toggle, find, the view switch (as icons) and the catalog stay
+  const rail = column && panelCollapsed
+  const leftEdge = rail ? "left-[3.75rem]" : "left-[18.5rem]"
+  const hintEdge = rail ? "left-[4.5rem]" : "left-[19.25rem]"
   // Explore / mind map reserve both side columns from the first render: the controls column on
   // the left (a skeleton until the data answers) and the detail column on the right (a hint
   // until a node is selected). The canvas box therefore never changes size when data arrives,
@@ -1025,15 +1069,15 @@ export default function GraphPage() {
   return (
     <div className={cn("relative h-[calc(100svh-3.5rem)] w-full overflow-hidden bg-background",
                        fullscreen && "fixed inset-0 z-40 h-svh")}
-         id="graph-page" data-view={view} data-renderer={view === "3d" ? (webgl ? "3d" : "2d") : "explore"}>
+         id="graph-page" data-view={view} data-controls={column ? (rail ? "collapsed" : "open") : undefined} data-renderer={view === "3d" ? (webgl ? "3d" : "2d") : "explore"}>
       <h1 className="sr-only">{t("graph.title")}</h1>
       {/* Explore keeps its left column off the canvas so a fit never hides nodes under it */}
       <div ref={canvasRef} id="graph-canvas"
-           className={cn("absolute inset-0", desktopPanel && "left-[18.5rem] right-[calc(min(24rem,calc(100%-17rem))+0.75rem)]")}>
+           className={cn("absolute inset-0", desktopPanel && leftEdge, desktopPanel && "right-[calc(min(24rem,calc(100%-17rem))+0.75rem)]")}>
         {isNoSnapshot(q.error) ? (
           <div className="p-6">
             <EmptyState icon={Hammer} title={t("ontology.empty.title")} hint={t("graph.empty.hint")}
-                        action={<Button asChild><Link to="/build"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
+                        action={<Button asChild><Link to="/sources"><Hammer aria-hidden /> {t("ontology.goBuild")}</Link></Button>} />
           </div>
         ) : q.error ? (
           <div className="p-6"><ErrorState error={q.error} onRetry={() => q.refetch()} /></div>
@@ -1075,18 +1119,56 @@ export default function GraphPage() {
 
       {/* top bar: search and views (one row); then the status badges */}
       <div className={cn("pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 p-3",
-                         column && "bottom-0 w-[18.5rem] flex-col flex-nowrap")}>
+                         column && "bottom-0 flex-col flex-nowrap", column && (rail ? "w-[3.75rem]" : "w-[18.5rem]"))}
+           id="graph-controls-column">
         <div className={cn("pointer-events-auto flex min-w-0 gap-1 rounded-lg border bg-background/90 p-1 shadow-sm backdrop-blur",
-                           column ? "w-full shrink-0 flex-col" : "max-w-full items-center")}>
+                           column ? "w-full shrink-0 flex-col" : "max-w-full items-center",
+                           // the rail is 34 px inside its border: 32 px buttons, centred
+                           rail && "items-center p-px")}>
           {/* the same button in every view: on desktop a full-width labelled row above the view
-              switch, on a phone an icon in the one-row bar */}
-          <Button variant="ghost" size={column ? "sm" : "icon"} onClick={() => setSearchOpen(true)}
-                  id="graph-search-open" title={`${t("graph.find")} (/)`}
-                  aria-label={column ? undefined : t("graph.find")} className={cn(column && "w-full justify-start")}>
-            <Search aria-hidden />
-            {column && <>{t("graph.find")}<kbd className="ml-auto rounded border px-1 text-[10px] text-muted-foreground">/</kbd></>}
-          </Button>
-          <ViewSwitch view={view} setView={setView} fill={column} />
+              switch, on a phone (and in the folded rail) an icon */}
+          {rail ? (
+            <>
+              <Button variant="ghost" size="icon-sm" onClick={() => setPanelCollapsed(false)} id="graph-controls-toggle"
+                      aria-expanded={false} aria-label={t("graph.controls.show")} title={t("graph.controls.show")}>
+                <PanelLeftOpen aria-hidden />
+              </Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => setSearchOpen(true)} id="graph-search-open"
+                      title={`${t("graph.find")} (/)`} aria-label={t("graph.find")}>
+                <Search aria-hidden />
+              </Button>
+              <ViewSwitch view={view} setView={setView} compact />
+              <Button variant="ghost" size="icon-sm" asChild>
+                <Link to="/ontology" id="graph-catalog-link" aria-label={t("graph.catalog")} title={t("graph.catalog")}>
+                  <BookOpen aria-hidden />
+                </Link>
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className={cn(column ? "flex w-full items-center gap-1" : "contents")}>
+                <Button variant="ghost" size={column ? "sm" : "icon"} onClick={() => setSearchOpen(true)}
+                        id="graph-search-open" title={`${t("graph.find")} (/)`}
+                        aria-label={column ? undefined : t("graph.find")} className={cn(column && "min-w-0 flex-1 justify-start")}>
+                  <Search aria-hidden />
+                  {column && <>{t("graph.find")}<kbd className="ml-auto rounded border px-1 text-[10px] text-muted-foreground">/</kbd></>}
+                </Button>
+                {column && (
+                  <Button variant="ghost" size="icon-sm" onClick={() => setPanelCollapsed(true)} id="graph-controls-toggle"
+                          aria-expanded aria-controls="graph-panel" aria-label={t("graph.controls.hide")}
+                          title={t("graph.controls.hide")} className="shrink-0">
+                    <PanelLeftClose aria-hidden />
+                  </Button>
+                )}
+              </div>
+              <ViewSwitch view={view} setView={setView} fill={column} />
+              {column && (
+                <Button variant="ghost" size="sm" asChild className="w-full justify-start text-gray-900">
+                  <Link to="/ontology" id="graph-catalog-link"><BookOpen aria-hidden /> {t("graph.catalog")}</Link>
+                </Button>
+              )}
+            </>
+          )}
           {isMobile && <span className="flex-1" />}
           {/* the tree button's slot is kept in the other views (invisible), so the controls button
               beside it stays where it is when the view changes */}
@@ -1106,7 +1188,7 @@ export default function GraphPage() {
           )}
         </div>
         {!column && <div className={cn("contents", "[&>#graph-badges]:pr-12")}>{badges}</div>}
-        {column && (ready ? (
+        {column && !rail && (ready ? (
           <div className={cn("pointer-events-auto w-full rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur",
                              view === "mindmap" ? "flex min-h-0 flex-1 flex-col" : "max-h-full min-h-0 overflow-y-auto")}
                id="graph-panel">
@@ -1117,7 +1199,7 @@ export default function GraphPage() {
         ))}
       </div>
       {column && (
-        <div className="pointer-events-none absolute top-0 left-[18.5rem] right-[calc(min(24rem,calc(100%-17rem))+0.75rem)] flex flex-wrap items-start gap-2 p-3">
+        <div className={cn("pointer-events-none absolute top-0 right-[calc(min(24rem,calc(100%-17rem))+0.75rem)] flex flex-wrap items-start gap-2 p-3", leftEdge)}>
           {badges}
         </div>
       )}
@@ -1149,13 +1231,13 @@ export default function GraphPage() {
         </div>
       )}
       {view === "explore" && nh && !isMobile && (
-        <p className="pointer-events-none absolute bottom-3 left-[19.25rem] rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground backdrop-blur"
+        <p className={cn("pointer-events-none absolute bottom-3 rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground backdrop-blur", hintEdge)}
            id="graph-hint">
           {nh.depth.size === 1 ? t("graph.explore.alone") : t("graph.explore.hint", { n: nh.depth.size, depth: url.depth })}
         </p>
       )}
       {view === "mindmap" && mindReady && !isMobile && (
-        <p className="pointer-events-none absolute bottom-3 left-[19.25rem] rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground backdrop-blur"
+        <p className={cn("pointer-events-none absolute bottom-3 rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground backdrop-blur", hintEdge)}
            id="graph-hint">
           {t("graph.mind.hint", { n: rows.filter((r) => !r.more).length })}
         </p>
@@ -1180,7 +1262,14 @@ export default function GraphPage() {
                 <SheetTitle>{t("graph.sheet.title")}</SheetTitle>
                 <SheetDescription>{view === "3d" ? t("graph.sheet.description") : view === "mindmap" ? t("graph.mind.sheetDescription") : t("graph.explore.sheetDescription")}</SheetDescription>
               </SheetHeader>
-              <ScrollArea className="min-h-0 flex-1"><div className="px-4 pb-4">{controls}</div></ScrollArea>
+              <ScrollArea className="min-h-0 flex-1">
+                <div className="grid gap-3 px-4 pb-4">
+                  <Button variant="outline" size="sm" asChild className="justify-self-start">
+                    <Link to="/ontology" id="graph-catalog-link"><BookOpen aria-hidden /> {t("graph.catalog")}</Link>
+                  </Button>
+                  {controls}
+                </div>
+              </ScrollArea>
             </SheetContent>
           </Sheet>
           {view === "mindmap" && (

@@ -5,8 +5,10 @@ import { AuthGate, RequireAuth } from "@/components/auth-gate"
 import { DefaultProjectRedirect, ProjectRoute, ProjectsRoute } from "@/components/project-scope"
 import { EmptyState } from "@/components/empty-state"
 import { Skeleton } from "@/components/ui/skeleton"
+import AuthorityPage from "@/pages/authority"
 import ConnectPage from "@/pages/connect"
 import EvaluationPage from "@/pages/evaluation"
+import GovernancePage from "@/pages/governance"
 import ProjectsPage from "@/pages/projects"
 import { InstallationAuditPage, ProjectAuditPage } from "@/pages/audit"
 import InvitePage from "@/pages/invite"
@@ -81,6 +83,8 @@ export default function App() {
             <Route path="playground" element={lazyPage(PlaygroundPage)} />
             <Route path="eval" element={<EvaluationPage />} />
             <Route path="connect" element={<ConnectPage />} />
+            <Route path="governance" element={<GovernancePage />} />
+            <Route path="authority" element={<AuthorityPage />} />
             <Route path="status" element={<StatusPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="audit" element={<ProjectAuditPage />} />

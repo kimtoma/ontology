@@ -112,18 +112,32 @@ def _inferred(
 
 
 def profile_answer(
-    api: Any, view: Any, source: Any, *, grade: dict[str, Any] | None, grade_row: Any
+    api: Any,
+    view: Any,
+    source: Any,
+    *,
+    grade: dict[str, Any] | None,
+    grade_row: Any,
+    fallback: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The answer for one source of *view*."""
+    """The answer for one source of *view*. *fallback* (data grades off only) stands in when
+    the store has no current profile: ``{"unavailable": reason}`` or an unstored
+    ``{"profile", "lineage"}`` derived from the served snapshot."""
     head: dict[str, Any] = {"source": source.name, "kind": source.kind}
     if grade is not None:
         head["grade"] = grade
     if source.kind == "documents":
         return {**head, "tables": []}
     stored = view.get_source_profile(source.id)
-    if stored is None:
+    if fallback is not None and (
+        stored is None or source_profiles.is_stale(stored, view.get_file_manifest_stamp(source.id))
+    ):
+        if fallback.get("unavailable"):
+            return {**head, "tables": [], "unavailable": fallback["unavailable"]}
+        stored = fallback
+    elif stored is None:
         return {**head, "tables": [], "unavailable": "not_built"}
-    if source_profiles.is_stale(stored, view.get_file_manifest_stamp(source.id)):
+    elif source_profiles.is_stale(stored, view.get_file_manifest_stamp(source.id)):
         return {**head, "tables": [], "unavailable": "stale"}
     lineage = (stored.get("lineage") or {}).get("tables") or {}
     visible = source_profiles.visible(stored.get("profile"), grade_row)

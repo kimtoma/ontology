@@ -53,7 +53,15 @@ base = _Cli()
 
 PREFIX = "/api"
 #: API paths without a project (never under ``/api/projects/<project>``).
-INSTALLATION_PATHS = ("/settings", "/status", "/providers", "/projects")
+INSTALLATION_PATHS = (
+    "/settings",
+    "/status",
+    "/providers",
+    "/projects",
+    "/auth",
+    "/audit",
+    "/users",
+)
 
 
 def api_path(path: str, project: str | None) -> str:
@@ -142,18 +150,67 @@ def parse_sse(lines: Iterator[str]) -> Iterator[tuple[str, Any, str | None]]:
         yield event, value, ev_id
 
 
+def _agent_v1_path(
+    path: str, params: dict[str, Any] | None = None
+) -> tuple[str, dict[str, Any] | None] | None:
+    """Map a console API path to ``/agent/v1/...`` when authenticating with an agent token
+    (``aok_...``). Returns None when no ``/agent/v1`` equivalent exists."""
+    clean, _, query = path.partition("?")
+    suffix = f"?{query}" if query else ""
+    if clean == "/ontology":
+        return f"/agent/v1/ontology{suffix}", params
+    if clean == "/ontology/revisions":
+        return f"/agent/v1/revisions{suffix}", params
+    if clean == "/ontology/concepts":
+        mapped = dict(params) if isinstance(params, dict) else params
+        if isinstance(mapped, dict):
+            mapped.pop("page", None)
+            if "size" in mapped and "limit" not in mapped:
+                try:
+                    mapped["limit"] = min(50, max(1, int(mapped.pop("size"))))
+                except (TypeError, ValueError):
+                    mapped.pop("size", None)
+        return f"/agent/v1/concepts{suffix}", mapped
+    if clean.startswith("/ontology/concepts/"):
+        seg = clean.removeprefix("/ontology/concepts/")
+        return f"/agent/v1/concepts/{seg}{suffix}", params
+    if clean == "/verify":
+        return f"/agent/v1/verify{suffix}", params
+    if clean == "/playground/sparql":
+        return f"/agent/v1/sparql{suffix}", params
+    if clean == "/exports":
+        return f"/agent/v1/exports{suffix}", params
+    if clean.startswith("/exports/") and clean.endswith(".zip"):
+        seg = clean.removeprefix("/exports/")
+        return f"/agent/v1/exports/{seg}{suffix}", params
+    return None
+
+
 class _Caller:
     client: httpx.Client
     url: str
     #: the project the calls go to (None = the default project's ``/api`` aliases)
     project: str | None = None
 
+    def _request_target(self, path: str, kw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        if path.startswith("/agent/v1"):
+            return path, kw
+        if getattr(self, "is_agent_token", False):
+            mapped = _agent_v1_path(path, kw.get("params"))
+            if mapped is not None:
+                new_path, new_params = mapped
+                if new_params is not kw.get("params"):
+                    kw = {**kw, "params": new_params}
+                return new_path, kw
+        return api_path(path, self.project), kw
+
     def raw(self, method: str, path: str, **kw: Any) -> httpx.Response:
         """The response of a successful call (an error answer raises :class:`CallError`)."""
         import httpx
 
+        target, call_kw = self._request_target(path, kw)
         try:
-            resp = self.client.request(method, api_path(path, self.project), **kw)
+            resp = self.client.request(method, target, **call_kw)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise ServiceDown(self.url) from exc
         except httpx.HTTPError as exc:
@@ -168,8 +225,9 @@ class _Caller:
     def events(self, method: str, path: str, **kw: Any) -> Iterator[tuple[str, Any, str | None]]:
         import httpx
 
+        target, call_kw = self._request_target(path, kw)
         try:
-            with self.client.stream(method, api_path(path, self.project), **kw) as resp:
+            with self.client.stream(method, target, **call_kw) as resp:
                 if resp.status_code >= 400:
                     resp.read()
                     _decode(resp)
@@ -181,7 +239,7 @@ class _Caller:
 
 
 def http_client(settings: Any) -> httpx.Client:
-    """The HTTP client of :class:`ServiceClient` (tests replace this function)."""
+    """The HTTP client of local :class:`ServiceClient` (tests replace this function)."""
     import httpx
 
     return httpx.Client(
@@ -189,20 +247,86 @@ def http_client(settings: Any) -> httpx.Client:
     )
 
 
-class ServiceClient(_Caller):
-    """Calls to the running service (local only: ``127.0.0.1:<port>``, no proxy)."""
+def remote_http_client(base_url: str, token: str = "") -> httpx.Client:
+    """The HTTP client of remote :class:`ServiceClient` (respects corporate HTTP proxies)."""
+    import httpx
 
-    def __init__(self, settings: Any, project: str | None = None) -> None:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return httpx.Client(
+        base_url=base_url,
+        headers=headers,
+        timeout=httpx.Timeout(600.0, connect=10.0),
+        trust_env=True,
+    )
+
+
+def remote_target() -> tuple[str, str, str | None] | None:
+    """Resolved ``(server, token, project)`` when a remote server is configured via
+    ``--server``, ``ONTOLOGY_SERVER``, or ``~/.config/ontology/cli.json``; else None."""
+    import os
+
+    from ontology.config import (
+        SERVER_ENV,
+        TOKEN_ENV,
+        load_cli_config,
+        normalize_server_url,
+        url_origin,
+    )
+
+    cfg = load_cli_config()
+    raw_server = (base._server() or os.environ.get(SERVER_ENV, "").strip() or cfg.server).strip()
+    if not raw_server:
+        return None
+    try:
+        server = normalize_server_url(raw_server)
+    except ValueError as exc:
+        _error("invalid_server", str(exc), 2)
+    env_token = os.environ.get(TOKEN_ENV, "").strip()
+    if env_token:
+        token = env_token
+    elif cfg.token and cfg.server and url_origin(cfg.server) == url_origin(server):
+        token = cfg.token
+    else:
+        token = ""
+    project = base._project() or (cfg.project or None)
+    return server, token, project
+
+
+class ServiceClient(_Caller):
+    """Calls to a local running service (``127.0.0.1:<port>``, no proxy) or a configured
+    remote server (``--server`` / ``ONTOLOGY_SERVER`` / ``cli.json``, Bearer auth,
+    ``trust_env=True``)."""
+
+    def __init__(
+        self,
+        settings: Any | None = None,
+        project: str | None = None,
+        *,
+        server: str | None = None,
+        token: str = "",
+    ) -> None:
+        self.settings = settings
+        self.project = project
+        self.token = token.strip()
+        if server:
+            self.remote = True
+            self.url = server.rstrip("/")
+            self.client = remote_http_client(self.url, self.token)
+            return
         from ontology.config import internal_headers
 
-        self.settings = settings
+        assert settings is not None
+        self.remote = False
         self.url = settings.service_url
-        self.project = project
         self.client = http_client(settings)
         # accounts on: the service trusts this installation's local key (admin, ``cli``)
         headers = getattr(self.client, "headers", None)
         if headers is not None:
             headers.update(internal_headers(settings, base._as_user()))
+
+    @property
+    def is_agent_token(self) -> bool:
+        return self.remote and self.token.startswith("aok_")
 
 
 def local_app(settings: Any) -> Any:
@@ -334,11 +458,19 @@ def _export_path(path: str) -> str:
     return "/".join(quote(p, safe="") for p in parts)
 
 
-def _local(settings: Any | None = None) -> LocalApi:
+def _local(settings: Any | None = None) -> _Caller:
+    target = remote_target()
+    if target is not None:
+        server, token, project = target
+        return ServiceClient(None, project=project, server=server, token=token)
     return LocalApi(settings or base._settings(), project=base._project())
 
 
 def _service(settings: Any | None = None) -> ServiceClient:
+    target = remote_target()
+    if target is not None:
+        server, token, project = target
+        return ServiceClient(None, project=project, server=server, token=token)
     return ServiceClient(settings or base._settings(), project=base._project())
 
 
@@ -358,6 +490,17 @@ def _jsonable(value: Any) -> str:
 ontology_app = typer.Typer(help=msg("help.ontology"), invoke_without_command=True)
 
 
+def _print_ontology_summary(body: dict[str, Any]) -> None:
+    counts = body.get("counts") or {}
+    typer.echo(f"r{body.get('revision', '-')}")
+    if counts:
+        typer.echo("counts: " + " ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    sources = body.get("sources") or []
+    if sources:
+        names = [s["name"] if isinstance(s, dict) else str(s) for s in sources]
+        typer.echo("sources: " + ", ".join(names))
+
+
 @ontology_app.callback()
 def ontology_main(
     ctx: typer.Context,
@@ -369,6 +512,11 @@ def ontology_main(
     if as_json:
         params = {"revision": revision} if revision else {}
         _json(_guard(lambda: _local().call("GET", "/ontology", params=params), as_json=True))
+        return
+    if remote_target() is not None:
+        params = {"revision": revision} if revision else {}
+        body = _guard(lambda: _local().call("GET", "/ontology", params=params))
+        _print_ontology_summary(body)
         return
     base.ontology_summary(revision)
 
@@ -575,8 +723,8 @@ def ontology_concepts(
     typer.echo(
         msg(
             "ops.page",
-            page=body["page"],
-            pages=body["pages"],
+            page=body.get("page", 1),
+            pages=body.get("pages", 1),
             total=body["total"],
             revision=body["revision"],
         )
@@ -847,7 +995,7 @@ def sources_freshness(
     as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
 ) -> None:
     body = _guard(
-        lambda: _local().call("GET", "/sources/freshness", params={"refresh": True}),
+        lambda: _local().call("GET", "/sources/freshness", params={"refresh": refresh}),
         as_json=as_json,
     )
     if as_json:
@@ -1001,7 +1149,9 @@ def samples_load(
     try:
         try:  # the running service holds the workspace claim (no build starts meanwhile)
             body = _service().call("POST", "/samples/load", json=payload)
-        except ServiceDown:
+        except ServiceDown as exc:
+            if remote_target() is not None:
+                _service_down(exc)
             body = _local().call("POST", "/samples/load", json=payload)
     except CallError as exc:
         extra = {k: v for k, v in exc.body.items() if k not in ("error", "detail")}
@@ -1932,7 +2082,9 @@ def _project_write(
     try:
         try:
             return _service().call(method, path, **kw)
-        except ServiceDown:
+        except ServiceDown as exc:
+            if remote_target() is not None:
+                _service_down(exc)
             return _local().call(method, path, **kw)
     except CallError as exc:
         _call_error(exc)
@@ -2159,6 +2311,7 @@ def _accounts(settings: Any) -> Any:
     from ontology.store.accounts import Accounts
     from ontology.store.db import Store
 
+    base._local_only()  # never the local store while a remote server is the target
     return Accounts(Store.for_settings(settings))
 
 
@@ -2565,26 +2718,48 @@ def audit_cmd(
     limit: int = typer.Option(50, "--limit", min=1, max=500, help=msg("help.audit.limit")),
     as_json: bool = _JSON,
 ) -> None:
-    from ontology.store.db import ProjectNotFound
+    if remote_target() is not None:
+        params: dict[str, Any] = {"limit": limit}
+        ref = project or base._project()
+        if ref:
+            params["project"] = ref
+        if user:
+            params["user"] = user
+        if action:
+            params["action"] = action
+        body = _guard(lambda: _service().call("GET", "/audit", params=params), as_json=as_json)
+        entries = body.get("entries") or []
+    else:
+        from ontology.store.db import ProjectNotFound
+        from ontology.web.accounts_api import actor_filter, list_audit_by_actor
 
-    accounts = _accounts(base._settings())
-    store = accounts.store
-    project_id = None
-    ref = project or base._project()
-    if ref:
-        try:
-            project_id = store.project(ref).id
-        except ProjectNotFound:
-            _error("unknown_project", msg("ops.member_unknown_project", ref=ref), 1)
-    user_id = None
-    if user:
-        user_id = _user_by_email(accounts, user).id
-    entries = accounts.list_audit(
-        project_id=project_id, user_id=user_id, action=action or None, limit=limit
-    )
-    slugs = {p.id: p.slug for p in store.list_projects(include_archived=True)}
-    for entry in entries:
-        entry["project"] = slugs.get(entry["project_id"]) if entry["project_id"] else None
+        accounts = _accounts(base._settings())
+        store = accounts.store
+        project_id = None
+        ref = project or base._project()
+        if ref:
+            try:
+                project_id = store.project(ref).id
+            except ProjectNotFound:
+                _error("unknown_project", msg("ops.member_unknown_project", ref=ref), 1)
+        direct_actor = actor_filter(user) if user else None
+        if direct_actor is not None:
+            entries = list_audit_by_actor(
+                accounts,
+                direct_actor[0],
+                prefix=direct_actor[1],
+                project_id=project_id,
+                action=action or None,
+                limit=limit,
+            )
+        else:
+            user_id = _user_by_email(accounts, user).id if user else None
+            entries = accounts.list_audit(
+                project_id=project_id, user_id=user_id, action=action or None, limit=limit
+            )
+        slugs = {p.id: p.slug for p in store.list_projects(include_archived=True)}
+        for entry in entries:
+            entry["project"] = slugs.get(entry["project_id"]) if entry["project_id"] else None
     if as_json:
         _json({"entries": entries})
         return
@@ -2623,7 +2798,9 @@ def _eval_call(method: str, path: str, payload: dict[str, Any] | None = None) ->
     try:
         try:
             return _service().call(method, path, **kw)
-        except ServiceDown:
+        except ServiceDown as exc:
+            if remote_target() is not None:
+                _service_down(exc)
             return _local().call(method, path, **kw)
     except CallError as exc:
         _call_error(exc)
@@ -2780,10 +2957,44 @@ def _print_eval_run(detail: dict[str, Any]) -> None:
 @eval_app.command("run", help=msg("help.eval.run"))
 def eval_run(
     wait: bool = typer.Option(False, "--wait", help=msg("help.eval.wait")),
+    revision: int = typer.Option(
+        None, "--revision", min=1, metavar="N", help=msg("help.opt.revision")
+    ),
+    min_accuracy: float = typer.Option(
+        None,
+        "--min-accuracy",
+        min=0.0,
+        max=1.0,
+        metavar="FLOAT",
+        help="Needs --wait: exit code 1 if accuracy is below this threshold (0.0-1.0).",
+    ),
+    max_fabricated: int = typer.Option(
+        None,
+        "--max-fabricated",
+        min=0,
+        metavar="INT",
+        help="Needs --wait: exit code 1 if fabricated citations exceed this count.",
+    ),
     as_json: bool = _JSON,
 ) -> None:
-    started = _guard(lambda: _service().call("POST", "/eval/runs"))
+    if not wait and (min_accuracy is not None or max_fabricated is not None):
+        # a gate nobody waits for checks nothing: never let it pass a pipeline
+        _error("gate_needs_wait", msg("ops.eval_gate_needs_wait"), 2)
+    if revision is not None:
+        started = _guard(lambda: _service().call("POST", "/eval/runs", json={"revision": revision}))
+    else:
+        started = _guard(lambda: _service().call("POST", "/eval/runs"))
     run = started["run"]
+    if revision is not None and run.get("revision") != revision:
+        # with publish approval off the server scores the latest revision whatever was asked
+        _error(
+            "revision_mismatch",
+            msg(
+                "ops.eval_revision_mismatch", asked=revision, got=run.get("revision"), id=run["id"]
+            ),
+            1,
+            extra={"asked": revision, "revision": run.get("revision"), "run": run["id"]},
+        )
     if not as_json:
         typer.echo(
             msg("ops.eval_started", id=run["id"], revision=run["revision"], total=run["total"])
@@ -2802,11 +3013,33 @@ def eval_run(
         if now["status"] != "running":
             break
         time.sleep(EVAL_POLL_S)
+    metrics = now.get("metrics") or {}
+    accuracy = float(metrics.get("accuracy") or 0.0)
+    fabricated = int(metrics.get("fabricated_citations") or 0)
+    failures: list[str] = []
+    if min_accuracy is not None and accuracy < min_accuracy:
+        failures.append(f"accuracy {accuracy:.1%} < --min-accuracy {min_accuracy:.1%}")
+    if max_fabricated is not None and metrics.get("fabricated_citations") is None:
+        failures.append("fabricated_citations missing from the run: --max-fabricated not checked")
+    elif max_fabricated is not None and fabricated > max_fabricated:
+        failures.append(f"fabricated_citations {fabricated} > --max-fabricated {max_fabricated}")
+    if min_accuracy is not None or max_fabricated is not None:
+        detail = {
+            **detail,
+            "gate": {
+                "passed": now["status"] == "succeeded" and not failures,
+                "min_accuracy": min_accuracy,
+                "max_fabricated": max_fabricated,
+                "failures": failures,
+            },
+        }
     if as_json:
         _json(detail)
     else:
         _print_eval_run(detail)
-    if now["status"] != "succeeded":
+        for reason in failures:
+            typer.echo(f"gate failed: {reason}", err=True)
+    if now["status"] != "succeeded" or failures:
         raise typer.Exit(code=1)
 
 
@@ -2870,6 +3103,7 @@ def store_migrate(
     as_json: bool = _JSON,
 ) -> None:
     """Copy the SQLite store into the (empty) Postgres store, in one transaction."""
+    base._local_only()
     import os
 
     from ontology.store.backend import PG_SCHEMA, PostgresBackend
@@ -2985,6 +3219,247 @@ def _shared_dir_plan(
     return commands, pending
 
 
+# --- remote auth & claim verification -------------------------------------------------
+
+
+def _read_token_stdin() -> str:
+    if sys.stdin.isatty():
+        import getpass
+
+        raw = getpass.getpass("Token: ")
+    else:
+        raw = sys.stdin.readline()
+    tok = raw.strip()
+    if not tok:
+        _error("invalid_token", "token on stdin was empty", 2)
+    return tok
+
+
+def login_cmd(
+    server: str = typer.Option(
+        None,
+        "--server",
+        "-s",
+        metavar="URL",
+        help="Remote Ontology server URL (e.g. https://ontology.example.com).",
+    ),
+    token: str = typer.Option(
+        None,
+        "--token",
+        metavar="TOKEN",
+        help="Bearer token (prefer --token-stdin or ONTOLOGY_TOKEN to avoid shell history).",
+    ),
+    token_stdin: bool = typer.Option(
+        False,
+        "--token-stdin",
+        help="Read the bearer token from stdin (one line; hidden prompt on a TTY).",
+    ),
+    project: str = typer.Option(
+        None,
+        "--project",
+        "-p",
+        metavar="SLUG",
+        help="Default project slug for remote commands.",
+    ),
+    as_json: bool = _JSON,
+) -> None:
+    """Save remote server URL, bearer token and default project to ~/.config/ontology/cli.json."""
+    import os
+
+    from ontology.config import SERVER_ENV, TOKEN_ENV, normalize_server_url, save_cli_config
+
+    if server is not None and not server.strip():  # an explicit empty --server is a mistake
+        _error("invalid_server", "--server is empty: pass a URL", 2)
+    raw_server = (server or base._server() or os.environ.get(SERVER_ENV, "")).strip()
+    if not raw_server:
+        _error("invalid_server", "pass --server <url> (or set ONTOLOGY_SERVER)", 2)
+    try:
+        normalized = normalize_server_url(raw_server)
+    except ValueError as exc:
+        _error("invalid_server", str(exc), 2)
+    if token is not None and token_stdin:
+        _error("invalid_request", "pass at most one of --token and --token-stdin", 2)
+    if token_stdin:
+        tok = _read_token_stdin()
+    elif token is not None:
+        tok = token.strip()
+        if not tok:
+            _error("invalid_token", "token must not be empty", 2)
+    else:
+        tok = os.environ.get(TOKEN_ENV, "").strip()
+    proj = (project or base._project() or "").strip()
+    path = save_cli_config(server=normalized, token=tok, project=proj)
+    token_type = ("agent" if tok.startswith("aok_") else "bearer") if tok else None
+    out = {
+        "server": normalized,
+        "project": proj or None,
+        "token_set": bool(tok),
+        "token_type": token_type,
+        "config": str(path),
+    }
+    if as_json:
+        _json(out)
+        return
+    typer.echo(
+        f"logged in to {normalized} (project: {proj or 'default'}, "
+        f"token: {'set' if tok else 'not set'})"
+    )
+    typer.echo(f"config: {path}")
+
+
+def logout_cmd(as_json: bool = _JSON) -> None:
+    """Remove saved remote CLI credentials (~/.config/ontology/cli.json)."""
+    from ontology.config import clear_cli_config, cli_config_path
+
+    path = cli_config_path()
+    removed = clear_cli_config(path)
+    out = {"logged_out": True, "removed": removed, "config": str(path)}
+    if as_json:
+        _json(out)
+        return
+    if removed:
+        typer.echo(f"logged out (removed {path})")
+    else:
+        typer.echo(f"already logged out (no config at {path})")
+
+
+def whoami_cmd(as_json: bool = _JSON) -> None:
+    """Show the active Ontology server, project and authenticated identity."""
+    from ontology.config import cli_config_path
+
+    cfg_path = str(cli_config_path())
+    target = remote_target()
+    if target is not None:
+        server, token, project = target
+        client = ServiceClient(None, project=project, server=server, token=token)
+        if client.is_agent_token:
+            info = _guard(lambda: client.call("GET", "/agent/v1/revisions"), as_json=as_json)
+            out: dict[str, Any] = {
+                "mode": "remote",
+                "server": server,
+                "project": project,
+                "authenticated": True,
+                "auth": "agent_token",
+                "revision": info.get("revision"),
+                "trust": info.get("trust"),
+                "config": cfg_path,
+            }
+        else:
+            me = _guard(lambda: client.call("GET", "/auth/me"), as_json=as_json)
+            out = {
+                "mode": "remote",
+                "server": server,
+                "project": project,
+                "authenticated": bool(me.get("authenticated")),
+                "auth": me.get("auth") or "unknown",
+                "token_set": bool(token),
+                "user": me.get("user"),
+                "config": cfg_path,
+            }
+        if as_json:
+            _json(out)
+            return
+        typer.echo("mode     remote")
+        typer.echo(f"server   {server}")
+        typer.echo(f"project  {project or 'default'}")
+        typer.echo(f"auth     {out['auth']}")
+        if out["auth"] != "agent_token":
+            typer.echo(f"signed   {'in' if out['authenticated'] else 'out'}")
+        if out.get("user"):
+            u = out["user"]
+            label = u.get("email") or u.get("id") or "-"
+            role = " (admin)" if u.get("is_admin") else ""
+            typer.echo(f"user     {label}{role}")
+        elif out["auth"] == "agent_token":
+            rev = f"r{out['revision']}" if out.get("revision") else "-"
+            typer.echo(f"revision {rev}")
+        return
+
+    settings = base._settings()
+    service_running = True
+    user: dict[str, Any] | None = None
+    failed: CallError | None = None
+    try:
+        me = ServiceClient(settings, project=base._project()).call("GET", "/auth/me")
+        user = me.get("user")
+    except ServiceDown:
+        service_running = False
+    except CallError as exc:  # the service answered, with an error: it is not stopped
+        failed = exc
+    out = {
+        "mode": "local",
+        "server": settings.service_url,
+        "project": base._project(),
+        "auth": settings.auth_mode,
+        "as_user": base._as_user(),
+        "service_running": service_running,
+        "user": user,
+        "config": cfg_path,
+    }
+    if failed is not None:
+        out["error"] = {"status": failed.status, "error": failed.error, "detail": failed.detail}
+    if as_json:
+        _json(out)
+        if failed is not None:
+            raise typer.Exit(1)
+        return
+    typer.echo("mode     local")
+    typer.echo(f"server   {settings.service_url} ({'running' if service_running else 'stopped'})")
+    if failed is not None:
+        typer.echo(f"error    {failed.status} {failed.error}: {failed.detail}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"project  {base._project() or 'default'}")
+    typer.echo(f"auth     {settings.auth_mode}")
+    if base._as_user():
+        typer.echo(f"as       {base._as_user()}")
+    if user:
+        label = user.get("email") or user.get("id") or "-"
+        typer.echo(f"user     {label}")
+
+
+def verify_cmd(
+    claim: str = typer.Argument(..., help="Claim statement to verify against the ontology."),
+    revision: int = typer.Option(
+        None, "--revision", min=1, metavar="N", help=msg("help.opt.revision")
+    ),
+    concept: list[str] = typer.Option(
+        None, "--concept", metavar="ID", help="Optional concept id(s) to check the claim against."
+    ),
+    as_json: bool = _JSON,
+) -> None:
+    """Verify a claim against the ontology and its grounded evidence."""
+    payload: dict[str, Any] = {"statement": claim}
+    if concept:
+        payload["concept_ids"] = list(concept)
+    if revision is not None:
+        payload["revision"] = revision
+    client = _service()
+    path = "/agent/v1/verify" if client.is_agent_token else "/verify"
+    body = _guard(lambda: client.call("POST", path, json=payload), as_json=as_json)
+    if as_json:
+        _json(body)
+        return
+    verdict = body.get("verdict") or "-"
+    rev = f" (r{body['revision']})" if body.get("revision") else ""
+    reason = f"  [{body['reason']}]" if body.get("reason") else ""
+    typer.echo(f"verdict: {verdict}{rev}{reason}")
+    if body.get("judged"):
+        typer.echo(f"judged: {body['judged']} (downgraded because cited sources are stale)")
+    if body.get("explanation"):
+        typer.echo(body["explanation"])
+    citations = body.get("citations") or []
+    if citations:
+        typer.echo(f"\ncitations ({len(citations)}):")
+        for c in citations:
+            where = c.get("document") or c.get("source") or "-"
+            page = f" p.{c['page']}" if c.get("page") else ""
+            quote_text = _short(c.get("quote") or "", 140)
+            typer.echo(f'  [{c.get("id", "-")}] "{quote_text}"  {where}{page}')
+    stale = (body.get("basis") or {}).get("stale_sources") or []
+    if stale:
+        typer.echo(f"warning: stale sources: {', '.join(stale)}", err=True)
+
+
 def register(app: typer.Typer, source_app: typer.Typer) -> None:
     """Add the parity commands to the CLI (called at the end of :mod:`ontology.cli`)."""
     app.add_typer(ontology_app, name="ontology")
@@ -3000,6 +3475,15 @@ def register(app: typer.Typer, source_app: typer.Typer) -> None:
     app.add_typer(eval_app, name="eval")
     app.add_typer(store_app, name="store")
     app.command("audit", help=msg("help.audit"))(audit_cmd)
+    app.command(
+        "login",
+        help="Configure remote Ontology server credentials (~/.config/ontology/cli.json).",
+    )(login_cmd)
+    app.command("logout", help="Remove saved remote Ontology CLI credentials.")(logout_cmd)
+    app.command("whoami", help="Show the active Ontology server, project and identity.")(whoami_cmd)
+    app.command("verify", help="Verify a claim against the ontology and its grounded evidence.")(
+        verify_cmd
+    )
     source_app.command("freshness", help=msg("help.sources.freshness"))(sources_freshness)
     source_app.command("grade", help=msg("help.sources.grade"))(sources_grade)
     source_app.command("profile", help=msg("help.sources.profile"))(sources_profile)

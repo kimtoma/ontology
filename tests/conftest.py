@@ -98,6 +98,7 @@ def _isolated_home(request, tmp_path_factory, monkeypatch):
     monkeypatch.setenv("ONTOLOGY_ENV_FILE", str(base / "absent.env"))
     monkeypatch.setenv("ONTOLOGY_HOME", str(base / "home"))
     monkeypatch.setenv("ONTOLOGY_EXPORTS_DIR", str(base / "exports"))
+    monkeypatch.setenv("ONTOLOGY_CLI_CONFIG", str(base / "cli.json"))
 
 
 @pytest.fixture
@@ -112,6 +113,7 @@ def isolated_env(tmp_path, monkeypatch):
         monkeypatch.delenv(name)
     monkeypatch.setenv("ONTOLOGY_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("ONTOLOGY_EXPORTS_DIR", str(tmp_path / "exports"))
+    monkeypatch.setenv("ONTOLOGY_CLI_CONFIG", str(tmp_path / "cli.json"))
     saved = dict(os.environ)
     yield tmp_path
     # load_env() copies .env values into os.environ behind monkeypatch's back

@@ -9,6 +9,33 @@ behaviour).
 
 ### Added
 
+- **Vercel Geist UI, Dual-Surface Shell & Governance Hub**:
+  - Visible header `⌘K` search trigger (`#cmd-trigger`) with live debounced concept lookup in `CommandMenu`.
+  - `SurfaceSwitcher` (`Workspace` ↔ `Authority`) in the sidebar header switching between the shared enterprise workspace and the calm **Authority (BYOA)** surface (`/authority`: **Decision feed** prioritizing agent proposals, **Personal agents** pairing cards for Claude Code / Codex / Cursor / Antigravity / `onto` CLI, and **Claim verification** proof card).
+  - Unified **Governance** hub (`/governance?tab=members|audit|settings|status|setup`) consolidating Members, Audit log (with `?user=` pre-fill and `All` / `Agents` chips), Settings, System status and Setup guide under RBAC-gated underline tabs (direct `/members`, `/audit`, `/settings`, `/status`, `/setup` links stay active).
+  - Dynamic deployment footer (`ServiceFooter`) replacing hardcoded `"local only"` when running in accounts or remote/Tailscale mode.
+  - Korean particle resolver (`ui/src/lib/hangul.ts`, `resolveJosa()`) wired into `t()`/`tx()` to resolve `을(를)`/`이(가)`/`은(는)`/`과(와)`/`(으)로` templates cleanly; `:lang(ko) { word-break: keep-all; }`; `focus-visible:focus-ring` on modal and sheet close controls.
+  - Clean concept display names (`parseConceptName()`) and separation of `LITERAL` document attributes from real SQL columns in `ConceptSheet` and the graph detail inspector.
+- **Workbench, Ontology & Sources Parity**:
+  - Multi-mode **Workbench** (`/playground`, `?mode=ask|sql|sparql|verify&q=...`): **Ask** (grounded chat with collapsible history/inspector panes and an amber notice for `model_unverified` citations), **SQL** (NL-to-SQL with generated SQL and result table), **SPARQL** (read-only queries with pre-built examples) and **Verify** (claim verification with verbatim quotes and 1-click **Add to evaluation**).
+  - Unified **Ontology** view strip (`/ontology`): **Catalog** (with **Source** and **Trust status** filters synced to URL, clean concept headings and base URI copy), **Graph** (`/graph` with collapsible left controls rail collapsed by default below 1520 px viewport / `<1280 px` page width), **Changes** (arbitrary `From → To` revision diff), **Quality** (`Connected`, `Defined`, `Evidenced`, `Grounded` scorecards with clickable failing concepts) and **Exports** (revision/file browser with Geist Mono previewer, Copy, `.zip` download and export trigger).
+  - **Overview** top release-readiness strip (`#ops-release`) with clickable Trust status rows (`/ontology?status=...`) and zero-count review pill hiding; **Sources** with `Sources` / `Runs` history tabs, header `Build` action, clickable `LastRun` logs opening `RunSheet`, and unlocked non-PII `SourceSheet` column profile/lineage even when `ONTOLOGY_DATA_GRADES=0` (raw/PII sample values stay masked).
+  - **Review** hides zero-count category tabs when waiting items exist and adds **Accept high-confidence (≥ 0.90)** batch accept with confirmation dialog; **Evaluation** adds an `AlertDialog` delete confirmation and a **Verify** link (`/playground?mode=verify&q=...`) on failed claims.
+  - One build action on the **Overview** (the release strip): build notices and the Sources card explain without repeating the button. The **Ontology** header states the catalog total and what it is made of (Terms + document classes + individuals + document concepts merged into Terms), and **Quality** says why it checks fewer. In-app links to Members, Audit log, Settings, System status and Setup guide (and the `⌘K` entries) open inside the **Governance** hub so its tabs stay in view. **Agents**, **Members** and **Audit log** no longer scroll sideways in a narrow window.
+- **Agent Experience (AX) & MCP `2025-06-18`**:
+  - MCP `2025-06-18` `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on all 9 tools and scope-filtered `tools/list` (`read` tokens no longer see `propose_claim` or `report_conflict`).
+  - Expanded `GET /api/agent/tools` with full tool metadata (`scope`, `rate_weight`, `annotations`, `inputSchema`) and `GET /api/agent/tokens` with `id` and resolved `created_by`.
+  - **Agents** page (`/connect`) now includes the full **MCP Tool Catalog**, an interactive **Tool Sandbox** (console session preview without a token, or live MCP `tools/call` with a pasted token), token ID audit links (`/governance?tab=audit&user=agent:<id>`), `Created by`, `MCP · REST` (`by_surface`) usage breakdown, and a **Remote CLI (`onto`)** snippet tab.
+  - Public, unauthenticated and rate-limit-exempt discovery endpoints: `GET /agent/v1/openapi.json` (with complete response schemas including `TrustEnvelope`, `Basis`, `TrustStatus`, `VerifyResult`, etc.), `GET /llms.txt` (`text/plain`) and `GET /.well-known/mcp` (`application/json`).
+- **Remote CLI & Landing Page**:
+  - Remote-capable `onto` CLI: `--server URL` / `ONTOLOGY_SERVER` (plus `ONTOLOGY_TOKEN`, `ONTOLOGY_CLI_CONFIG`), `onto login` / `logout` / `whoami` (`~/.config/ontology/cli.json` mode `0600`, proxy-safe `trust_env=True`, automatic `/agent/v1` routing for `aok_` agent tokens).
+  - Remote safety: commands that work on this machine's installation only (`init`, `demo`, `build`, `export`, `apply`, `source add|list|rm`, `review`, `provider`, `user`, `member`, `store migrate`) refuse with exit code 2 while `--server`, `ONTOLOGY_SERVER` or a saved login names a remote server, instead of silently changing the local installation. `onto whoami` reports the server's `auth` mode and `authenticated` from `/api/auth/me`.
+  - CI gates fail closed: `onto eval run --min-accuracy` / `--max-fabricated` without `--wait` exits 2 before starting a run, and `--revision N` exits 1 (`revision_mismatch`) when the server scores another revision (publish approval off always scores the latest).
+  - The audit log's non-user actor filter (`?user=agent:…`, `cli`, `local`, `system`) is narrowed in the store query, so a rare or unknown actor no longer reads the whole log.
+  - Hardening of the above: a lazily taken source profile is discarded when its files change while they are read; the audit filter treats `tok_…@…` as an e-mail address, matches token ids in any letter case and escapes `LIKE` wildcards in the store query; `/_site/…` answers 404 for names the filesystem refuses (it answered 500); `onto login --server ""` is an error instead of falling back to `ONTOLOGY_SERVER`; local `onto whoami` exits 1 with the error when the service answers with one (it said "stopped"); `onto eval run --wait --max-fabricated N` fails when the run reports no fabricated-citation count.
+  - New CLI commands & CI flags: `onto verify "<claim>" [--revision N] [--concept ID ...] [--json]`, `onto eval run --wait [--revision N] [--min-accuracy FLOAT] [--max-fabricated INT]`, `onto doctor --json`, and `scripts/bootstrap.sh --fast` (~2-minute quickstart using recorded sample answers).
+  - Landing page (`site/`): calm B2B enterprise capabilities section (`#enterprise`), 4th `#install` tab (`MCP · Remote CLI`), `--fast` quickstart copy, `<main>` + skip link + full ARIA tabpanels & Arrow-key navigation, `hreflang="x-default"` + `SoftwareApplication` JSON-LD, generated `site/dist/llms.txt` and `site/dist/.well-known/mcp`, and local `/site/` preview routes in FastAPI.
+
 - **5-minute tour** (`docs/QUICKSTART.md`, `docs/QUICKSTART.ko.md`): one pass through every
   page on the quickstart sample, linked from the README and the guide.
 
@@ -71,8 +98,12 @@ behaviour).
   60 s, 10 s per table); database sources show lineage only (Postgres, views included; no
   row is read; MySQL and Snowflake have none yet). Values are masked for personal-data
   columns, identifier-like integers and nested columns, and shown only while the source's
-  grade is confirmed Public or Internal. With the setting off the route answers 404
-  `data_grades_off`.
+  grade is confirmed Public or Internal. When `ONTOLOGY_DATA_GRADES=0`, `/sources/{name}/profile`
+  and `SourceSheet` still return schema, counts and lineage with raw/PII sample values masked:
+  a files source is profiled once on first open (one request at a time per source) and only
+  while its files are still the ones the last load read (changed files answer
+  `unavailable: "stale"` until the next build); a database source's column names come from
+  the served snapshot on every request and are not stored.
 - **Clearance per user**, enforced per project (schema v22): with `ONTOLOGY_AUTH=accounts`
   and `ONTOLOGY_DATA_GRADES=1` every user has a clearance (`O`, `S`, `C`, `R`), the highest
   grade they may read. A project's grade is the highest grade of its sources and of any
@@ -148,15 +179,21 @@ behaviour).
 
 The store schema goes from v17 (v0.5.0) to v24 (v18 evaluation, v19 data grades, v20 publish approval, v21 source profiles, v22 clearance, v23 and v24 single sign-on); it is migrated automatically when the service starts.
 
-The web UI is down to nine pages in a flat sidebar: Overview, Sources, Ontology, Graph,
-Review, Playground, Evaluation, Connect and Settings (Settings only for admins with accounts
-on). The **Status** page is not in the sidebar: the header status badge opens it for everyone
-and Settings has a **Service status** entry (breadcrumb Settings > Status). The playground's
-SQL and SPARQL and the single claim check remain available from the CLI, the HTTP API and
-the agent tools; the executable-ontology layer is removed entirely (see Removed).
+The web UI's Workspace sidebar is organized into eight primary pages — **Overview**,
+**Sources** (with **Runs**), **Ontology** (with **Catalog**, **Graph**, **Changes**, **Quality**
+and **Exports**), **Review**, **Workbench** (`/playground`: Ask, SQL, SPARQL, Verify),
+**Evaluation**, **Agents** (`/connect`) and **Governance** (Members, Audit log, Settings, System
+status and Setup guide) — plus **Users** for installation admins when accounts are on, and a
+sidebar `SurfaceSwitcher` to open the personal **Authority (BYOA)** surface (`/authority`). The
+header **status badge** opens **Governance → System status** (`/governance?tab=status`). The
+executable-ontology layer is removed entirely (see Removed).
 
-- The sidebar entries are renamed: **Concepts** is **Ontology** (`/ontology`) and **Ask** is
-  **Playground** (`/playground`), in English and Korean (온톨로지, 플레이그라운드).
+- The sidebar entries are updated: **Concepts** is **Ontology** (`/ontology`), **Ask** / **Playground**
+  is **Workbench** (`/playground`, **워크벤치**), **Connect** is **Agents** (`/connect`, **에이전트**),
+  and administration pages live under **Governance** (`/governance`, **거버넌스**).
+- `GET /agent/v1/openapi.json` is now public (unauthenticated and exempt from token rate limits)
+  with full response schemas, and `GET /api/sources/{name}/profile` works with
+  `ONTOLOGY_DATA_GRADES=0` (keeping raw/PII sample values masked).
 - The **Graph** page (Explore, Mind map and the 3D map, with the "Show in graph" link on a
   concept's sheet) and its libraries (three.js, force-graph, cytoscape, d3-force) are back
   as they were.
@@ -215,6 +252,52 @@ the agent tools; the executable-ontology layer is removed entirely (see Removed)
 
 ### Fixed
 
+- Web UI fixes from a cross-model review:
+  - The Agents page's download card stops polling when its export fails or once a newer
+    revision arrives, and its button no longer stays on "Preparing…".
+  - Settings no longer sends an OpenAI address or key typed before switching to a provider
+    that does not use them; Reset and a cancelled save forget the re-ingest consent; the
+    restart button is busy from the first click; the wait for a restart is cancelled with
+    its request when the page is left, and a save that finishes after leaving does not
+    restart the service.
+  - The token dialog cannot be closed while a token is being created, so its only showing
+    is not lost. The remote-CLI snippet uses `onto login --token-stdin` (a hidden prompt)
+    even right after a token is issued: the raw token is never on a command line. The tool
+    sandbox reports a refused call (401, 429, other statuses) as an error.
+  - Review stays on the category whose last item was just decided, so its Undo stays on
+    screen; every category is listed when looking at decided or all items; the `a`/`r`
+    keys wait while a batch accept runs.
+  - A sign-in link request that fails (too many attempts, a server or network error) says
+    so instead of "Check your email"; a successful request reads the same for every address.
+  - The Authority claim card returns to the statement in the address, not the one it first
+    opened with. Explore follows a neighbour or a mind-map selection the truncated graph
+    left out. A SPARQL graph result counts its own triples. Result tables accept columns
+    of the same name and very large results. The command menu says "Searching concepts…"
+    while matches load. A first password is known to the next password change.
+  - A refused permission shows one toast (the one naming the permission), not two.
+- The Review page's `a`/`r` shortcuts are off for a role that may not decide, like the
+  disabled buttons (a viewer's key press used to send a request the server refused), and
+  the key hint shows only `j/k` for that role.
+- The claim card offers "Add to evaluation" only to roles that manage the evaluation set,
+  and a claim that is already in the set is reported in the page language ("That claim is
+  already in the set.") instead of the raw server text.
+- The settings page stops waiting for a restart when it is left (`waitForRestart` takes an
+  `AbortSignal`): it no longer polls `/health/live` for up to four minutes in the background.
+- A deliberate sign-out always lands on the bare `/login`: the gate could add
+  `?next=<the previous user's page>` when the cache update rendered before the navigation.
+- The **Agents** tool catalogue describes the known MCP tools in the UI language (an unknown
+  tool keeps the server's text). The graph's folded controls rail keeps the Explore / Mind map /
+  3D switch as icon buttons and follows the window across 1,520 px. The empty chat box on a
+  phone ends its placeholder in an ellipsis instead of a clipped second line.
+- Fixed `GET /api/audit?user=agent:tok_...` (and `tok_...`), `user=agent:` prefix filtering, and
+  `local` / `system` / `cli` actor filtering in `ontology/web/accounts_api.py` and `onto audit --user`.
+- Fixed `onto source freshness --refresh` to forward the `refresh` flag to `/sources/freshness`.
+- Fixed hardcoded `"local only"` deployment footer in remote/accounts mode, Korean `을(를)`
+  postposition templates (via `ui/src/lib/hangul.ts`), and `LITERAL` placeholder rows appearing
+  as SQL columns in `ConceptSheet` and the graph detail inspector.
+- Fixed landing page (`site/`) terminal copy-button overlap and mobile 390 px `.crops` clipping
+  (long install commands wrap inside their box on a phone, as before), Stop 7 claim count (`20 claims` → `40 claims`), and deterministic sticky-nav
+  scroll-spy.
 - **Graph, Explore view**: a scene is always arranged inside the canvas. A new center used to
   start at a fixed zoom around itself, so neighbours ran off a narrow canvas; now the layout is
   reshaped to the canvas's proportions and framed with room for labels and the page's overlays,

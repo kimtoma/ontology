@@ -26,6 +26,12 @@ function Details({ conceptId, onOpen }: { conceptId: string; onOpen: (id: string
         <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>
         <span className="text-xs text-muted-foreground">{t("concept.evidenceCount", { n: c.evidence_count })}</span>
       </div>
+      {c.status === "model_unverified" && (
+        <p role="note" className="mb-4 flex items-start gap-2 text-label-13 text-amber-900" id="inspector-unverified">
+          <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-700" />
+          {t("workbench.ask.unverified")}
+        </p>
+      )}
       <ConceptBody c={c} onOpen={onOpen} />
     </div>
   )

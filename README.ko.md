@@ -24,15 +24,22 @@ pgvector와 원하는 모델로 내 컴퓨터에서 실행됩니다. 모델은 �
 
 ![개요 페이지](docs/screenshots/overview.ko.png)
 
-웹 UI의 사이드바는 그룹 없이 평평합니다. 맨 위 **프로젝트 전환**, 그 아래 아홉 페이지:
-**개요**(무엇을 해야 하는지, 사람을 기다리는 것, 개념을 얼마나 믿을 수 있는지, 소스별 최신 상태),
-**소스**(데이터·문서 등록, 빌드 시작), **온톨로지**(통합 개념 목록), **그래프**(온톨로지를 연결망으로 탐색), **검토**(모델이 제안한 것을 확인),
-**플레이그라운드**(온톨로지로 답하고 출처를 보여 주는 질문), **평가**(정답을 붙인 주장 묶음을 한 번에 돌려 온톨로지가 얼마나 뒷받침하는지 확인), **연결**(MCP·REST로 외부 에이전트 연결, 토큰,
-최신 내보내기 내려받기), **설정**.
-[계정](#계정)을 켜면 설정과 **사용자**는 관리자에게만 보입니다. 첫 빌드 전에는 개요 자리에
-다섯 단계 **시작하기** 체크리스트가 나오고, 그 뒤에는 **설정 → 설치 안내**(`/ui/setup`)에서 다시 볼 수 있습니다.
-헤더의 색 **상태 배지**를 누르면 **상태** 페이지(서비스, 백엔드, Postgres, 모델, kordoc)가 열리고,
-설정에도 링크가 있습니다.
+웹 UI의 사이드바 맨 위에는 **프로젝트 전환**과 **워크스페이스 ↔ 에이전트 권한** 화면 전환기가
+있습니다. **워크스페이스**는 여덟 페이지입니다: **개요**(릴리스 준비 상태, 할 일, 사람을 기다리는
+항목, 클릭 가능한 신뢰도 막대, 소스별 최신 상태), **소스**(데이터·문서 등록, 빌드 시작, **실행
+이력** 조회, 소스 컬럼 프로파일·계보 확인), **온톨로지**(**카탈로그**, **그래프**(`/ui/graph`),
+**변경 내역**, **품질**, **내보내기** 통합 보기), **검토**(모델과 에이전트 제안을 확인, 고신뢰 항목
+일괄 수락), **워크벤치**(`/ui/playground`: **질문**, **SQL**, **SPARQL**, **검증**), **평가**(정답을
+붙인 주장 묶음을 한 번에 검증하고 틀린 행을 워크벤치에서 바로 확인), **에이전트**(`/ui/connect`:
+MCP·REST 엔드포인트, 토큰, MCP 도구 카탈로그, 대화형 도구 샌드박스, 사용량, 최신 내보내기 zip
+내려받기), **거버넌스**(`/ui/governance`: 역할에 따라 **멤버**, **감사 로그**, **설정**, **시스템
+상태**, **설치 안내** 탭을 하나로 묶은 허브). [계정](#계정)을 켜면 **사용자**는 관리자에게만
+보입니다. **에이전트 권한 (BYOA)**(`/ui/authority`)으로 전환하면 **판단 피드**, **개인 에이전트**
+연결, **근거 검증** 세 탭의 차분한 화면이 열립니다. 첫 빌드 전에는 개요 자리에 다섯 단계
+**시작하기** 체크리스트가 나오고, 그 뒤에는 **거버넌스 → 설치 안내**(`/ui/governance?tab=setup`,
+또는 `/ui/setup`)에서 다시 볼 수 있습니다. 상단 헤더에는 페이지 이동과 실시간 개념 검색을 여는
+**`⌘K`** 검색 버튼과 **거버넌스 → 시스템 상태**(`/ui/governance?tab=status`)를 여는 색 **상태
+배지**가 있습니다.
 
 ## 빠른 시작
 
@@ -202,8 +209,9 @@ Clone https://github.com/kimtoma/ontology into ~/ontology and run `scripts/boots
 접근하지 못할 수 있습니다.
 
 이미 클론했다면 저장소에서 Claude Code를 열고 `/setup-ontology`를 입력하거나,
-`scripts/bootstrap.sh --yes --provider claude`를 직접 실행합니다. `--dry-run`은 아무것도
-바꾸지 않고 계획만 출력하고, `--provider codex|ollama|openai`, `--set hanbit`,
+`scripts/bootstrap.sh --yes --provider claude`를 직접 실행합니다(녹화된 샘플 모델 답으로 약 2분
+만에 끝내려면 `--fast`를 추가). `--dry-run`은 아무것도
+바꾸지 않고 계획만 출력하고, `--provider codex|ollama|openai`, `--set hanbit`, `--fast`,
 `--no-demo`, `--lang ko`로 기본값을 바꿉니다. 같은 폴더에서는 여러 번 실행해도 안전합니다(같은 Postgres를 쓰는 두 번째 체크아웃은 첫 번째
 체크아웃의 샘플 데이터베이스 `ontology_src_quick*`를 교체합니다). 셸에서
 `ONTOLOGY_PORT`/`BACKEND_PORT`로 준 포트는 `.env`에 저장됩니다. 종료 코드가 다음 할
@@ -233,10 +241,10 @@ Google Vertex AI, API 키로 설정한 Claude Code는 여기서 `loggedIn: false
 파이프하면 그 안의 내용이 그대로 실행됩니다.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --provider claude
+curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh | bash -s -- --yes --fast --provider claude
 ```
 
-`./ontology`에 클론합니다(`--dir`로 바꿀 수 있습니다).
+`./ontology`에 클론합니다(`--dir`로 바꿀 수 있고, `--fast`를 빼면 내 모델 제공자로 전체 빌드를 실행합니다).
 
 ## 모델 제공자 고르기
 
@@ -259,7 +267,7 @@ curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/boots
 
 ### 설정 페이지
 
-웹 UI의 **설정** 페이지(`/ui/settings`, 사이드바의 톱니바퀴)에서는 UI를 열 수 있는 어느
+웹 UI의 **거버넌스 → 설정** 탭(`/ui/governance?tab=settings`, 직접 주소 `/ui/settings`)에서는 UI를 열 수 있는 어느
 브라우저에서나, Tailscale로 접속한 다른 기기에서도 같은 일을 할 수 있습니다: 채팅 제공자(Ollama,
 Claude 구독, Codex/ChatGPT 구독, OpenAI 호환 API)와 모델, 임베딩 제공자와 모델, OpenAI 호환
 API라면 기본 URL과 API 키를 고릅니다. **테스트**는 적용하지 않고 선택을 확인합니다(테스트 호출
@@ -646,8 +654,8 @@ TTL 120초와 정리 주기) 어느 노드든 그 실행을 `failed`로 표시�
 
 1. **소스 추가·변경.** 소스 폴더에 새 파일을 넣거나 데이터베이스를 바꿉니다. **개요**가 소스마다
    신선도를 쉬운 말로 보여 줍니다("파일 3개 추가, 1개 변경").
-2. **변경분 반영 빌드.** 개요의 버튼(또는 `onto build --resume`)이 바뀐 것만 다시 빌드하고
-   나머지 단계는 그대로 둡니다.
+2. **변경분 다시 빌드.** 개요 맨 위의 **변경분 다시 빌드** 버튼(또는 `onto build --resume`)이 바뀐
+   것만 다시 빌드하고 나머지 단계는 그대로 둡니다.
 3. **검토.** 모델이 제안하고 사람이 확인합니다. **검토** 페이지(사이드바에 대기 수가 표시됨)는
    사람의 확인을 기다리는 항목을 분류합니다: *제안*(모델은 표의 용어와 같은 뜻이라고 보지만 정책이
    스스로 합치지 않은 문서 개념), *관계*(관련·상위·하위), *미정렬* 개념, 용어에서 빠진 *동의어*,
@@ -712,7 +720,12 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 
 ### 컬럼 요약과 어디서 왔나
 
-`ONTOLOGY_DATA_GRADES=1`이면 정형 소스의 옆 패널(소스 페이지에서 이름을 누름)에 모든 컬럼이 자료형, 빈 값 비율, 고유 값 수, 값 요약, 등급과 함께 나오고, 표가 어디서 왔는지와 각 컬럼을 쓰는 개념도 보여 줍니다. 설정이 꺼져 있으면 아무것도 달라지지 않습니다(경로는 404 `data_grades_off`).
+소스 페이지에서 정형 소스의 이름을 누르면 옆 패널이 열리며 모든 컬럼의 자료형, 빈 값 비율, 고유
+값 수, 표가 어디서 왔는지와 각 컬럼을 쓰는 개념을 보여 줍니다. 이 기능은 `ONTOLOGY_DATA_GRADES`가
+켜져 있을 때와 꺼져 있을 때 모두 동작합니다. `ONTOLOGY_DATA_GRADES=0`일 때는 스키마·개수·출처를
+보여 주고 원본·개인정보 샘플 값은 가려지며(마지막 빌드 이후 바뀐 파일은 프로파일링하지 않고, 다음
+빌드까지 그 사실을 알려 줍니다), `ONTOLOGY_DATA_GRADES=1`일 때는 소유자가 소스를 공개
+또는 내부로 확정하면 값 요약과 컬럼별 등급도 함께 표시됩니다.
 
 - **files 소스**는 빌드할 때 파일을 읽어 들이면서 한 번 요약합니다. 출처(파일, 시트, 원래 머리글, SQLite 외래 키), 컬럼 자료형, 개수, 아래의 값 요약이 들어갑니다. 엔진이 이름으로 이어 붙인 컬럼은 *추정* 표시가 붙은 참조로 보이며, 개념은 제공 중인 리비전(게시 승인이 켜져 있으면 게시된 리비전)에서 가져옵니다.
 - **database 소스**는 출처만 보여 줍니다(컬럼, 외래 키, 뷰·구체화 뷰가 의존하는 표를 Postgres 의존성 카탈로그에서 조회하므로 소유자가 아닌 역할로도 동작). 행은 읽지 않으며 통계와 값도 없습니다. MySQL과 Snowflake는 아직 출처를 지원하지 않아 그렇게 안내합니다.
@@ -781,8 +794,14 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 `onto`는 `ontology`의 짧은 별칭입니다. 아래 모든 명령을 `onto …`로도 실행할 수 있습니다(예: `uv run onto ontology concepts -q 계약 --json`).
 
 명령 앞의 `--project SLUG`(`-p`, 또는 `ONTOLOGY_PROJECT`)는 아래 모든 명령이 다룰 프로젝트를
-고릅니다(`uv run onto -p contracts runs`). 없으면 기본 프로젝트입니다. `doctor`와 `status`는 설치
-전체를 보며 프로젝트 목록을 함께 보여 줍니다.
+고릅니다(`uv run onto -p contracts runs`). 없으면 기본 프로젝트입니다. `--server URL`(또는
+`ONTOLOGY_SERVER`, 또는 `onto login`으로 저장한 자격 증명)은 원격 Ontology 서버를 HTTP로
+호출합니다(프록시 환경을 존중하는 `trust_env=True` 사용, `aok_` 에이전트 토큰은 읽기·검증·SPARQL·내보내기
+경로를 자동으로 `/agent/v1`로 연결). 이 컴퓨터의 설치본에서만 동작하는 명령(`init`, `demo`, `build`, `export`, `apply`,
+`source add|list|rm`, `review`, `provider`, `user`, `member`, `store migrate`)은 원격 서버가 지정되어
+있으면 로컬 설치본을 바꾸는 대신 종료 코드 2로 거부합니다. 서버 호스트에서 실행하거나 `--server` /
+`ONTOLOGY_SERVER`를 빼세요(저장된 로그인: `onto logout`). `onto whoami`는 서버의 로그인 방식(`auth`)과
+로그인 여부(`authenticated`)를 보여 줍니다. `doctor`와 `status`는 설치 전체를 보며 프로젝트 목록을 함께 보여 줍니다.
 
 | 명령 | 하는 일 |
 |---|---|
@@ -790,7 +809,9 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto demo [--set quickstart\|hanbit] [--no-open] [--resume] [--replace] [--fast]` | 서비스 시작(`ontology_src_*` 데이터베이스가 사라진 업스트림 연결은 정리하고, 살아 있지만 이 체크아웃의 소스가 소유하지 않은 연결은 다른 체크아웃이 카탈로그를 공유할 수 있으므로 알리기만 함), 샘플 세트 소스 등록(이미 등록된 것은 유지, 같은 이름에 다른 데이터를 가진 소스는 데이터베이스와 추출된 개념이 삭제되므로 확인을 받거나 `--replace`일 때만 교체), 제공자별 예상 빌드 시간 출력, 단계별 시간과 함께 빌드, 내보내기, 웹 UI 열기. |
 | `onto provider status` / `test [--provider P]` / `use <ollama\|claude\|codex\|openai> [--chat-model M] [--embed ollama\|openai] [--embed-model M] [--base-url URL] [--openai-chat-model M]` | 모든 채팅 제공자 표시(사용 가능, 로그인, 모델, 마지막 테스트, 해결 방법), 테스트 호출 한 번, 또는 `.env`의 제공자 전환(셸 변수가 파일보다 우선하면 경고, API 키는 명령줄로 받지 않음). |
 | `onto setup [--docs] [--skip-models] [--force-alias] [--skip-ocr-models]` | 멱등 준비 작업: 카탈로그 데이터베이스와 `vector`, `pg_trgm` 확장을 만들고, 마이그레이션을 실행하고, Ollama 모델(설정했다면 `ONTOLOGY_VISION_MODEL`도)을 받아 `openai/qwen3:8b` 별칭을 만들며, `--docs`를 주면 kordoc과 OCR 모델을 설치합니다(`--skip-ocr-models`는 모델을 뺍니다). |
-| `onto doctor [--skip-models]` | Postgres, pgvector, 마이그레이션, 모델 엔드포인트, 벡터 테이블, 포트, (서비스가 켜져 있으면) 고아 업스트림 연결을 점검합니다. |
+| `onto doctor [--skip-models] [--json]` | Postgres, pgvector, 마이그레이션, 모델 엔드포인트, 벡터 테이블, 포트, (서비스가 켜져 있으면) 고아 업스트림 연결을 점검합니다(`--json`은 스크립트·CI용 구조화 JSON 출력). |
+| `onto login --server URL [--token TOKEN \| --token-stdin] [-p SLUG] [--json]` / `logout` / `whoami` | 원격 Ontology CLI 자격 증명을 `~/.config/ontology/cli.json`(권한 `0600`)에 저장·삭제하거나 현재 연결 상태를 확인합니다. 셸 기록에 토큰이 남지 않도록 `--token`보다 `--token-stdin`이나 `ONTOLOGY_TOKEN`을 권장합니다. |
+| `onto verify "<claim>" [--revision N] [--concept ID ...] [--json]` | 온톨로지와 근거 문서를 대조해 주장 하나를 검증합니다(로컬 또는 원격 서버·에이전트 토큰으로 동작). |
 | `onto up` / `down [--containers]` / `stop [--containers]` / `status` | 엔진 백엔드와 서비스를 시작, 중지하거나 상태를 보여 줍니다. `up`은 먼저 `ONTOLOGY_COMPOSE_SERVICES`의 컨테이너를 시작하고, `down --containers`는 그 컨테이너까지 멈춥니다(볼륨은 유지되며 `up`으로 다시 시작). `stop`은 `down`과 같은 명령입니다. |
 | `onto restart [--only backend]` | 서비스와 백엔드를 재시작해 둘 다 현재 `.env`를 읽게 합니다(설정 페이지가 저장 후 하는 일). `down` + `up`처럼 진행 중인 빌드를 기다리지 않습니다(설정 페이지는 그때 거절). |
 | `onto ui [--no-browser]` | 웹 UI URL을 출력하고 엽니다. |
@@ -810,12 +831,12 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto apply [--force]` | 대기 중인 결정을 새 리비전에 반영합니다(결정, 병합, 스냅샷). 모델을 호출하지 않습니다. 대기 중인 결정이 없으면 리비전을 만들지 않습니다(`--force`는 강제로 만듦). |
 | `onto runs [--limit N] [--json]` | 최근 실행과 그 단계들을 보여 줍니다. |
 | `onto runs show <id>` / `logs <id> [--follow]` / `cancel <id>` | 실행 하나의 단계와 진행 상황, 로그(비밀 마스킹; `--follow`는 실행이 끝날 때까지 실시간 이벤트를 받음), 취소. `show`, `logs --follow`, `cancel`은 서비스(`up`)가 필요하며, 없으면 종료 코드 2로 끝납니다. |
-| `onto source profile <name> [--json]` | 컬럼, 자료형, 개수, 값 요약(등급을 공개 또는 내부로 확정하기 전에는 가려짐), 표의 출처와 각 컬럼을 쓰는 개념. `ONTOLOGY_DATA_GRADES=1`이 필요합니다. |
-| `onto source freshness` | 마지막 빌드 이후 바뀐 소스와 그 이유(`sources freshness`도 가능). |
+| `onto source profile <name> [--json]` | 컬럼, 자료형, 개수, 표의 출처와 각 컬럼을 쓰는 개념(`ONTOLOGY_DATA_GRADES=0`일 때도 원본 샘플 값을 가린 채 동작하며, `ONTOLOGY_DATA_GRADES=1`에서는 공개·내부 확정 시 값 요약도 표시). |
+| `onto source freshness [--refresh] [--json]` | 마지막 빌드 이후 바뀐 소스와 그 이유(`--refresh`는 60초 캐시를 건너뛰고 다시 계산; `sources freshness`도 가능). |
 | `onto samples list` / `load <set> [--replace]` / `try [<set>] [--wait/--no-wait]` | 샘플 세트 목록; 빌드 없이 세트의 소스를 등록(같은 이름에 다른 데이터를 가진 소스는 `--replace`일 때만 교체); `try`는 실행 중인 서비스에서 웹 UI의 **샘플 데이터로 바로 해 보기**와 같습니다. 세트(기본 `quickstart`)를 등록하고 그 평가 세트를 불러온 뒤, 빈 프로젝트를 녹화된 모델 답으로 빌드하고 실행을 따라갑니다. |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | 내보내기 폴더 목록; 리비전의 파일 목록 또는 텍스트 파일 출력(예: `ossie/validation.json`, `okf/validation.json`); 파일 저장; 리비전 폴더 전체를 zip 하나로 저장(`--out`이 디렉터리면 `ontology-r0003.zip`). |
 | `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | 실행 중인 서비스로 플레이그라운드 사용: 인용과 함께 스트리밍되는 RAG 답변, 자연어 SQL 에이전트, 최신 스냅샷에 대한 SPARQL, 채팅 인덱스. |
-| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait]` / `runs` / `show <run-id>` | 평가 페이지: 정답을 붙인 주장의 평가 세트(`{claim, expected, note}` JSON 목록 또는 `claim,expected,note` 머리글의 CSV), 샘플 세트의 주장(기본: 등록된 모든 샘플 세트의 것, 없으면 한빛 40건), 실행 중인 서비스를 통한 일괄 실행(`--wait`는 진행 상황과 지표, 이전 실행 대비 변화를 출력)과 그 결과. |
+| `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait] [--revision N] [--min-accuracy FLOAT] [--max-fabricated INT]` / `runs` / `show <run-id>` | 평가 페이지: 정답을 붙인 주장의 평가 세트(`{claim, expected, note}` JSON 목록 또는 `claim,expected,note` 머리글의 CSV), 샘플 세트의 주장(기본: 등록된 모든 샘플 세트의 것, 없으면 한빛 40건), 실행 중인 서비스를 통한 일괄 실행(`--wait`는 진행 상황·지표·이전 실행 대비 변화를 출력, `--min-accuracy`·`--max-fabricated`는 기준 미달 시 종료 코드 1을 반환해 CI 품질 게이트로 활용)과 그 결과. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | 설정 페이지: 현재 선택과 각 값의 출처(키는 표시 안 함), 후보 테스트(채팅 pong과 임베딩 차원), `.env` 저장(`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; 키는 표준 입력으로만), 서비스 자체 재시작. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose]` / `rotate <id>` / `revoke <id>` | 외부 에이전트용 베어러 토큰([외부 에이전트 연결](#외부-에이전트-연결) 참고): `create`와 `rotate`는 토큰을 한 번만 출력합니다(저장되는 것은 SHA-256뿐이고, 교체하면 이전 토큰은 즉시 멈춤). `revoke`는 토큰의 호출 기록을 남깁니다. `--revision`은 토큰을 스냅샷 하나에 고정합니다. `--scope propose`는 에이전트가 동의어·정의·충돌을 제안하게 합니다(아래 *에이전트 제안* 참고). |
 | `onto agent usage [--days N]` | 도구별·토큰별(MCP와 REST)·날짜별 에이전트 호출. |
@@ -910,12 +931,13 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `POST /api/playground/route` | `{text}`에 `{mode: chat\|sql\|sparql, reason, sql_available}`로 답합니다. 입력에 맞는 질문 방식을 규칙으로 고릅니다. |
 | `GET /api/playground/sparql/examples` | 예시 쿼리. |
 | `POST /api/playground/sparql` | `{query, limit?}`로 스냅샷에 읽기 전용 SPARQL 쿼리를 실행합니다. |
-| `GET /api/agent/tokens` | 외부 에이전트 토큰: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, last_used_at, revoked_at}]}`(토큰 값이나 해시는 절대 없음). |
+| `GET /api/agent/tokens` | 외부 에이전트 토큰: `{tokens: [{id, name, status: active\|revoked\|expired, revision_pin, expires_at, created_at, created_by, last_used_at, revoked_at}]}`(토큰 값이나 해시는 절대 없음). |
 | `POST /api/agent/tokens` | `{name, revision_pin?, expires_days?: 30\|90\|null}`로 토큰을 만듭니다: 201 `{token, record, note}`. 원본 `token`은 여기서만 돌려줍니다. 없는 리비전에 고정하면 404 `unknown_revision`. |
 | `POST /api/agent/tokens/{id}/rotate`, `DELETE /api/agent/tokens/{id}` | 같은 레코드에 새 토큰 발급(`{token, record, note}`, 이전 토큰은 즉시 멈춤, 409 `token_revoked`/`token_expired`), 또는 폐기(레코드와 호출 기록은 남음). |
 | `GET /api/agent/usage[?days=]` | 에이전트 호출: `{days, total, ok, by_tool: [{tool, calls, ok, avg_ms}], by_day: [{day, calls}], by_token: [{token_id, name, calls, ok, by_surface: {mcp, rest}, last_call_at}]}`. |
-| `GET /api/agent/tools` | 에이전트 도구와 설명·입력 스키마, `mcp_path`, `rest_base`, `rate_per_min`. |
-| `POST /mcp`, `/agent/v1/*` | 외부 에이전트용 경로(베어러 토큰 필요): [외부 에이전트 연결](#외부-에이전트-연결) 참고. |
+| `GET /api/agent/tools` | 전체 에이전트 도구 카탈로그(`tools[]`의 `name`, `description`, `scope`, `rate_weight`, `annotations`, `inputSchema`), `write_tools`, `scopes`, `protocol`, `mcp_path`, `rest_base`, `rate_per_min`, `max_body_bytes`. |
+| `POST /mcp`, `/agent/v1/*` | 외부 에이전트용 경로(공개 경로인 `GET /agent/v1/openapi.json` 제외 베어러 토큰 필요): [외부 에이전트 연결](#외부-에이전트-연결) 참고. |
+| `GET /llms.txt`, `GET /.well-known/mcp` | 인증 없이 공개되는 기계 판독용 제품·API 요약과 MCP 탐색 매니페스트(비밀·테넌트 데이터 없음). |
 | `POST /v1/chat/completions`, `GET /v1/models` | 엔진이 쓰는 모델 라우터. 클라이언트용이 아닙니다. |
 | `POST /ingest`, `POST /ingest/delete?database_name=` | 내부용: 연결이 등록되거나 삭제될 때 엔진이 호출하는 콜백. 적재나 그래프 삭제를 큐에 넣습니다. 클라이언트용이 아닙니다. |
 | `GET /health/live`, `GET /health` | 생존 확인과 준비 상태 확인. |
@@ -961,7 +983,10 @@ stale_sources, stale}`)가 들어 있습니다. `stale_sources`는 그 리비전
 `verified`)도 들어 있습니다: `confirmed`(사람의 수락·확인 결정이 이 리비전 이전에 반영됨), `table`(테이블·컬럼에서 온
 Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에서 그대로 확인됨), `model_unverified`.
 `GET /api/ontology/concepts[/{id}]`도 같은 `status`를 돌려주며, 근거 항목에는 문서 `sha256`이 있습니다.
-`get_concept`의 `decisions`는 이전 리비전을 물어도 현재 검토 상태를 보여 줍니다. MCP 요청 하나에는
+`get_concept`의 `decisions`는 이전 리비전을 물어도 현재 검토 상태를 보여 줍니다. 모든 MCP
+도구에는 `2025-06-18` `annotations`(`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+`openWorldHint`)가 포함되며, `tools/list`는 토큰 범위에 따라 필터링됩니다(`read` 토큰에는 읽기
+도구만 보이고, `propose_claim`·`report_conflict`는 `propose` 토큰에만 표시). MCP 요청 하나에는
 메시지를 최대 20개까지 묶을 수 있고, 묶음 안의 도구 호출도 하나하나 토큰의 요청 수 제한에 들어갑니다.
 
 **주장 검사.** `verify_claim`(`{statement, concept_ids?, revision?}`, 진술은 1~500자)은 "온톨로지가
@@ -978,8 +1003,10 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 거짓이라는 뜻이 아닙니다. 테이블에서만 온 개념에는 인용할 문장이 없습니다. 호출 한 번은 토큰 요청 수
 제한에서 5회로 셉니다. 서비스 라우트는 `POST /api/projects/<slug>/verify`(기본 프로젝트는 `/api/verify`;
 `{statement, concept_ids?}`, `project.read` 필요, 사용자당 분당 10회, `ONTOLOGY_VERIFY_RATE_PER_MIN`)이며,
-웹 UI에는 주장 하나를 확인하는 페이지가 이제 없고 **평가** 페이지가 같은 검증을 세트 전체에 돌립니다
-([평가](#평가) 참고). `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)으로
+웹 UI에서는 **워크벤치 → 검증**(`/ui/playground?mode=verify`)과 **에이전트 권한 → 근거 검증**
+(`/ui/authority?tab=verify`)에서 주장 하나를 바로 검증하고 원클릭으로 **평가 세트에 추가**할 수 있으며,
+**평가** 페이지가 같은 검증을 세트 전체에 돌립니다([평가](#평가) 참고). 터미널에서는
+`onto verify "<claim>" [--json]`으로 로컬·원격 검증을 실행합니다. `scripts/eval_verify.py`는 한빛 샘플에 대한 라벨 40건(`ontology/samples_data/verify_eval_hanbit.json`)으로
 점수를 매기며, `supported` 정밀도가 0.9 미만이거나 조작된 인용이 하나라도 있으면 실패합니다.
 
 | 메서드와 경로 | 도구 |
@@ -993,17 +1020,22 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 | `POST /agent/v1/proposals/claim`, `POST /agent/v1/proposals/conflict` | `propose_claim`: `{kind: synonym\|definition, concept, value, evidence, note?}`; `report_conflict`: `{concept, statement, evidence, note?}`(propose 범위) |
 | `POST /agent/v1/sparql` | `sparql_query`: `{query, limit?, revision?}` |
 | `GET /agent/v1/exports`, `GET /agent/v1/exports/{rev}.zip` | `list_exports`; 리비전 폴더 하나를 zip으로 |
-| `GET /agent/v1/openapi.json` | 이 경로들의 OpenAPI 설명 |
+| `GET /agent/v1/openapi.json` | 인증과 요청 수 제한 없이 공개되는 OpenAPI 3.1 스키마(`TrustEnvelope`, `Basis`, `VerifyResult` 등 응답 스키마 포함) |
+| `GET /llms.txt` | 에이전트 엔드포인트, 권한 범위, 신뢰 봉투, 도구 목록의 공개 평문 요약 |
+| `GET /.well-known/mcp` | 공개 JSON MCP 탐색 매니페스트(프로토콜 버전, Streamable HTTP 전송, 인증 범위, REST·`llms.txt` 링크) |
 
 토큰이 없거나 틀렸거나 폐기·만료되었으면 401 `{"error": "unauthorized"}`로 답합니다.
 `--revision R`로 만든 토큰은 모든 호출을 그 리비전으로 답하고 다른 리비전은 거부합니다(403
 `revision_pinned`). 토큰마다 분당 120회까지 요청할 수 있고(`ONTOLOGY_AGENT_RATE_PER_MIN`,
 넘으면 429와 `Retry-After`), 요청 본문은 1 MB까지입니다(413). 도구 호출은 모두 기록되며
 (`agent usage`), 토큰은 로그에 남지 않고 SHA-256만 저장됩니다. 서비스의 Host·교차 출처 검사도
-그대로 적용됩니다. 웹 UI의 **연결** 페이지(`/ui/connect`)는 터미널 없이 같은 일을 합니다. 이
-엔드포인트를 보여 주고, 토큰(범위 *읽기*·*제안*)을 만들고 재발급하고 폐기하며, 새 토큰이 한 번 보일 때 이 설정에
-그 토큰을 채워 주고, 사용량을 보여 주며, **최신 판 내려받기** 버튼 하나로 최신 내보내기의 파일을 zip으로
-내려받습니다(최신 리비전의 내보내기가 아직 없으면 먼저 내보냅니다).
+그대로 적용됩니다. 웹 UI의 **에이전트** 페이지(`/ui/connect`)는 터미널 없이 같은 일을 합니다. 이
+엔드포인트를 보여 주고, 토큰 표(토큰 ID에서 감사 로그로 바로 연결, 만든 사람, `MCP · REST` 표면별
+호출 수 포함)에서 토큰(범위 *읽기*·*제안*)을 만들고 재발급·폐기하며, 새 토큰이 한 번 보일 때
+**원격 CLI (`onto`)**를 포함한 연결 스니펫에 토큰을 채워 줍니다. 또한 전체 **MCP 도구 카탈로그**,
+대화형 **도구 샌드박스**(토큰 없이 세션으로 미리보기 또는 토큰을 붙여 실제 MCP `tools/call` 실행),
+사용량(`by_surface`와 오류 수 포함), **최신 판 내려받기** 버튼(최신 내보내기 zip 내려받기, 없으면
+먼저 내보냄)을 제공합니다.
 
 **토큰 범위.** 모든 토큰은 읽을 수 있습니다(`read`). `propose`는 동의어·정의·충돌 제안도 허용합니다(위).
 토큰은 만든 사람의 현재 역할을 넘을 수 없습니다. 이전 버전이 저장한 범위(`execute`, `action:<name>`)는 토큰을 읽을 때
@@ -1059,17 +1091,21 @@ explanation}`으로만 답하게 합니다. 결과에는 `verdict`(`supported`, 
 못한 백업은 경고와 함께 남습니다). 두 이름 변경 사이에서 중단된 내보내기는 서비스가 시작될 때,
 또는 다음 내보내기가 `.prev-*` 백업에서 복원합니다.
 
-### 플레이그라운드
+### 워크벤치 (플레이그라운드)
 
-웹 UI의 **플레이그라운드** 페이지는 채팅만 제공합니다. 대화 스레드, 출처가 달린 답, 대화 기록, 대화 공유입니다.
-SQL, SPARQL, 인덱스는 CLI와 HTTP API에서 씁니다.
+웹 UI의 **워크벤치** 페이지(`/ui/playground`)는 한 탭 막대(`?mode=ask|sql|sparql|verify`) 아래에
+네 가지 모드를 통합합니다: **질문**(대화 이력·공유·개념 인스펙터가 있는 근거 기반 채팅),
+**SQL**(생성된 SQL과 결과 표를 보여 주는 자연어→SQL), **SPARQL**(예시 쿼리가 포함된 읽기 전용
+그래프 질의), **검증**(원문 인용과 원클릭 평가 추가를 지원하는 단일 주장 검증). 네 모드와 채팅
+인덱스는 CLI와 HTTP API에서도 사용할 수 있습니다.
 
-- **채팅**은 최신 스냅샷에 대한 질문에 답합니다. 가장 관련 있는 요소(용어, 개념, 규칙, 관계,
-  근거)를 찾아 인용하며, 인용을 누르면 답 옆에 그 개념이 열립니다. 시스템
-  프롬프트는 샘플 데이터처럼 한국어로 답합니다. 대화는 워크스페이스별로 저장됩니다.
-- **SQL**(CLI·API)은 엔진의 자연어→SQL 에이전트로 질문을 SQL로 바꾸고, 정형 소스에서 실행해 표로
-  보여 줍니다.
-- **SPARQL**(CLI·API)은 스냅샷의 Turtle을 대상으로 rdflib로 최대 두 개의 워커 프로세스(spawn
+- **질문**은 최신 스냅샷에 대한 질문에 답합니다. 가장 관련 있는 요소(용어, 개념, 규칙, 관계,
+  근거)를 찾아 인용하며, 인용을 누르면 답 옆에 그 개념이 열리고 `model_unverified` 개념을
+  인용한 경우 주황 안내가 표시됩니다. 시스템 프롬프트는 샘플 데이터처럼 한국어로 답하며, 대화는
+  프로젝트별로 저장됩니다.
+- **SQL**은 엔진의 자연어→SQL 에이전트로 질문을 SQL로 바꾸고, 정형 소스에서 실행해 생성된 SQL과
+  결과 표를 보여 줍니다.
+- **SPARQL**은 스냅샷의 Turtle을 대상으로 rdflib로 최대 두 개의 워커 프로세스(spawn
   컨텍스트)에서 읽기 전용 쿼리를 실행합니다. 제한은 쿼리당 10초, 500행, 동시 쿼리 2개입니다.
   기한을 넘기면 워커를 종료하고 408로 응답하므로, 그래프를 읽지 않는 쿼리도 멈춥니다. 상주
   메모리가 1024 MB를 넘은 워커는 종료되고, 쿼리는 413 `sparql_memory_limit`으로 응답합니다.
@@ -1185,6 +1221,9 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `ONTOLOGY_SQL_CONCURRENCY` | `2` | 서비스에서 동시에 실행되는 플레이그라운드 SQL 질문 수. 초과하면 429 `sql_busy`로 답합니다. |
 | `ONTOLOGY_SAMPLES_DIR` | `<repo>/samples` | `demo`와 `/api/samples`가 쓰는 샘플 세트 폴더. |
 | `ONTOLOGY_LANG` | 한국어 로캘이면 `ko`, 아니면 `en` | CLI 메시지 언어(`en` 또는 `ko`). 웹 UI는 따로 바꿉니다. |
+| `ONTOLOGY_SERVER` | 설정 안 됨 | 원격 `onto` CLI가 접속할 Ontology 서버 URL(`--server`가 우선, 없으면 `~/.config/ontology/cli.json` 사용). |
+| `ONTOLOGY_TOKEN` | 설정 안 됨 | 원격 `onto` CLI가 `cli.json` 대신 사용할 베어러 토큰(`aok_...` 또는 사용자 토큰). |
+| `ONTOLOGY_CLI_CONFIG` | `~/.config/ontology/cli.json` | 원격 `onto` CLI 자격 증명 파일 경로(권한 `0600`) 재정의. |
 | `ONTOLOGY_VISION_MODEL` | 설정 안 됨 | 이미지 문서를 OCR 텍스트 앞에서 설명하는 Ollama 비전 모델(예: `gemma4:e4b`). `setup`이 받습니다. 설정하지 않으면 OCR 텍스트만 씁니다. |
 | `ONTOLOGY_CHUNK_TOKENS` / `_CHUNK_OVERLAP_TOKENS` / `_CHUNK_PACK_TOKENS` | `1200` / `100` / `400` | 청크 크기, 섹션을 나눌 때의 겹침, 작은 이웃 섹션을 묶는 한도(tiktoken `cl100k_base` 토큰). |
 | `ONTOLOGY_LLM_WORKERS` | ollama면 `1`, 그 외 `3` | 병렬 청크 추출 호출 수이자 병렬 매칭 판정 호출 수(판정 결과는 여전히 개념 순서대로 반영). |
@@ -1367,8 +1406,9 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 
 웹 UI에서는 로그인하지 않은 방문자가 `/ui/login`으로 가고, 로그인 후 원래 페이지로 돌아갑니다.
 초대·재설정 링크는 `/ui/invite#token=...`에서 비밀번호를 정합니다. SSO가 켜져 있으면 로그인 화면에 SSO 버튼도 나옵니다([싱글 사인온](#싱글-사인온) 참조).
-사이드바 아래쪽 계정 메뉴에서 비밀번호 변경과 로그아웃을 합니다. 소유자는 `/ui/p/<프로젝트>/members`에서 멤버를 관리하고
-`/ui/p/<프로젝트>/audit`에서 감사 로그를 봅니다. 관리자는 `/ui/users`(초대, 비활성화, 관리자 지정, 열람 등급,
+사이드바 아래쪽 계정 메뉴에서 비밀번호 변경과 로그아웃을 합니다. 소유자와 관리자는 **거버넌스**
+(`/ui/p/<프로젝트>/governance`: **멤버**, **감사 로그**, **설정**, **시스템 상태**, **설치 안내**
+탭; 기존 직접 경로 `/members`, `/audit`, `/settings`, `/status`, `/setup`도 그대로 동작)를 씁니다. 관리자는 `/ui/users`(초대, 비활성화, 관리자 지정, 열람 등급,
 복사할 로그인·재설정 링크; SSO로 연결된 사용자에는 SSO 표시)와 `/ui/users/audit`(전체 감사 로그)를 씁니다. 역할로 할 수 없는 버튼은
 비활성화되거나 숨겨지며, 최종 판단은 서버가 합니다. 계정이 꺼져 있으면 UI는 그대로입니다.
 
@@ -1382,7 +1422,7 @@ CLI는 관리자로 동작하며 변경은 감사 로그에 `cli`로 기록됩�
 
 | 역할 | 할 수 있는 일 |
 |---|---|
-| viewer | 프로젝트 전체 읽기, 내보내기 내려받기, 플레이그라운드 질문(웹 UI는 채팅, SQL·SPARQL은 CLI와 API, 대화 읽기), 평가 세트와 실행 읽기 |
+| viewer | 프로젝트 전체 읽기, 내보내기 내려받기, 워크벤치 사용(질문·SQL·SPARQL·검증, 대화 읽기), 평가 세트와 실행 읽기 |
 | reviewer | + 검토 항목 결정·취소, 결정 적용(새 리비전) |
 | editor | + 소스 추가·삭제, 샘플 불러오기, 빌드·내보내기 시작, 샘플 데이터 체험, 평가 세트 관리와 평가 실행, 연결 토큰 목록·관리·사용량, 플레이그라운드 대화 삭제 |
 | owner | + 프로젝트 이름 변경·보관·보관 해제, 멤버 관리, 프로젝트 감사 로그, 데이터 등급 확정(`sources.grade`) |
@@ -1414,7 +1454,8 @@ tokens revoke <id>`).
   mail_sent}`), `PATCH /api/users/<id>`(`{name?, is_admin?, disabled?}`, 마지막 활성 관리자는
   유지: 409 `last_admin`), `POST /api/users/<id>/link {purpose}`(새 magic/reset/invite 링크).
 - 감사 로그: `GET /api/audit?project=&user=&action=&before_id=&limit=`(관리자: 전체, owner: 자기
-  프로젝트이며 `project` 필수). `GET /api/audit/actions?project=`는 필터의 작업 목록(레지스트리
+  프로젝트이며 `project` 필수; `user`는 이메일·사용자 ID뿐 아니라 `agent:tok_...`, `tok_...`, 모든
+  에이전트 항목을 거르는 `agent:` 접두사, `local`·`system`·`cli`도 지원). `GET /api/audit/actions?project=`는 필터의 작업 목록(레지스트리
   `ontology/audit_actions.py` + 로그에 있는 그 밖의 작업)을 돌려줍니다. 로그인, 사용자, 멤버, 연결 토큰, 빌드·내보내기·적용 시작, 검토
   결정, 설정 변경·재시작, 프로젝트 변경을 사용자·프로젝트·클라이언트 주소와 함께 기록합니다.
   CLI: `onto audit [--project P] [--user E] [--action A] [--json]`. CLI는 신뢰된 관리자로
@@ -1578,7 +1619,7 @@ IdP 여러 개 동시 사용, 암호화된 SAML assertion, 서명된 AuthnReques
 
 ## 문제 해결
 
-[가이드의 문제 해결 표](docs/GUIDE.ko.md#12-문제-해결)에 `doctor`와 `init`의 모든 해결 방법이
+[가이드의 문제 해결 표](docs/GUIDE.ko.md#11-문제-해결)에 `doctor`와 `init`의 모든 해결 방법이
 원인과 함께 정리되어 있습니다. 가장 흔한 것들:
 
 | 증상 | 해결 |

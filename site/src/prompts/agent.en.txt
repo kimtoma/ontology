@@ -5,8 +5,8 @@ Install Ontology (https://github.com/kimtoma/ontology) on this computer and buil
 3. Read ontology/scripts/bootstrap.sh so you know what it will do.
 4. Run: cd ontology && scripts/bootstrap.sh --dry-run --provider {{provider}}
    If a prerequisite is missing, tell me what to install and stop.
-5. Run: scripts/bootstrap.sh --yes --provider {{provider}}
-   It takes about 15 minutes the first time. Run it in the background and wait for it.
+5. Run: scripts/bootstrap.sh --yes --fast --provider {{provider}}
+   (--fast replays recorded sample answers in about 2 minutes; omit --fast for a full live build, which takes about 15 minutes.)
 6. Tell me the web UI address it prints at the end.
 
 Rules: do not use sudo, do not change any database or service that is already running on this computer, and ask me before installing anything outside the ontology folder.

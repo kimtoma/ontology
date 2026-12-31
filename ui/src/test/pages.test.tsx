@@ -49,6 +49,80 @@ const ITEM = (id: string, origin: string, extra: object = {}) => ({
 const no_snapshot = () => new Response(JSON.stringify({ error: "no_snapshot", detail: "no ontology yet" }),
                                        { status: 404, headers: { "content-type": "application/json" } })
 
+describe("Sources page: runs and changed sources", () => {
+  const RUN = (id: string, over: object = {}) => ({
+    id, kind: "build", source: null, status: "succeeded", started_at: "2026-10-27T20:29:00Z",
+    finished_at: "2026-10-27T20:30:05Z", error: null, params: {}, managed: true, steps: [], progress: {}, ...over,
+  })
+  class FakeEventSource {
+    static CLOSED = 2
+    readyState = 0
+    onopen = null
+    onerror = null
+    addEventListener() {}
+    close() {}
+  }
+  beforeEach(() => vi.stubGlobal("EventSource", FakeEventSource))
+
+  it("has Sources and Runs sub-tabs; a run row opens its run sheet", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /sources": SOURCES, "GET /runs": { runs: [RUN("r1"), RUN("x9", { kind: "export", status: "failed" })] },
+      "GET /runs/x9": RUN("x9", { kind: "export", status: "failed" }),
+    })
+    renderPage(<SourcesPage />, "/sources")
+    const tabs = await screen.findAllByRole("tab")
+    expect(tabs.map((el) => el.textContent)).toEqual(["Sources", "Runs"])
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
+    await user.click(tabs[1])
+    const table = await waitFor(() => {
+      const el = document.getElementById("runs-table")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(document.getElementById("sources-table")).toBeNull()
+    expect(calls.some((c) => c.url.includes("/runs?limit=30"))).toBe(true)
+    expect([...table.querySelectorAll("tr[data-run]")].map((r) => r.getAttribute("data-run"))).toEqual(["r1", "x9"])
+    expect(within(table.querySelector("[data-run=r1]") as HTMLElement).getByText("1m 05s")).toBeInTheDocument()
+    await user.click(within(table).getByRole("button", { name: "Open run x9" }))
+    await waitFor(() => expect(calls.some((c) => c.path === "/runs/x9")).toBe(true))
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("opens the Runs tab from ?tab=runs and says when there are none", async () => {
+    mockFetch({ "GET /sources": SOURCES, "GET /runs": { runs: [] } })
+    renderPage(<SourcesPage />, "/sources?tab=runs")
+    expect(await screen.findByText("No runs yet")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Runs" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("opens the run sheet from a source's last run", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({ "GET /sources": SOURCES, "GET /runs/r1": RUN("r1") })
+    renderPage(<SourcesPage />, "/sources")
+    await user.click(await screen.findByRole("button", { name: "Inspect run r1" }))
+    await waitFor(() => expect(calls.some((c) => c.path === "/runs/r1")).toBe(true))
+    // the click was the run's, not the row's: the run sheet, not the source panel
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(document.getElementById("source-details")).toBeNull()
+  })
+
+  it("offers Build changed (resume) when only some sources changed", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /sources": SOURCES, "POST /runs": { run_id: "r9" }, "GET /runs/r9": RUN("r9", { status: "running", finished_at: null }),
+      "GET /sources/freshness": { stale: 1, age_s: 0, cache_s: 60, sources: [
+        { name: "hanbit", kind: "files", state: "fresh", stale: false, reasons: [] },
+        { name: "hanbit-docs", kind: "documents", state: "stale", stale: true, reasons: [] }] },
+    })
+    renderPage(<SourcesPage />, "/sources")
+    await user.click(await screen.findByRole("button", { name: "Build changed" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true))
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST")!.init?.body)))
+      .toEqual({ kind: "build", resume: true, sources: ["hanbit-docs"] })
+  })
+})
+
 describe("Sources page", () => {
   it("lists both kinds with a kind badge and state", async () => {
     mockFetch({ "GET /sources": SOURCES })
@@ -181,7 +255,9 @@ describe("Build from the Sources page", () => {
       },
     })
     renderPage(<SourcesPage />, "/sources")
-    await user.click(await screen.findByRole("button", { name: /build the ontology/i }))
+    // the build sits in the header next to "Add source", not in a sentence under the table
+    expect(screen.queryByText(/Next:/)).toBeNull()
+    await user.click(await screen.findByRole("button", { name: "Build ontology" }))
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1))
     // the run sheet opens with the steps grouped
     const steps = await screen.findByRole("list", { name: "Steps" })
@@ -204,6 +280,11 @@ describe("Ontology page", () => {
     renderPage(<OntologyPage />, "/ontology")
     expect(await screen.findByText("Revision 2")).toBeInTheDocument()
     expect(screen.getByText("Workspace default")).toBeInTheDocument()
+    // one catalog total with what it is made of: 3 + 58 + 24 + 3
+    const total = document.getElementById("ontology-concept-total")!
+    expect(total).toHaveAttribute("data-total", "88")
+    expect(total).toHaveTextContent(
+      "88 concepts in the catalog = 3 Terms + 58 document classes + 24 individuals + 3 document concepts merged into Terms")
     const list = await screen.findByRole("list")
     expect(list.querySelector("[data-concept=term-c][data-origin=aligned]")).not.toBeNull()
     expect(within(list).getByText("Aligned")).toBeInTheDocument()

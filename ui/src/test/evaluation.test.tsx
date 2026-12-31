@@ -174,6 +174,12 @@ describe("Evaluation page", () => {
     })
     const shown = () => [...table.querySelectorAll("[data-result]")].map((r) => r.getAttribute("data-result"))
     expect(shown()).toEqual(["evi_1", "evi_2", "evi_3"])
+    // a wrong row links its claim to the workbench's Verify mode; a right one does not
+    expect(table.querySelector("[data-result=evi_1] [data-verify-link]")).toBeNull()
+    const verify = within(table.querySelector<HTMLElement>("[data-result=evi_2]")!).getByRole("link", { name: "Verify in the workbench: Claim number 2" })
+    expect(verify).toHaveTextContent("Verify")
+    expect(verify).toHaveAttribute("href", "/playground?mode=verify&q=Claim%20number%202")
+    expect(table.querySelectorAll("[data-verify-link]")).toHaveLength(2)
     expect(within(table).getByRole("button", { name: "Wrong (2)" })).toBeInTheDocument()
     await user.click(within(table).getByRole("button", { name: "Wrong (2)" }))
     expect(shown()).toEqual(["evi_2", "evi_3"])
@@ -265,8 +271,21 @@ describe("Evaluation page", () => {
     await user.type(screen.getByLabelText("Claim"), "again")
     await user.click(screen.getByRole("button", { name: "Add" }))
     expect(await screen.findByText("That claim is already in the set.")).toBeInTheDocument()
+    // deleting asks first: Cancel sends nothing
     await user.click(screen.getByRole("button", { name: "Delete claim: Claim number 1" }))
+    let dialog = await screen.findByRole("alertdialog", { name: "Delete this claim?" })
+    expect(within(dialog).getByText("Claim number 1")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false)
+    await user.click(screen.getByRole("button", { name: "Delete claim: Claim number 1" }))
+    dialog = await screen.findByRole("alertdialog", { name: "Delete this claim?" })
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }))
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/eval/items/evi_1")).toBe(true))
+    expect(await screen.findByText("Claim deleted")).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    // the delete column is named for what it holds
+    expect(within(document.getElementById("eval-items")!).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument()
   })
 
   it("imports a CSV and a JSON file in one call each and reports the outcome", async () => {

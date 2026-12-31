@@ -24,6 +24,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { GradeLabel } from "@/components/grade-chip"
 import { keys } from "@/hooks/queries"
 import { gradeRank } from "@/lib/grade-tone"
@@ -31,13 +32,8 @@ import { fmtDate, useT, type MessageKey } from "@/i18n"
 import type { GradeCode } from "@/lib/api"
 import { authApi, authErrorMessage, roleLabel, ROLES, useCan, useMe, type Member } from "@/lib/auth"
 import { projectName, useProject } from "@/lib/project"
-import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
-/** The role options with what each may do. */
-function RoleOptions() {
-  const t = useT()
-  return <>{ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)} — {t(`auth.role.${r}.hint` as MessageKey)}</option>)}</>
-}
 
 interface Invite { email: string; link: string; expires: string }
 
@@ -81,7 +77,7 @@ function AddMember({ slug, onInvite }: { slug: string; onInvite: (i: Invite) => 
         <CardDescription>{t(isAdmin ? "members.add.description" : "members.add.description.owner")}</CardDescription>
       </CardHeader>
       <CardContent className="px-4">
-        <form onSubmit={submit} noValidate className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_auto] sm:items-end">
+        <form onSubmit={submit} noValidate className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end">
           <div className="grid gap-2">
             <Label htmlFor="member-email">{t("members.add.email")}</Label>
             <Input ref={emailRef} id="member-email" type="email" autoComplete="off" spellCheck={false} value={email}
@@ -90,8 +86,9 @@ function AddMember({ slug, onInvite }: { slug: string; onInvite: (i: Invite) => 
           </div>
           <div className="grid gap-2">
             <Label htmlFor="member-role">{t("members.add.role")}</Label>
-            <NativeSelect id="member-role" value={role} onChange={(e) => setRole(e.target.value)}>
-              <RoleOptions />
+            {/* one-line options: what the picked role may do is the line under the form */}
+            <NativeSelect id="member-role" value={role} onChange={(e) => setRole(e.target.value)} aria-describedby="member-role-hint">
+              {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
             </NativeSelect>
           </div>
           <Button type="submit" disabled={add.isPending} id="btn-member-add">
@@ -99,15 +96,14 @@ function AddMember({ slug, onInvite }: { slug: string; onInvite: (i: Invite) => 
             {t("members.add.submit")}
           </Button>
         </form>
+        <p id="member-role-hint" className="mt-2 text-copy-13 text-gray-900">
+          <span className="font-medium text-gray-1000">{roleLabel(role)}</span> · {t(`auth.role.${role}.hint` as MessageKey)}
+        </p>
         {problem && <p id="member-add-error" role="alert" className="mt-2 text-sm text-destructive">{problem}</p>}
       </CardContent>
     </Card>
   )
 }
-
-const MEMBER_COLS = "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_10.5rem_6.5rem]"
-// with the clearance column (only while the service sends clearances)
-const MEMBER_COLS_CLEARANCE = "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_12rem_9.5rem_10.5rem_6.5rem]"
 
 function MemberRow({ m, slug, self, grade, onRemove }: {
   m: Member; slug: string; self: boolean; grade: GradeCode | undefined; onRemove: (m: Member) => void
@@ -124,44 +120,46 @@ function MemberRow({ m, slug, self, grade, onRemove }: {
       if (self) qc.invalidateQueries({ queryKey: keys.projects })
       toast.success(t("members.roleChanged", { email: row.email, role: roleLabel(row.role) }))
     },
-    onError: (err) => toast.error(t("members.failed"), { description: authErrorMessage(err) }),
+    onError: (err) => toastError(err, t("members.failed"), { description: authErrorMessage(err) }),
   })
   return (
-    <li data-member={m.email} className={cn("grid gap-2 rounded-lg border p-3 md:items-center md:gap-3 md:rounded-none md:border-0 md:border-t md:px-1 md:py-2",
-                                            withClearance ? MEMBER_COLS_CLEARANCE : MEMBER_COLS)}>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate font-medium" title={m.email}>{m.email}</span>
-        {self && <Badge variant="secondary">{t("members.you")}</Badge>}
-        {!m.active && <Badge variant="outline">{t("users.disabled")}</Badge>}
-        {m.active && !m.has_password && <Badge variant="outline">{t("users.invited")}</Badge>}
-      </div>
-      <span className="truncate text-sm text-muted-foreground">{m.name || "—"}</span>
-      <div>
+    <TableRow data-member={m.email}>
+      <TableCell className="max-w-[18rem]">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium" title={m.email}>{m.email}</span>
+          {self && <Badge variant="secondary">{t("members.you")}</Badge>}
+          {!m.active && <Badge variant="outline">{t("users.disabled")}</Badge>}
+          {m.active && !m.has_password && <Badge variant="outline">{t("users.invited")}</Badge>}
+        </span>
+      </TableCell>
+      <TableCell className="max-w-[12rem] truncate text-gray-900">{m.name || "—"}</TableCell>
+      <TableCell className="w-44 min-w-36">
         <Label htmlFor={`role-${m.id}`} className="sr-only">{t("members.roleLabel", { email: m.email })}</Label>
-        <NativeSelect id={`role-${m.id}`} value={m.role} disabled={change.isPending} data-role-select={m.email}
+        <NativeSelect id={`role-${m.id}`} value={m.role} disabled={change.isPending} data-role-select={m.email} className="h-8"
                       onChange={(e) => change.mutate(e.target.value)}>
           {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </NativeSelect>
-      </div>
+      </TableCell>
       {withClearance && (
-        <div className="grid min-w-0 justify-items-start gap-1" data-clearance={m.clearance}>
-          <span className="text-xs text-muted-foreground md:sr-only">{t("clearance.col")}</span>
-          <GradeLabel code={m.clearance!} />
-          {below && (
-            <span role="note" data-clearance-warning className="text-xs text-amber-900">
-              {t("clearance.member.warn")} · {t("clearance.member.need", { grade: t(`grade.${grade}` as MessageKey) })}
-            </span>
-          )}
-        </div>
+        <TableCell className="whitespace-normal" data-clearance={m.clearance}>
+          <span className="grid min-w-0 justify-items-start gap-1">
+            <GradeLabel code={m.clearance!} />
+            {below && (
+              <span role="note" data-clearance-warning className="text-xs text-amber-900">
+                {t("clearance.member.warn")} · {t("clearance.member.need", { grade: t(`grade.${grade}` as MessageKey) })}
+              </span>
+            )}
+          </span>
+        </TableCell>
       )}
-      <span className="text-sm text-muted-foreground"><span className="md:sr-only">{t("members.col.since")}: </span>{fmtDate(m.member_since)}</span>
-      <div className="md:text-right">
+      <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{fmtDate(m.member_since)}</TableCell>
+      <TableCell className="text-right">
         <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" data-action="remove"
                 aria-label={t("members.remove.aria", { email: m.email })} onClick={() => onRemove(m)}>
           <Trash2 aria-hidden /> {t("members.remove")}
         </Button>
-      </div>
-    </li>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -185,7 +183,7 @@ export default function MembersPage() {
     },
     onError: (err) => {
       setConfirm(null)
-      toast.error(t("members.failed"), { description: authErrorMessage(err) })
+      toastError(err, t("members.failed"), { description: authErrorMessage(err) })
     },
   })
   const name = projectName(scope?.project, slug)
@@ -203,10 +201,10 @@ export default function MembersPage() {
       <PageHeader title={t("members.title")} description={t("members.description", { name })}
                   actions={canAudit && (
                     <Button variant="outline" asChild>
-                      <ProjectLink to="/audit" id="link-project-audit"><ScrollText aria-hidden /> {t("members.audit")}</ProjectLink>
+                      <ProjectLink to="/governance?tab=audit" id="link-project-audit"><ScrollText aria-hidden /> {t("members.audit")}</ProjectLink>
                     </Button>
                   )} />
-      <div className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
         <AddMember slug={slug} onInvite={setInvite} />
         {invite && (
           <Card className="gap-3 border-primary/30 bg-primary/5 py-4" id="member-invite" role="status">
@@ -224,21 +222,28 @@ export default function MembersPage() {
           <CardContent className="px-4">
             {members.error ? <ErrorState error={members.error} onRetry={() => members.refetch()} />
               : members.isPending ? <Skeleton className="h-32" />
-              : !members.data.length ? <EmptyState icon={Users} title={t("members.empty")} />
+              // an admin reaches a project without being a member: "no members" would contradict that
+              : !members.data.length ? (me.is_admin
+                ? <EmptyState icon={Users} title={t("members.empty.admins")} hint={t("members.empty.admins.hint")} />
+                : <EmptyState icon={Users} title={t("members.empty")} />)
               : (
-                <>
-                  <div aria-hidden className={cn("hidden gap-3 px-1 pb-2 text-xs text-muted-foreground md:grid",
-                                                 withClearance ? MEMBER_COLS_CLEARANCE : MEMBER_COLS)}>
-                    <span>{t("members.col.email")}</span><span>{t("members.col.name")}</span>
-                    <span>{t("members.col.role")}</span>{withClearance && <span>{t("clearance.col")}</span>}<span>{t("members.col.since")}</span>
-                    <span className="text-right">{t("members.col.actions")}</span>
-                  </div>
-                  <ul className="grid gap-2 md:gap-0" aria-label={t("members.title")}>
+                <Table aria-label={t("members.title")}>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead scope="col">{t("members.col.email")}</TableHead>
+                      <TableHead scope="col">{t("members.col.name")}</TableHead>
+                      <TableHead scope="col">{t("members.col.role")}</TableHead>
+                      {withClearance && <TableHead scope="col">{t("clearance.col")}</TableHead>}
+                      <TableHead scope="col">{t("members.col.since")}</TableHead>
+                      <TableHead scope="col" className="text-right">{t("members.col.actions")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {members.data.map((m) => (
                       <MemberRow key={m.id} m={m} slug={slug} self={m.id === me.user?.id} grade={scope?.project?.grade} onRemove={setConfirm} />
                     ))}
-                  </ul>
-                </>
+                  </TableBody>
+                </Table>
               )}
           </CardContent>
         </Card>

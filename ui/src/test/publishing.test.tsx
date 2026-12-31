@@ -151,10 +151,10 @@ describe("candidate banner", () => {
     expect(JSON.parse(String(post.init?.body))).toEqual({ revision: 7 })
   })
 
-  it("says there are no evaluation questions", async () => {
+  it("says there are no evaluation claims", async () => {
     mockFetch(routes(STATE({ evaluation: { no_items: true, candidate: null, published: null } })))
     renderPage(<In project={PROJECT(ON)}><OntologyPage /></In>)
-    expect(await screen.findByText("No evaluation questions")).toBeInTheDocument()
+    expect(await screen.findByText("No evaluation claims")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Run evaluation" })).toBeNull()
   })
 

@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { toast } from "sonner"
 
 import { invalidateAfterDecision, keys } from "@/hooks/queries"
 import { t } from "@/i18n"
 import {
   api, DECISION_WORD, errorMessage, type AcceptRelation, type Decision, type DecisionValue, type ReviewItem, type ReviewListing,
 } from "@/lib/api"
+import { toastError } from "@/lib/toast-error"
 
 /** The display name of a review item (concept, alias or source). */
 export function itemName(item: ReviewItem): string {
@@ -64,7 +64,7 @@ export function useReviewActions() {
       invalidateAfterDecision(qc)
       setAnnouncement(t(`review.announce.${DECISION_WORD[decision]}`, { name: itemName(item) }))
     },
-    onError: (e) => toast.error(t("review.failed"), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("review.failed"), { description: errorMessage(e) }),
   })
   const undo = useMutation({
     mutationFn: (item: ReviewItem) => api.undoDecision(item.id),
@@ -73,7 +73,7 @@ export function useReviewActions() {
       invalidateAfterDecision(qc)
       setAnnouncement(t("review.announce.undo", { name: itemName(item) }))
     },
-    onError: (e) => toast.error(t("review.failed"), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("review.failed"), { description: errorMessage(e) }),
   })
   const busyId = decide.isPending ? decide.variables?.item.id : undo.isPending ? undo.variables?.id : undefined
   return { decide: decide.mutate, undo: undo.mutate, busyId, announcement }
@@ -89,6 +89,6 @@ export function useBuildChanged(onStarted?: (runId: string) => void) {
       qc.invalidateQueries({ queryKey: keys.runs })
       onStarted?.(run_id)
     },
-    onError: (e) => toast.error(t("home.runFailed", { kind: t("run.build") }), { description: errorMessage(e) }),
+    onError: (e) => toastError(e, t("home.runFailed", { kind: t("run.build") }), { description: errorMessage(e) }),
   })
 }

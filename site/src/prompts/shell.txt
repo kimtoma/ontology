@@ -1,2 +1,7 @@
-curl -fsSL https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh \
-  | bash -s -- --yes --provider claude
+curl -fsSL \
+https://raw.githubusercontent.com/kimtoma/ontology/main/scripts/bootstrap.sh \
+  | bash -s -- --yes --fast --provider claude
+
+# --fast replays recorded sample answers (~2 min).
+# Full live build (~15 min): omit --fast
+# Use Codex instead: --provider codex

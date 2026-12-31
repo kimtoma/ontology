@@ -61,8 +61,11 @@ def _synonym(c, token, value="약정", evidence=None, **kw):
 def test_proposal_tools_are_listed_last_and_are_write_tools(svc):  # noqa: F811
     from ontology.web import agent_api
 
-    c, token, _ = svc
-    names = [t["name"] for t in _rpc(c, token, "tools/list")["result"]["tools"]]
+    c, read_token, _ = svc
+    read_names = [t["name"] for t in _rpc(c, read_token, "tools/list")["result"]["tools"]]
+    assert "propose_claim" not in read_names and "report_conflict" not in read_names
+    propose_token, _ = _token(c)
+    names = [t["name"] for t in _rpc(c, propose_token, "tools/list")["result"]["tools"]]
     assert names[-2:] == ["propose_claim", "report_conflict"]
     assert {"propose_claim", "report_conflict"} == agent_api.WRITE_TOOLS
     tools = c.get("/api/agent/tools").json()

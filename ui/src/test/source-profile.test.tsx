@@ -57,11 +57,27 @@ async function openPanel(name = "a") {
 afterEach(() => setLang("en"))
 
 describe("Source profile panel", () => {
-  it("asks nothing while grades are off (no button, no request)", async () => {
-    const { calls } = mockFetch({ "GET /sources": { sources: [SRC("a", "files")] } })
+  it("asks nothing until a panel opens, and shows the columns while grades are off", async () => {
+    const { calls } = mockFetch({ "GET /sources": { sources: [SRC("a", "files")] }, "GET /sources/a/profile": profile() })
+    const user = userEvent.setup()
     renderPage(<SourcesPage />)
     await screen.findByText("a")
-    expect(screen.queryByRole("button", { name: /Details of/ })).toBeNull()
+    expect(calls.some((c) => c.path.endsWith("/profile"))).toBe(false)
+    // the row itself opens the panel, not only the name
+    await user.click(document.querySelector("[data-source=a] td:nth-child(2)")!)
+    const panel = await screen.findByRole("dialog")
+    expect(await within(panel).findByText("employees")).toBeInTheDocument()
+    expect(within(panel).getByText("/d")).toBeInTheDocument()  // Details: the location
+    expect(within(panel).queryByRole("heading", { name: "Grade" })).toBeNull()
+    expect(calls.filter((c) => c.path === "/sources/a/profile")).toHaveLength(1)
+  })
+
+  it("summarises a document source and links to its concepts (grades off)", async () => {
+    const { calls } = mockFetch({ "GET /sources": { sources: [{ ...SRC("docs", "documents"), documents: 5, concepts: 85 }] } })
+    const { panel } = await openPanel("docs")
+    expect(within(panel).getByRole("heading", { name: "Document collection" })).toBeInTheDocument()
+    expect(within(panel).getAllByText("5 documents · 85 concepts").length).toBeGreaterThan(0)
+    expect(within(panel).getByRole("link", { name: /View concepts/ })).toHaveAttribute("href", "/ontology?source=docs")
     expect(calls.some((c) => c.path.endsWith("/profile"))).toBe(false)
   })
 
@@ -204,7 +220,7 @@ describe("Source profile panel", () => {
       "GET /sources/a/profile": { source: "a", kind: "files", tables: [], unavailable: "stale" },
     })
     const { panel } = await openPanel()
-    expect(await within(panel).findByText(/The source changed since the last build with data grades on/)).toBeInTheDocument()
+    expect(await within(panel).findByText(/The source changed after its columns were last read/)).toBeInTheDocument()
   })
 
   it("shows the panel in Korean", async () => {

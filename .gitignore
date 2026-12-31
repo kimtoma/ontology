@@ -19,3 +19,8 @@ node_modules/
 
 # public product page build output (python3 site/build.py)
 /site/dist/
+
+# isolated local preview instance
+/.preview-home/
+/.preview-home-before/
+/.preview-home-stage/

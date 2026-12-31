@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Activity, Loader2, Lock, Rocket, RotateCcw, Save, Zap } from "lucide-react"
-import { useId, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { ProjectLink as Link } from "@/components/project-link"
 import { toast } from "sonner"
 
@@ -34,13 +34,14 @@ import { GRADE_CODES } from "@/lib/grade-tone"
 import {
   BASE_URL_VAR, CHAT_MODEL_VAR, CHAT_PROVIDERS, changeOf, EMBED_MODEL_VAR, EMBED_PROVIDER_VAR, EMBED_PROVIDERS,
   formFrom, GRADE_VAR, hasChanges, INTERNAL_KEY_VAR, INTERNAL_MODEL_VAR, INTERNAL_URL_VAR, internalKeyElsewhere,
-  isLocked, KEY_VAR, PROVIDER_VAR, providerState, RestartTimeout, savedKeyElsewhere,
+  isLocked, KEY_VAR, PROVIDER_VAR, providerState, RestartAborted, RestartTimeout, savedKeyElsewhere,
   urlOrigin, usesOpenai,
   waitForRestart, type ProviderState, type SettingsForm,
 } from "@/lib/settings"
 import { useCan } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 import { tx, useT, type MessageKey } from "@/i18n"
+import { toastError } from "@/lib/toast-error"
 
 const STATE_TONE: Record<ProviderState, "ok" | "warn" | "error"> = {
   ready: "ok", notInstalled: "error", notLoggedIn: "warn", unavailable: "error", needsSetup: "warn",
@@ -433,15 +434,27 @@ function SettingsBody() {
     }).catch(() => toast.success(t("settings.restart.doneShort")))
   }
 
+  // leaving the page ends the wait: nothing is left polling the service for minutes
+  const leaving = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    leaving.current = controller
+    return () => controller.abort()
+  }, [])
+
   const restart = async () => {
+    // busy from the first moment: a second click cannot ask for a second restart
+    setPhase({ kind: "saving" })
     const started = await api.restart()
     setPhase({ kind: "restarting", id: started.restart_id, elapsed: 0 })
     try {
       const st = await waitForRestart(started.restart_id, started.previous_pid, {
         onTick: (ms) => setPhase({ kind: "restarting", id: started.restart_id, elapsed: ms / 1000 }),
+        signal: leaving.current?.signal,
       })
       finish(st)
     } catch (err) {
+      if (err instanceof RestartAborted) return
       setPhase({ kind: "failed",
                  error: err instanceof RestartTimeout ? t("settings.restart.timeout") : errorMessage(err),
                  log: err instanceof RestartTimeout ? err.last?.log_tail : undefined })
@@ -466,7 +479,7 @@ function SettingsBody() {
         return
       }
       setPhase({ kind: "idle" })
-      toast.error(t("settings.saveFailed", { error: errorMessage(err) }))
+      toastError(err, t("settings.saveFailed", { error: errorMessage(err) }))
       return
     }
     if (!s.supervised) {
@@ -474,6 +487,8 @@ function SettingsBody() {
       toast.message(t("settings.saved.manual"), { description: s.restart_command })
       return
     }
+    // the page was left while the save was out: the settings are saved, the restart stays a choice
+    if (leaving.current?.signal.aborted) return
     try {
       await restart()
     } catch (err) {
@@ -493,7 +508,7 @@ function SettingsBody() {
       <PageHeader title={t("settings.title")} description={t("settings.description")}
                   actions={(
                     <Button variant="outline" size="sm" asChild title={t("settings.setup.hint")}>
-                      <Link to="/setup" id="settings-setup-link"><Rocket aria-hidden /> {t("settings.setup")}</Link>
+                      <Link to="/governance?tab=setup" id="settings-setup-link"><Rocket aria-hidden /> {t("settings.setup")}</Link>
                     </Button>
                   )} />
       <div className="grid max-w-3xl gap-6" id="settings-page" data-dirty={dirty}>
@@ -512,7 +527,7 @@ function SettingsBody() {
             <p className="text-xs text-muted-foreground">{t("settings.status.hint")}</p>
           </div>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/status" id="settings-status-link"><Activity aria-hidden /> {t("settings.status.open")}</Link>
+            <Link to="/governance?tab=status" id="settings-status-link"><Activity aria-hidden /> {t("settings.status.open")}</Link>
           </Button>
         </div>
         {pending && (
@@ -563,7 +578,7 @@ function SettingsBody() {
             </Button>
             {dirty && (
               <Button variant="ghost" id="btn-settings-reset" disabled={busy}
-                      onClick={() => { setForm(null); setDimension(null); test.reset() }}>
+                      onClick={() => { setForm(null); setDimension(null); setConfirmReingest(false); test.reset() }}>
                 {t("settings.reset")}
               </Button>
             )}
@@ -577,7 +592,13 @@ function SettingsBody() {
           {test.data && <TestResults result={test.data} />}
         </div>
       </div>
-      <AlertDialog open={phase.kind !== "idle"} onOpenChange={(open) => { if (!open && !busy) setPhase({ kind: "idle" }) }}>
+      <AlertDialog open={phase.kind !== "idle"} onOpenChange={(open) => {
+        if (open || busy) return
+        // cancelled: the consent and the mismatch it answered belong to that attempt only
+        setPhase({ kind: "idle" })
+        setConfirmReingest(false)
+        setDimension(null)
+      }}>
         <AlertDialogContent id="settings-dialog" data-phase={phase.kind}>
           <AlertDialogHeader>
             <AlertDialogTitle>

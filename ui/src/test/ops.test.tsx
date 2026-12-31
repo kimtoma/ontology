@@ -5,12 +5,14 @@ import { Toaster } from "sonner"
 
 import { AppShell } from "@/components/app-shell"
 import { CommandMenu } from "@/components/command-menu"
-import { NAV } from "@/components/nav"
+import { hubPath, isCurrent, NAV } from "@/components/nav"
 import { setLang } from "@/i18n/core"
 import { en } from "@/i18n/en"
 import { koOps } from "@/i18n/ko.ops"
-import type { ReviewItem, Run } from "@/lib/api"
+import type { Project, ReviewItem, Run } from "@/lib/api"
+import { AuthContext, type Me } from "@/lib/auth"
 import { ago, freshnessText, opsNotices } from "@/lib/ops"
+import { ProjectContext } from "@/lib/project"
 import OntologyPage from "@/pages/ontology"
 import IndexPage from "@/pages/overview"
 import ReviewPage from "@/pages/review"
@@ -114,7 +116,11 @@ describe("Overview (/)", () => {
     // freshness in plain words, and the resume build
     const sources = screen.getByRole("region", { name: "Sources" })
     expect(await within(sources).findByText("3 files added, 1 changed")).toBeInTheDocument()
-    expect(within(sources).getByRole("button", { name: /Build changed sources/ })).toBeInTheDocument()
+    // the build is the release strip's one action: neither the sources card nor a notice repeats it
+    expect(within(sources).queryByRole("button")).toBeNull()
+    expect(document.querySelectorAll("[data-notice-action=build]")).toHaveLength(0)
+    expect(screen.getAllByRole("button", { name: /build/i })).toHaveLength(1)
+    expect(document.getElementById("btn-release")).toHaveAttribute("data-action", "rebuild")
     // notices with the apply banner and the export notice
     expect(await screen.findByText("2 decisions not applied yet")).toBeInTheDocument()
     expect(screen.getByText("The latest export is revision 2, the ontology is at revision 3.")).toBeInTheDocument()
@@ -127,8 +133,7 @@ describe("Overview (/)", () => {
       managed: true, steps: [], progress: {}, source: null } }))
     renderPage(<IndexPage />)
     await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())  // the dashboard, not its skeleton
-    const sources = await screen.findByRole("region", { name: "Sources" })
-    await user.click(await within(sources).findByRole("button", { name: /Build changed sources/ }))
+    await user.click(await screen.findByRole("button", { name: "Rebuild changed" }))
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/runs")).toBe(true))
     const body = JSON.parse(String(calls.find((c) => c.method === "POST" && c.path === "/runs")!.init?.body))
     expect(body).toEqual({ kind: "build", resume: true, sources: ["quick-docs"] })
@@ -172,6 +177,35 @@ describe("Review page", () => {
     await waitFor(() => expect(document.querySelector("[data-tab=axioms] [data-count]")).toHaveAttribute("data-count", "2"))
   })
 
+  it("stays on the category after its last item is decided, so the decision can be undone", async () => {
+    const user = userEvent.setup()
+    let pending = 1
+    mockFetch(dashboardRoutes({
+      "GET /review": (url: string) => LISTING(url.includes("category=axioms") ? [item(1)] : []),
+      "GET /review/pending-count": () => ({ pending, counts: COUNTS(pending), unapplied: 1 - pending }),
+      "POST /review/ax:c1/decision": () => {
+        pending = 0
+        return { item: { ...item(1), decision: DECISION(1) }, decision: DECISION(1) }
+      },
+    }))
+    // no category in the URL: Relations is opened because it has something waiting
+    renderPage(<><ReviewPage /><Toaster /></>, "/review")
+    const card = (await screen.findByText("계약ID1")).closest<HTMLElement>("[data-review-item]")!
+    await user.click(within(card).getByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(card).toHaveAttribute("data-decided", "accept"))
+    await waitFor(() => expect(document.querySelector("[data-tab=axioms] [data-count]")).toHaveAttribute("data-count", "0"))
+    // nothing waits there any more, yet the page did not move on: the card and its Undo stay
+    expect(screen.getByRole("tab", { name: /Relations/ })).toHaveAttribute("aria-selected", "true")
+    expect(within(card).getByRole("button", { name: "Undo" })).toBeInTheDocument()
+  })
+
+  it("keeps every category reachable when looking at decided items", async () => {
+    mockFetch(dashboardRoutes({ "GET /review/pending-count": { pending: 3, counts: COUNTS(1), unapplied: 0 } }))
+    renderPage(<ReviewPage />, "/review?category=axioms&status=decided")
+    await waitFor(() => expect(screen.getAllByRole("tab").map((x) => x.getAttribute("data-tab")))
+      .toEqual(expect.arrayContaining(["proposals", "aliases", "definitions"])))
+  })
+
   it("moves with j/k and rejects with r", async () => {
     const user = userEvent.setup()
     const { calls } = mockFetch(dashboardRoutes({
@@ -187,6 +221,31 @@ describe("Review page", () => {
     expect(post.path).toBe("/review/ax:c2/decision")
     expect(JSON.parse(String(post.init?.body))).toEqual({ decision: "reject" })
     await waitFor(() => expect(document.getElementById("review-live")).toHaveTextContent("Rejected 계약ID2"))
+  })
+
+  it("keeps the a/r shortcuts off for a role that may not decide", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch(dashboardRoutes({}))
+    const me = {
+      auth: "accounts", authenticated: true, actor: "v@example.com", via: "session",
+      user: { id: "u9", email: "v@example.com", name: "V", is_admin: false, created_at: "", disabled_at: null,
+              last_login_at: null, has_password: true, active: true },
+      is_admin: false, memberships: [], permissions: { main: ["project.read"] }, installation_permissions: [],
+      magic_link_enabled: false, session_expires_at: null,
+    } as unknown as Me
+    const project = { id: "p1", slug: "main", name: "Main", permissions: ["project.read"], role: "viewer" } as unknown as Project
+    renderPage(
+      <AuthContext.Provider value={me}>
+        <ProjectContext.Provider value={{ slug: "main", project, archived: false }}><ReviewPage /></ProjectContext.Provider>
+      </AuthContext.Provider>, "/review?category=axioms")
+    await screen.findByText("계약ID2")
+    expect(screen.getByText("Keys: j/k move")).toBeInTheDocument()
+    await user.keyboard("j")
+    expect(document.querySelector("[data-review-item='ax:c2']")).toHaveAttribute("aria-current", "true")
+    await user.keyboard("a")
+    await user.keyboard("r")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(calls.some((c) => c.method === "POST")).toBe(false)
   })
 
   it("applies the decisions and follows the run to the new revision", async () => {
@@ -214,6 +273,52 @@ describe("Review page", () => {
     expect(await screen.findByText("Revision 4 written", {}, { timeout: 4000 })).toBeInTheDocument()
   })
 
+  it("keeps the open category's tab even when it is empty, and every tab when nothing waits", async () => {
+    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }
+    mockFetch(dashboardRoutes({
+      "GET /review": LISTING([], COUNTS(1)),
+      "GET /review/pending-count": { pending: 3, counts: COUNTS(1), unapplied: 0 },
+    }))
+    const first = renderPage(<ReviewPage />, "/review?category=aliases")
+    await waitFor(() => expect(screen.getAllByRole("tab").map((x) => x.getAttribute("data-tab"))).toEqual(
+      ["axioms", "unaligned", "aliases", "stale_sources", "folds"]))
+    expect(screen.getByRole("tab", { name: /Synonyms/ })).toHaveAttribute("aria-selected", "true")
+    first.unmount()
+    mockFetch(dashboardRoutes({
+      "GET /review": LISTING([], none),
+      "GET /review/pending-count": { pending: 0, counts: none, unapplied: 0 },
+    }))
+    renderPage(<ReviewPage />, "/review")
+    await screen.findByText("Nothing to review")
+    expect(screen.getAllByRole("tab")).toHaveLength(8)
+  })
+
+  it("accepts the high-confidence items of the page after a confirmation, and only those", async () => {
+    const user = userEvent.setup()
+    const low: ReviewItem = { ...item(2), confidence: 0.5 }
+    const { calls } = mockFetch(dashboardRoutes({
+      "GET /review": LISTING([item(1), low]),
+      "POST /review/ax:c1/decision": () => ({ item: { ...item(1), decision: DECISION(1) }, decision: DECISION(1) }),
+    }))
+    renderPage(<><ReviewPage /><Toaster /></>, "/review?category=axioms")
+    const button = await screen.findByRole("button", { name: /Accept high-confidence \(≥ 0\.90\)/ })
+    expect(button).toHaveAttribute("data-count", "1")
+    await user.click(button)
+    // nothing is decided before the confirmation
+    expect(calls.some((c) => c.method === "POST")).toBe(false)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog).toHaveTextContent("Accept high-confidence items (1)?")
+    await user.click(within(dialog).getByRole("button", { name: "Accept 1" }))
+    expect(await screen.findByText("Accepted: 1")).toBeInTheDocument()
+    const posts = calls.filter((c) => c.method === "POST")
+    expect(posts.map((c) => c.path)).toEqual(["/review/ax:c1/decision"])
+    expect(JSON.parse(String(posts[0].init?.body))).toEqual({ decision: "accept", relation: "related" })
+    await waitFor(() => expect(document.querySelector("[data-review-item='ax:c1']")).toHaveAttribute("data-decided", "accept"))
+    expect(document.querySelector("[data-review-item='ax:c2']")).not.toHaveAttribute("data-decided")
+    // nothing confident is left on the page: the action is gone
+    expect(screen.queryByRole("button", { name: /Accept high-confidence/ })).toBeNull()
+  })
+
   it("lists automatic merges in a sixth tab and says when there was nothing to apply", async () => {
     const user = userEvent.setup()
     const fold: ReviewItem = { ...item(9), id: "fold:c9", category: "folds", relation: "same" }
@@ -232,9 +337,9 @@ describe("Review page", () => {
       },
     }))
     renderPage(<><ReviewPage /><Toaster /></>, "/review")
-    const tabs = await screen.findAllByRole("tab")
-    expect(tabs.map((x) => x.getAttribute("data-tab"))).toEqual(
-      ["proposals", "axioms", "unaligned", "aliases", "agent", "stale_sources", "definitions", "folds"])
+    // categories with nothing waiting step aside once the counts are known (the open one stays)
+    await waitFor(() => expect(screen.getAllByRole("tab").map((x) => x.getAttribute("data-tab"))).toEqual(
+      ["axioms", "unaligned", "stale_sources", "folds"]))
     await waitFor(() => expect(screen.getByRole("tab", { name: /Merged/ })).toHaveTextContent("3"))
     // no category in the URL: the first waiting one with items, never the merges
     expect(screen.getByRole("tab", { name: /Relations/ })).toHaveAttribute("aria-selected", "true")
@@ -286,6 +391,88 @@ describe("Review page", () => {
     expect(await screen.findByText("Nothing to review")).toBeInTheDocument()
     expect(screen.getByText(/^Last checked /)).toBeInTheDocument()
     expect(document.getElementById("apply-banner")).toBeNull()
+  })
+})
+
+describe("Overview: release readiness, trust links, review pills", () => {
+  const TRUST = { total: 22, by_status: { confirmed: 2, table: 9, model_verified: 8, model_unverified: 3 } }
+  const SNAPSHOT = { ...SUMMARY, sources: [{ name: "quick", kind: "structured" }, { name: "quick-docs", kind: "documents" }] }
+  const ready = async () => {
+    await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())
+    return screen.findByRole("region", { name: "Release readiness" })
+  }
+
+  it("shows the revision, counts and freshness, and rebuilds the changed sources in one click", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch(dashboardRoutes({ "GET /ontology": SNAPSHOT, "POST /runs": { run_id: "r4" }, "GET /runs/r4": {
+      id: "r4", kind: "build", status: "running", started_at: NOW, finished_at: null, error: null, params: {},
+      managed: true, steps: [], progress: {}, source: null } }))
+    renderPage(<IndexPage />)
+    const strip = await ready()
+    expect(strip).toHaveAttribute("data-state", "stale")
+    expect(within(strip).getByText("r3")).toBeInTheDocument()
+    expect(within(strip).getByText("22 concepts")).toBeInTheDocument()
+    expect(within(strip).getByText("2 sources")).toBeInTheDocument()
+    expect(within(strip).getByText("1 source changed")).toBeInTheDocument()
+    expect(within(strip).getByRole("link", { name: "Ontology" })).toHaveAttribute("href", "/ontology")
+    await user.click(within(strip).getByRole("button", { name: "Rebuild changed" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/runs")).toBe(true))
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.path === "/runs")!.init?.body)))
+      .toEqual({ kind: "build", resume: true, sources: ["quick-docs"] })
+  })
+
+  it("offers a full build when every source is up to date", async () => {
+    const user = userEvent.setup()
+    const fresh = { ...FRESH, stale: 0, sources: [FRESH.sources[0]] }
+    const { calls } = mockFetch(dashboardRoutes({ "GET /sources/freshness": fresh, "POST /runs": { run_id: "r4" } }))
+    renderPage(<IndexPage />)
+    const strip = await ready()
+    expect(strip).toHaveAttribute("data-state", "ready")
+    expect(within(strip).getByText("Up to date")).toBeInTheDocument()
+    await user.click(within(strip).getByRole("button", { name: "Build ontology" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/runs")).toBe(true))
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.path === "/runs")!.init?.body))).toEqual({ kind: "build" })
+  })
+
+  it("points at the live run while one is active", async () => {
+    const running = { id: "r9", kind: "build", status: "running", started_at: NOW, finished_at: null, error: null,
+                      params: {}, managed: true, steps: [], progress: {}, source: null }
+    mockFetch(dashboardRoutes({ "GET /runs": { runs: [running] }, "GET /runs/r9": running }))
+    renderPage(<IndexPage />)
+    const strip = await ready()
+    expect(strip).toHaveAttribute("data-state", "running")
+    expect(within(strip).getByText("Build running")).toBeInTheDocument()
+    expect(within(strip).getByRole("button", { name: "View live run" })).toBeEnabled()
+    expect(within(strip).queryByRole("button", { name: "Rebuild changed" })).toBeNull()
+  })
+
+  it("links each trust legend row to the catalog filtered by that status", async () => {
+    mockFetch(dashboardRoutes({ "GET /ontology/trust": TRUST }))
+    renderPage(<IndexPage />)
+    await ready()
+    await waitFor(() => expect(document.querySelectorAll("#ops-trust-legend a")).toHaveLength(4))
+    expect([...document.querySelectorAll("#ops-trust-legend a")].map((a) => a.getAttribute("href"))).toEqual([
+      "/ontology?status=confirmed", "/ontology?status=table", "/ontology?status=model_verified",
+      "/ontology?status=model_unverified"])
+    expect(screen.getByRole("link", { name: "Filter ontology by Model, unverified: 3" })).toBeInTheDocument()
+  })
+
+  it("hides the empty review categories next to the ones that wait, and shows all when none does", async () => {
+    mockFetch(dashboardRoutes())
+    const { unmount } = renderPage(<IndexPage />)
+    await ready()
+    await waitFor(() => expect(document.querySelector("#ops-review-counts [data-category]")).not.toBeNull())
+    const shown = () => [...document.querySelectorAll("#ops-review-counts [data-category]")]
+    expect(shown().every((el) => el.getAttribute("data-count") !== "0")).toBe(true)
+    expect(document.querySelector("#ops-review-counts [data-category=proposals]")).toBeNull()
+    expect(document.querySelector("#ops-review-counts [data-category=axioms]")).toHaveAttribute("data-count", "2")
+    unmount()
+    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }
+    mockFetch(dashboardRoutes({ "GET /review": LISTING([], none), "GET /review/pending-count": { pending: 0, counts: none, unapplied: 0 } }))
+    renderPage(<IndexPage />)
+    await ready()
+    await waitFor(() => expect(document.querySelector("#ops-review-counts [data-category=proposals]")).toHaveAttribute("data-count", "0"))
+    expect(shown().length).toBeGreaterThan(3)
   })
 })
 
@@ -422,7 +609,7 @@ describe("Revision changes, paging, labels", () => {
     await waitFor(() => expect(document.querySelector("[data-changes=changed]")).toHaveTextContent("바뀐 항목: 정의, 동의어, odd"))
   })
 
-  it("labels the old-build notice's button with what it does", async () => {
+  it("explains the old build in a notice and leaves the build to the release strip", async () => {
     const old = new Date(new Date(NOW).getTime() - 9 * 86_400_000).toISOString()
     mockFetch(dashboardRoutes({
       "GET /runs": { runs: [{ id: "b1", kind: "build", status: "succeeded", started_at: old, finished_at: old, error: null,
@@ -434,7 +621,9 @@ describe("Revision changes, paging, labels", () => {
       expect(el).not.toBeNull()
       return el!
     })
-    expect(within(row).getByRole("button", { name: "Build changed sources" })).toBeInTheDocument()
+    expect(row).toHaveTextContent(/The last build was \d+ days ago\. Sources may have changed since\./)
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(document.getElementById("btn-release")).not.toBeNull()
   })
 
   it("offers the setup guide in the command menu", async () => {
@@ -445,25 +634,52 @@ describe("Revision changes, paging, labels", () => {
   })
 })
 
+describe("Command menu", () => {
+  it("says it is searching while the concept matches are on their way", async () => {
+    const user = userEvent.setup()
+    const { fn } = mockFetch(dashboardRoutes())
+    const plain = fn.getMockImplementation()!
+    fn.mockImplementation((url: RequestInfo | URL, init?: RequestInit) =>
+      String(url).includes("/ontology/concepts") ? new Promise<Response>(() => {}) : plain(url, init))
+    renderPage(<CommandMenu />)
+    await user.keyboard("{Control>}k{/Control}")
+    await user.type(await screen.findByRole("combobox"), "contract")
+    expect(await screen.findByText("Searching concepts…", {}, { timeout: 3000 })).toHaveAttribute("role", "status")
+    // the catalogue search stays on offer meanwhile
+    expect(screen.getByText(/contract/, { selector: "[cmdk-item] span" })).toBeInTheDocument()
+  })
+})
+
 describe("Navigation", () => {
-  it("has exactly nine flat entries: Overview, Sources, Ontology, Graph, Review, Playground, Evaluation, Connect, Settings", () => {
-    expect(NAV.map((n) => [n.id, n.path])).toEqual([
-      ["overview", "/"], ["sources", "/sources"], ["ontology", "/ontology"], ["graph", "/graph"], ["review", "/review"],
-      ["playground", "/playground"], ["eval", "/eval"], ["connect", "/connect"], ["settings", "/settings"],
-    ])
-    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Sources", "Ontology", "Graph", "Review", "Playground", "Evaluation", "Connect", "Settings"])
-    setLang("ko", false)
-    expect(NAV.map((n) => n.label)).toEqual(["개요", "소스", "온톨로지", "그래프", "검토", "플레이그라운드", "평가", "연결", "설정"])
+  it("opens the Governance sections inside the hub, so its tabs stay in view", () => {
+    expect(["/members", "/audit", "/settings", "/status", "/setup"].map(hubPath)).toEqual([
+      "/governance?tab=members", "/governance?tab=audit", "/governance?tab=settings",
+      "/governance?tab=status", "/governance?tab=setup"])
+    expect(hubPath("/graph")).toBe("/graph")
   })
 
-  it("renders those nine entries flat in the sidebar, with no tab bar", async () => {
+  it("has exactly eight tabs: Overview, Sources, Ontology, Review, Workbench, Evaluation, Agents, Governance", () => {
+    expect(NAV.map((n) => [n.id, n.path])).toEqual([
+      ["overview", "/"], ["sources", "/sources"], ["ontology", "/ontology"], ["review", "/review"],
+      ["playground", "/playground"], ["eval", "/eval"], ["connect", "/connect"], ["governance", "/governance"],
+    ])
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Sources", "Ontology", "Review", "Workbench", "Evaluation", "Agents", "Governance"])
+    setLang("ko", false)
+    expect(NAV.map((n) => n.label)).toEqual(["개요", "소스", "온톨로지", "검토", "워크벤치", "평가", "에이전트", "거버넌스"])
+    // the graph is a view of the ontology; members, audit, settings, status and setup sit under Governance
+    expect(isCurrent(NAV[2], "/graph")).toBe(true)
+    for (const path of ["/members", "/audit", "/settings", "/status", "/setup"]) expect(isCurrent(NAV[7], path)).toBe(true)
+  })
+
+  it("renders those eight entries in the left sidebar", async () => {
     mockFetch(dashboardRoutes())
     renderPage(<Routes><Route element={<AppShell />}><Route index element={<p>x</p>} /></Route></Routes>)
     await screen.findByText("4", { selector: "#review-badge" })
     const nav = [...document.querySelectorAll("[data-nav]")].map((e) => e.getAttribute("data-nav"))
-    expect(nav).toEqual(["overview", "sources", "ontology", "graph", "review", "playground", "eval", "connect", "settings"])
-    expect(document.querySelectorAll("[data-sidebar=group]")).toHaveLength(1)
-    expect(document.querySelector("[role=tablist]")).toBeNull()
+    expect(nav).toEqual(["overview", "sources", "ontology", "review", "playground", "eval", "connect", "governance"])
+    expect(document.querySelectorAll("[data-sidebar=group] [data-nav]")).toHaveLength(8)
+    expect(document.getElementById("app-tabs")).toBeNull()
+    expect(document.querySelector("[data-sidebar=group] [data-nav=overview]")).toHaveAttribute("aria-current", "page")
   })
 
   it("badges Review with the pending count", async () => {
@@ -491,8 +707,182 @@ describe("Ontology page: revisions and changes", () => {
     expect(document.querySelector("[data-changes=changed]")).toHaveTextContent("changed: definitions")
     expect(document.querySelector("[data-changes=removed]")).toHaveTextContent("계약금액")
     expect(document.querySelector("[data-changes=merges]")).toHaveTextContent("Same as → Contract")
-    expect(screen.getByRole("button", { name: /Changed in r3/ })).toHaveAttribute("aria-pressed", "true")
+    expect(document.querySelector("#ontology-views [data-view=changes]")).toHaveAttribute("aria-current", "page")
     expect(calls.some((c) => c.path === "/ontology/concepts")).toBe(false)
+  })
+
+  it("switches views in an underline strip that shares the revision selector, Graph being a link", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /ontology": SUMMARY, "GET /ontology/revisions": REVISIONS, "GET /ontology/diff": DIFF,
+      "GET /ontology/concepts": { revision: 3, total: 0, page: 1, size: 30, pages: 1, items: [] },
+      "GET /ontology/quality": { revision: 3, concepts: 0, checks: [] }, "GET /exports": { exports: [] },
+    })
+    renderPage(<OntologyPage />, "/ontology")
+    const strip = await screen.findByRole("navigation", { name: "Ontology views" })
+    expect([...strip.querySelectorAll("[data-view]")].map((el) => el.textContent))
+      .toEqual(["Catalog", "Graph", "Changes", "Quality", "Exports"])
+    expect(strip.querySelector("[data-view=catalog]")).toHaveAttribute("aria-current", "page")
+    expect(strip.querySelector("a[data-view=graph]")).toHaveAttribute("href", "/graph")
+    expect(document.getElementById("revision-bar")).toContainElement(document.getElementById("revision-select"))
+    await user.click(within(strip).getByRole("button", { name: "Changes" }))
+    await screen.findByText("Changes from revision 2 to 3")
+    expect(document.getElementById("concept-search")).toBeNull()
+    await user.click(within(strip).getByRole("button", { name: "Quality" }))
+    await waitFor(() => expect(document.getElementById("ontology-quality")).not.toBeNull())
+    await user.click(within(strip).getByRole("button", { name: "Exports" }))
+    expect(await screen.findByText("No exports yet")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/exports")).toBe(true)
+    await user.click(within(strip).getByRole("button", { name: "Catalog" }))
+    await waitFor(() => expect(document.getElementById("concept-search")).not.toBeNull())
+  })
+
+  it("compares any earlier revision with the shown one (From / To)", async () => {
+    const { calls } = mockFetch({ "GET /ontology": SUMMARY, "GET /ontology/revisions": REVISIONS, "GET /ontology/diff": DIFF })
+    const { unmount } = renderPage(<OntologyPage />, "/ontology?view=changes&from=2")
+    await screen.findByText("Changes from revision 2 to 3")
+    const diff = calls.find((c) => c.path === "/ontology/diff")!
+    const sp = new URL(diff.url, "http://x").searchParams
+    expect([sp.get("from"), sp.get("to")]).toEqual(["2", "3"])
+    expect(screen.getByRole("combobox", { name: "From" })).toHaveTextContent("r2")
+    expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("r3 (latest)")
+    unmount()
+    // without ?from the previous revision is compared, and the same revision twice is refused
+    renderPage(<OntologyPage />, "/ontology?view=changes")
+    expect(await screen.findByRole("combobox", { name: "From" })).toHaveTextContent("Previous revision")
+  })
+
+  it("refuses to compare a revision with itself", async () => {
+    const { calls } = mockFetch({ "GET /ontology": SUMMARY, "GET /ontology/revisions": REVISIONS, "GET /ontology/diff": DIFF })
+    renderPage(<OntologyPage />, "/ontology?view=changes&from=3")
+    expect(await screen.findByText("Select two different revisions to compare changes.")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/ontology/diff")).toBe(false)
+  })
+
+  it("filters the catalog by source and trust status through the URL and clears them", async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      "GET /ontology": { ...SUMMARY, sources: [{ name: "quick", kind: "structured" }, { name: "quick-docs", kind: "documents" }] },
+      "GET /ontology/revisions": REVISIONS,
+      "GET /ontology/concepts": { revision: 3, total: 1, page: 1, size: 30, pages: 1, items: [{
+        id: "term-c", name: "Contract (ontology_src_guide__quick.public.contracts)", kind: "term", origin: "structured",
+        source: "quick", definition: "", synonyms: [], merged_concepts: [], folded_into: null, enriched_by: "",
+        evidence_count: 0, alignment: { counts: {}, best: null }, status: "table" }] },
+    })
+    renderPage(<OntologyPage />, "/ontology?source=quick&status=table")
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-concept=term-c]")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    // the heading is the name; the table it comes from is a quiet mono tag
+    expect(row.querySelector("[data-concept-title]")).toHaveTextContent(/^Contract$/)
+    expect(row.querySelector("[data-table-tag]")).toHaveTextContent("public.contracts")
+    const first = new URL(calls.find((c) => c.path === "/ontology/concepts")!.url, "http://x").searchParams
+    expect([first.get("source"), first.get("status")]).toEqual(["quick", "table"])
+    expect(screen.getByRole("combobox", { name: "Source" })).toHaveTextContent("quick")
+    expect(screen.getByRole("combobox", { name: "Trust status" })).toHaveTextContent("From a table")
+    expect(document.getElementById("concept-summary")).toHaveTextContent("1 concept · quick · From a table")
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    await waitFor(() => {
+      const last = new URL(calls.filter((c) => c.path === "/ontology/concepts").at(-1)!.url, "http://x").searchParams
+      expect([last.get("source"), last.get("status")]).toEqual([null, null])
+    })
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull()
+  })
+
+  it("shows the base URI with a copy button and names the default namespace", async () => {
+    mockFetch({
+      "GET /ontology": { ...SUMMARY, base_iri: "http://example.com/ontology#" }, "GET /ontology/revisions": REVISIONS,
+      "GET /ontology/concepts": { revision: 3, total: 0, page: 1, size: 30, pages: 1, items: [] },
+    })
+    renderPage(<OntologyPage />, "/ontology")
+    const uri = await waitFor(() => {
+      const el = document.getElementById("ontology-base-uri")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(uri).toHaveTextContent("http://example.com/ontology#")
+    expect(within(uri).getByRole("button", { name: "Copy base URI" })).toBeInTheDocument()
+    expect(uri.querySelector("[data-default-namespace]")).toHaveTextContent("Default namespace")
+  })
+
+  it("scores the four quality checks and opens a failing concept", async () => {
+    const user = userEvent.setup()
+    const check = (id: string, passed: number, total: number, items: object[] = []) =>
+      ({ id, passed, total, share: total ? passed / total : null, missing: total - passed, items })
+    const { calls } = mockFetch({
+      "GET /ontology": SUMMARY, "GET /ontology/revisions": REVISIONS,
+      "GET /ontology/quality": { revision: 3, concepts: 20, checks: [
+        check("connected", 20, 20),
+        check("defined", 15, 20, [{ id: "concept-d", label: "Order (public.orders)", kind: "entity", source: "quick" }]),
+        check("evidenced", 9, 12, [{ id: "concept-e", label: "위약금", kind: "term", source: "quick-docs" }]),
+        check("grounded", 0, 0),
+      ] },
+      "GET /ontology/concepts/concept-e": {
+        id: "concept-e", name: "위약금", kind: "term", origin: "document", source: "quick-docs", definition: "정의",
+        synonyms: [], merged_concepts: [], folded_into: null, enriched_by: "", evidence_count: 0,
+        alignment: { counts: {}, best: null }, revision: 3, description: "", definitions: ["정의"], tables: [],
+        individual_type: null, attributes: [], relations: [], evidence: [], alignments: [],
+      },
+    })
+    renderPage(<OntologyPage />, "/ontology?view=quality")
+    await screen.findByText("20 concepts checked in revision 3")
+    // why this number can be lower than the catalog's: merged document concepts count with their Term
+    expect(document.getElementById("quality-summary-note")).toHaveTextContent("checked as part of that Term")
+    const cards = [...document.querySelectorAll<HTMLElement>("#ontology-quality [data-check]")].slice(0, 4)
+    expect(cards.map((c) => c.dataset.check)).toEqual(["connected", "defined", "evidenced", "grounded"])
+    expect(cards[0]).toHaveTextContent("Connected100%20 of 20 passed")
+    expect(cards[1]).toHaveTextContent("75%")
+    expect(cards[1]).toHaveTextContent("5 need attention")
+    expect(cards[3]).toHaveTextContent("–")
+    // the first failing check is listed; picking another lists its concepts
+    expect(document.getElementById("quality-failing")).toHaveAttribute("data-check", "defined")
+    expect(document.querySelector("#quality-failing [data-concept=concept-d]")).toHaveTextContent("Orderpublic.orders")
+    expect(screen.getByText("Showing the first 1 of 5.")).toBeInTheDocument()
+    await user.click(cards[2])
+    expect(document.getElementById("quality-failing")).toHaveAttribute("data-check", "evidenced")
+    await user.click(document.querySelector<HTMLElement>("#quality-failing [data-concept=concept-e]")!)
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/ontology/concepts/concept-e")).toBe(true)
+    expect(calls.some((c) => c.path === "/ontology/concepts")).toBe(false)
+  })
+
+  it("browses an export's files in a preview well and offers the zip", async () => {
+    const user = userEvent.setup()
+    const text = (body: string) => () => new Response(body, { headers: { "content-type": "text/plain" } })
+    const { calls } = mockFetch({
+      "GET /ontology": SUMMARY, "GET /ontology/revisions": REVISIONS,
+      "GET /exports": { exports: [
+        { revision: 3, dir: "r0003", created_at: NOW, dirs: [{ name: "okf", files: ["catalog.html"], bytes: 20 }],
+          files: [{ name: "manifest.json", bytes: 10 }, { name: "ontology.ttl", bytes: 30 }, { name: "okf/catalog.html", bytes: 20 },
+                  { name: "bundle.bin", bytes: 5 }] },
+        { revision: 2, dir: "r0002", created_at: NOW, dirs: [], files: [{ name: "ontology.ttl", bytes: 30 }] },
+      ] },
+      "GET /exports/r0003/ontology.ttl": text("@prefix onto: <https://x/> ."),
+      "GET /exports/r0003/okf/catalog.html": text("<html>catalog</html>"),
+      "POST /runs": { run_id: "e1" },
+      "GET /runs/e1": { id: "e1", kind: "export", status: "running", started_at: NOW, finished_at: null, error: null,
+                        params: {}, managed: true, steps: [], progress: {}, source: null },
+    })
+    renderPage(<OntologyPage />, "/ontology?view=exports")
+    // the export of the shown revision opens on its Turtle file
+    await waitFor(() => expect(document.getElementById("export-content")).toHaveTextContent("@prefix onto: <https://x/> ."))
+    expect(document.getElementById("ontology-exports")).toHaveAttribute("data-dir", "r0003")
+    expect(calls.find((c) => c.path === "/exports/r0003/ontology.ttl")!.url).toContain("inline=true")
+    expect(document.getElementById("btn-export-zip")).toHaveAttribute("href", "/api/exports/r0003.zip")
+    expect(document.getElementById("btn-export-file")).toHaveAttribute("href", "/api/exports/r0003/ontology.ttl")
+    expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled()
+    await user.click(document.querySelector<HTMLElement>("[data-file='okf/catalog.html']")!)
+    await waitFor(() => expect(document.getElementById("export-content")).toHaveTextContent("<html>catalog</html>"))
+    // a binary file is a download, not a preview
+    await user.click(document.querySelector<HTMLElement>("[data-file='bundle.bin']")!)
+    expect(await screen.findByText("No inline preview for this file type. Download the file instead.")).toBeInTheDocument()
+    expect(calls.some((c) => c.path === "/exports/r0003/bundle.bin")).toBe(false)
+    await user.click(screen.getByRole("button", { name: "Export revision" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Exporting…" })).toBeDisabled())
+    const post = calls.find((c) => c.method === "POST" && c.path === "/runs")!
+    expect(JSON.parse(String(post.init!.body))).toEqual({ kind: "export", revision: 3 })
   })
 
   it("shows a person's decision in the concept sheet", async () => {

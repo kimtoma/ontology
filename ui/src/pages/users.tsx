@@ -31,6 +31,7 @@ import { fmtDate, useT, type MessageKey } from "@/i18n"
 import type { GradeCode } from "@/lib/api"
 import { authApi, authErrorMessage, roleLabel, useCan, useMe, type IssuedLink, type UserRow } from "@/lib/auth"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
 /** "Users | Audit log" above both admin pages. */
 export function UsersTabs({ current }: { current: "users" | "audit" }) {
@@ -142,7 +143,7 @@ function LinkDialog({ user, onClose }: { user: UserRow | null; onClose: () => vo
   const make = useMutation({
     mutationFn: () => authApi.users.link(user!.id, purpose),
     onSuccess: setIssued,
-    onError: (err) => toast.error(t("users.failed"), { description: authErrorMessage(err) }),
+    onError: (err) => toastError(err, t("users.failed"), { description: authErrorMessage(err) }),
   })
   const close = () => { setIssued(null); setPurpose("magic"); make.reset(); onClose() }
   return (
@@ -208,7 +209,7 @@ function UserRowItem({ u, self, withClearance, passwordOn, onLink }: {
       qc.invalidateQueries({ queryKey: keys.users })
       toast.success(t("users.updated", { email: row.email }))
     },
-    onError: (err) => toast.error(t("users.failed"), { description: authErrorMessage(err) }),
+    onError: (err) => toastError(err, t("users.failed"), { description: authErrorMessage(err) }),
   })
   return (
     <li data-user={u.email} data-active={u.active} className={cn(

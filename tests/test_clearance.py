@@ -571,11 +571,13 @@ def test_agent_token_follows_its_creators_clearance(env):
         c.post("/mcp", json=call, headers=_bearer(token)),
         c.get("/agent/v1/ontology", headers=_bearer(token)),
         c.get("/agent/v1/exports", headers=_bearer(token)),
-        c.get("/agent/v1/openapi.json", headers=_bearer(token)),
+        c.get("/agent/v1/revisions", headers=_bearer(token)),
     ):
         assert resp.status_code == 403, resp.text
         assert resp.json()["error"] == "clearance"
         assert resp.json()["required"] == "S" and resp.json()["clearance"] == "O"
+    # OpenAPI metadata contains no tenant data and stays public
+    assert c.get("/agent/v1/openapi.json").status_code == 200
     rows = env.accounts.list_audit(action="clearance.refused")
     assert len(rows) == 4 and all(r["actor"] == f"agent:{rows[0]['actor'][6:]}" for r in rows)
     assert rows[0]["project_id"] == env.beta.id

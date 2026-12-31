@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, Download, FolderOpen, KeyRound, Loader2, Plus, Plug, RotateCw, Trash2 } from "lucide-react"
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 
+import { ToolCatalog, ToolSandbox } from "@/components/connect-tools"
 import { CopyButton, CopyField } from "@/components/copy-field"
 import { EmptyState, ErrorState } from "@/components/empty-state"
 import { PageHeader } from "@/components/page-header"
+import { ProjectLink as Link } from "@/components/project-link"
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -33,13 +34,9 @@ import {
 import { useCan } from "@/lib/auth"
 import { projectName, useApproval, useArchived, useProject } from "@/lib/project"
 import { cn } from "@/lib/utils"
+import { toastError } from "@/lib/toast-error"
 
 const USAGE_DAYS = 30
-/** Fixed token-table columns, so the header and every row line up (a row without actions too). */
-const TOKEN_COLS = {
-  "--token-cols": "minmax(0,1.4fr) 5.5rem minmax(0,1.2fr) minmax(0,1.1fr) minmax(0,1.1fr) 3.5rem 12.5rem",
-} as CSSProperties
-
 /* --- snippets ----------------------------------------------------------------------------- */
 
 function SnippetTabs({ ep, token, idPrefix }: { ep: Endpoints; token: string; idPrefix: string }) {
@@ -55,13 +52,13 @@ function SnippetTabs({ ep, token, idPrefix }: { ep: Endpoints; token: string; id
         const text = snippet(id, ep, token, query)
         const title = t(`connect.snippet.${id}` as MessageKey)
         return (
-          <TabsContent key={id} value={id} className="grid min-w-0 gap-2">
+          <TabsContent key={id} value={id} className="grid min-w-0 grid-cols-1 gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">{t(`connect.snippet.${id}.hint` as MessageKey)}</p>
               <CopyButton text={text} what={title} />
             </div>
             <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-label-12-mono leading-relaxed
-                            whitespace-pre-wrap break-all" data-snippet={id} id={`${idPrefix}-${id}`}>{text}</pre>
+                            whitespace-pre" data-snippet={id} id={`${idPrefix}-${id}`}>{text}</pre>
           </TabsContent>
         )
       })}
@@ -71,17 +68,19 @@ function SnippetTabs({ ep, token, idPrefix }: { ep: Endpoints; token: string; id
 
 /* --- tokens ------------------------------------------------------------------------------- */
 
-const STATUS_TONE: Record<string, string> = {
-  active: "border-green-400 bg-green-100 text-green-900",
-  revoked: "border-red-400 bg-red-100 text-destructive",
-  expired: "border-amber-400 bg-amber-100 text-amber-900",
+/** One 6px dot per token state; the label carries the meaning. */
+const STATUS_DOT: Record<string, string> = {
+  active: "bg-green-700",
+  revoked: "bg-red-800",
+  expired: "bg-amber-700",
 }
 
 function TokenStatus({ status }: { status: string }) {
   return (
-    <Badge variant="outline" className={cn("font-normal", STATUS_TONE[status])} data-status={status}>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-gray-1000" data-status={status}>
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[status] ?? "bg-gray-600")} />
       {t(`connect.status.${status}` as MessageKey)}
-    </Badge>
+    </span>
   )
 }
 
@@ -90,48 +89,49 @@ const revisionLabel = (pin: number | null, approvalOn = false) =>
 
 type Confirm = { kind: "rotate" | "revoke"; token: AgentToken } | null
 
-const SCOPE_TONE: Record<TokenScope, string> = {
-  read: "border-border bg-muted text-muted-foreground",
-  propose: "border-blue-400 bg-blue-100 text-blue-900",
-}
+type TokenUsage = AgentUsage["by_token"][number]
 
-function ScopeBadges({ token }: { token: AgentToken }) {
-  const scope = tokenScope(token)
-  return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-1" data-scope={scope}>
-      <Badge variant="outline" className={cn("font-normal", SCOPE_TONE[scope])}>{t(`connect.scope.${scope}`)}</Badge>
-    </span>
-  )
-}
+const TD = "px-3 py-3 align-middle first:pl-1 last:pr-1"
+const TH = "border-b border-gray-400 px-3 py-2 font-normal whitespace-nowrap first:pl-1 last:pr-1"
 
-function TokenRow({ token, calls, onAsk }: {
-  token: AgentToken; calls: number; onAsk: (c: NonNullable<Confirm>) => void
+function TokenRow({ token, usage, onAsk }: {
+  token: AgentToken; usage: TokenUsage | undefined; onAsk: (c: NonNullable<Confirm>) => void
 }) {
   const active = token.status === "active"
   const archived = useArchived()
   const approval = useApproval()
   const ro = archived ? t("projects.readOnly") : undefined
+  const scope = tokenScope(token)
+  const surface = usage?.by_surface
   return (
-    <li className="grid gap-2 rounded-lg border p-3 lg:grid-cols-[var(--token-cols)]
-                   lg:items-center lg:gap-3 lg:rounded-none lg:border-0 lg:border-t lg:px-1 lg:py-2"
-        data-token={token.id}>
-      <div className="grid min-w-0 gap-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium" title={token.name}>{token.name}</span>
-          <span className="lg:hidden"><TokenStatus status={token.status} /></span>
-        </div>
-        <ScopeBadges token={token} />
-      </div>
-      <span className="hidden lg:block"><TokenStatus status={token.status} /></span>
-      <dl className="contents text-sm">
-        <Cell label={t("connect.col.revision")}>{revisionLabel(token.revision_pin, approval)}</Cell>
-        <Cell label={t("connect.col.expires")}>{token.expires_at ? fmtDate(token.expires_at) : t("connect.never")}</Cell>
-        <Cell label={t("connect.col.lastUsed")}>{token.last_used_at ? fmtDate(token.last_used_at) : t("connect.notUsed")}</Cell>
-        <Cell label={t("connect.col.calls")} right><span data-calls className="tabular-nums">{fmtNumber(calls)}</span></Cell>
-      </dl>
-      <div className="flex gap-1.5 lg:justify-end">
+    <tr data-token={token.id}>
+      <th scope="row" className={cn(TD, "max-w-56 text-left font-normal")}>
+        <span className="block truncate font-medium text-gray-1000" title={token.name} data-token-name>{token.name}</span>
+        <Link to={`/governance?tab=audit&user=${encodeURIComponent(`agent:${token.id}`)}`} data-token-id
+              title={t("connect.token.audit")}
+              className="font-mono text-label-12-mono text-gray-900 underline-offset-2 hover:text-gray-1000 hover:underline">
+          {token.id}
+        </Link>
+      </th>
+      <td className={cn(TD, "whitespace-nowrap text-gray-900")} data-scope={scope}>{t(`connect.scope.${scope}`)}</td>
+      <td className={TD}><TokenStatus status={token.status} /></td>
+      <td className={cn(TD, "whitespace-nowrap")}>{revisionLabel(token.revision_pin, approval)}</td>
+      <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{token.expires_at ? fmtDate(token.expires_at) : t("connect.never")}</td>
+      <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{token.last_used_at ? fmtDate(token.last_used_at) : t("connect.notUsed")}</td>
+      <td className={cn(TD, "max-w-44 truncate text-gray-900")} data-created-by title={token.created_by ?? undefined}>
+        {token.created_by || t("connect.createdBy.unknown")}
+      </td>
+      <td className={cn(TD, "text-right whitespace-nowrap tabular-nums")}>
+        <span data-calls className="tabular-nums">{fmtNumber(usage?.calls ?? 0)}</span>
+        {surface && (usage?.calls ?? 0) > 0 && (
+          <span className="block text-label-12 text-gray-900" data-surface>
+            {t("connect.usage.surface", { mcp: fmtNumber(surface.mcp), rest: fmtNumber(surface.rest) })}
+          </span>
+        )}
+      </td>
+      <td className={cn(TD, "text-right whitespace-nowrap")}>
         {active && (
-          <>
+          <span className="inline-flex gap-1.5">
             <Button size="sm" variant="outline" aria-label={t("connect.rotateLabel", { name: token.name })}
                     data-action="rotate" disabled={archived} title={ro}
                     onClick={() => onAsk({ kind: "rotate", token })}>
@@ -142,20 +142,10 @@ function TokenRow({ token, calls, onAsk }: {
                     data-action="revoke" disabled={archived} title={ro} onClick={() => onAsk({ kind: "revoke", token })}>
               <Trash2 aria-hidden /> {t("connect.revoke")}
             </Button>
-          </>
+          </span>
         )}
-      </div>
-    </li>
-  )
-}
-
-/** A value with its column name shown on narrow screens (the header row shows it on wide ones). */
-function Cell({ label, children, right }: { label: string; children: ReactNode; right?: boolean }) {
-  return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 lg:block">
-      <dt className="text-xs text-muted-foreground lg:sr-only">{label}</dt>
-      <dd className={cn("min-w-0 truncate text-right", right ? "lg:text-right" : "lg:text-left")}>{children}</dd>
-    </div>
+      </td>
+    </tr>
   )
 }
 
@@ -172,9 +162,9 @@ function TokensSkeleton() {
         </div>
       </CardHeader>
       <CardContent className="px-4" aria-hidden>
-        <Skeleton className="mb-2 hidden h-4 lg:block" />
-        <ul className="grid gap-2 lg:gap-0">
-          {[0, 1].map((i) => <li key={i}><Skeleton className="h-56 lg:h-[4.25rem]" /></li>)}
+        <Skeleton className="mb-2 h-4" />
+        <ul className="grid gap-px">
+          {[0, 1].map((i) => <li key={i}><Skeleton className="h-[4.25rem]" /></li>)}
         </ul>
       </CardContent>
     </Card>
@@ -203,7 +193,7 @@ function FieldSkeleton() {
 function TokensCard({ tokens, usage, onCreate, onAsk }: {
   tokens: AgentToken[]; usage: AgentUsage | undefined; onCreate: () => void; onAsk: (c: NonNullable<Confirm>) => void
 }) {
-  const calls = new Map((usage?.by_token ?? []).map((u) => [u.token_id, u.calls]))
+  const byToken = new Map((usage?.by_token ?? []).map((u) => [u.token_id, u]))
   const archived = useArchived()
   const ro = archived ? t("projects.readOnly") : undefined
   return (
@@ -222,22 +212,27 @@ function TokensCard({ tokens, usage, onCreate, onAsk }: {
           <EmptyState icon={KeyRound} title={t("connect.empty.title")} hint={t("connect.empty.hint")}
                       action={<Button onClick={onCreate} id="btn-token-create" disabled={archived} title={ro}><Plus aria-hidden /> {t("connect.create")}</Button>} />
         ) : (
-          <div style={TOKEN_COLS}>
-            <div aria-hidden className="hidden gap-3 px-1 pb-2 text-xs text-muted-foreground
-                                        lg:grid lg:grid-cols-[var(--token-cols)]">
-              <span>{t("connect.col.name")}</span>
-              <span>{t("connect.col.status")}</span>
-              <span>{t("connect.col.revision")}</span>
-              <span>{t("connect.col.expires")}</span>
-              <span>{t("connect.col.lastUsed")}</span>
-              <span className="text-right">{t("connect.col.calls")}</span>
-              <span className="text-right">{t("connect.col.actions")}</span>
-            </div>
-            <ul className="grid gap-2 lg:gap-0" aria-label={t("connect.tokens")}>
-              {tokens.map((tok) => (
-                <TokenRow key={tok.id} token={tok} calls={calls.get(tok.id) ?? 0} onAsk={onAsk} />
-              ))}
-            </ul>
+          <div className="relative overflow-x-auto">{/* relative: sr-only cells stay inside the scroller */}
+            <table className="w-full min-w-[58rem] border-collapse text-left text-label-13" aria-label={t("connect.tokens")}>
+              <thead>
+                <tr className="text-label-12 text-gray-900">
+                  <th scope="col" className={TH}>{t("connect.col.name")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.scope")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.status")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.revision")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.expires")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.lastUsed")}</th>
+                  <th scope="col" className={TH}>{t("connect.col.createdBy")}</th>
+                  <th scope="col" className={cn(TH, "text-right")}>{t("connect.col.calls")}</th>
+                  <th scope="col" className={cn(TH, "text-right")}><span className="sr-only">{t("connect.col.actions")}</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-400">
+                {tokens.map((tok) => (
+                  <TokenRow key={tok.id} token={tok} usage={byToken.get(tok.id)} onAsk={onAsk} />
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </CardContent>
@@ -250,7 +245,9 @@ function TokensCard({ tokens, usage, onCreate, onAsk }: {
 type Issued = AgentTokenIssued & { rotated: boolean }
 type Expiry = "30" | "90" | "never"
 
-function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onCancel: () => void }) {
+function CreateForm({ onIssued, onCancel, onPending }: {
+  onIssued: (i: Issued) => void; onCancel: () => void; onPending: (pending: boolean) => void
+}) {
   const qc = useQueryClient()
   const revisions = useQuery({ queryKey: keys.revisions, queryFn: () => api.revisions() })
   const approval = useApproval()
@@ -270,6 +267,9 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
       onIssued({ ...issued, rotated: false })
     },
   })
+  // the dialog stays open while the request is out: closing it would lose the token's only showing
+  const pending = create.isPending
+  useEffect(() => { onPending(pending); return () => onPending(false) }, [pending, onPending])
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (name.trim() && !create.isPending) create.mutate()
@@ -336,7 +336,7 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
+        <Button type="button" variant="ghost" disabled={create.isPending} onClick={onCancel}>{t("common.cancel")}</Button>
         <Button type="submit" disabled={!name.trim() || create.isPending} id="btn-token-submit">
           {create.isPending && <Loader2 className="animate-spin" aria-hidden />}
           {create.isPending ? t("connect.creating") : t("connect.create")}
@@ -349,7 +349,7 @@ function CreateForm({ onIssued, onCancel }: { onIssued: (i: Issued) => void; onC
 function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null; onDone: () => void }) {
   const name = issued.record.name
   return (
-    <div className="grid min-w-0 gap-4" id="token-once">
+    <div className="grid min-w-0 grid-cols-1 gap-4" id="token-once">
       <DialogHeader>
         <DialogTitle>{issued.rotated ? t("connect.once.rotatedTitle", { name }) : t("connect.once.title", { name })}</DialogTitle>
         <DialogDescription>{t("connect.once.description")}</DialogDescription>
@@ -360,7 +360,7 @@ function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null;
       </p>
       <CopyField label={t("connect.once.token")} value={issued.token} id="token-raw" />
       {ep && (
-        <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
           <p className="text-sm font-medium">{t("connect.once.snippets")}</p>
           <SnippetTabs ep={ep} token={issued.token} idPrefix="once" />
         </div>
@@ -377,6 +377,9 @@ function OneTime({ issued, ep, onDone }: { issued: Issued; ep: Endpoints | null;
 function UsageCard({ usage }: { usage: AgentUsage }) {
   const maxTool = Math.max(1, ...usage.by_tool.map((r) => r.calls))
   const maxDay = Math.max(1, ...usage.by_day.map((r) => r.calls))
+  const errors = Math.max(0, usage.total - usage.ok)
+  const mcp = usage.by_token.reduce((n, r) => n + (r.by_surface?.mcp ?? 0), 0)
+  const rest = usage.by_token.reduce((n, r) => n + (r.by_surface?.rest ?? 0), 0)
   return (
     <Card className="gap-3 py-4" id="connect-usage">
       <CardHeader className="px-4">
@@ -384,7 +387,7 @@ function UsageCard({ usage }: { usage: AgentUsage }) {
         <CardDescription>{t("connect.usage.hint", { days: usage.days ?? USAGE_DAYS })}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 px-4">
-        <dl className="grid grid-cols-2 gap-3">
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div className="rounded-lg border p-3">
             <dt className="text-xs text-muted-foreground">{t("connect.usage.total")}</dt>
             <dd className="text-heading-24 tabular-nums" id="usage-total">{fmtNumber(usage.total)}</dd>
@@ -392,6 +395,21 @@ function UsageCard({ usage }: { usage: AgentUsage }) {
           <div className="rounded-lg border p-3">
             <dt className="text-xs text-muted-foreground">{t("connect.usage.ok")}</dt>
             <dd className="text-heading-24 tabular-nums" id="usage-ok">{fmtNumber(usage.ok)}</dd>
+          </div>
+          <div className="rounded-lg border p-3">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {errors > 0 && <span aria-hidden className="size-1.5 rounded-full bg-red-800" />}
+              {t("connect.usage.errors")}
+            </dt>
+            <dd className="text-heading-24 tabular-nums" id="usage-errors">{fmtNumber(errors)}</dd>
+          </div>
+          <div className="rounded-lg border p-3">
+            <dt className="text-xs text-muted-foreground">{t("connect.usage.bySurface")}</dt>
+            <dd className="text-heading-24 tabular-nums" id="usage-surface">
+              <span data-surface="mcp">{fmtNumber(mcp)}</span>
+              <span className="text-gray-700"> / </span>
+              <span data-surface="rest">{fmtNumber(rest)}</span>
+            </dd>
           </div>
         </dl>
         {!usage.total ? <p className="text-sm text-muted-foreground">{t("connect.usage.none")}</p> : (
@@ -446,26 +464,38 @@ function DownloadCard() {
   const ontology = useOntology()
   const canRun = useCan("runs.start")
   const archived = useArchived()
-  const [runId, setRunId] = useState<string | null>(null)
+  // the export this card started, and the revision it was started for
+  const [job, setJob] = useState<{ id: string; revision: number } | null>(null)
   const revision = ontology.data?.revision
+  // a newer revision arrived since: that export is no longer the one to wait for
+  const runId = job && job.revision === revision ? job.id : null
   const covers = (list: ExportEntry[] | undefined) => {
     const newest = latestExport(list)
     return newest && revision !== undefined && newest.revision >= revision ? newest : undefined
   }
+  // polled only while the run is going: a finished, failed or cancelled one is not asked again
+  const runs = useQuery({
+    queryKey: keys.runs, queryFn: () => api.runs(40), enabled: !!runId,
+    refetchInterval: (q) => {
+      const status = q.state.data?.find((r) => r.id === runId)?.status
+      return status === "succeeded" || status === "failed" || status === "cancelled" ? false : 2000
+    },
+  })
+  const run = runId ? runs.data?.find((r) => r.id === runId) : undefined
+  const failed = !!run && (run.status === "failed" || run.status === "cancelled")
   const exports = useQuery({
     queryKey: keys.exports, queryFn: api.exports,
-    refetchInterval: (q) => (runId && !covers(q.state.data) ? 2000 : false),
+    refetchInterval: (q) => (runId && !failed && !covers(q.state.data) ? 2000 : false),
   })
   const ready = covers(exports.data)
-  const runs = useQuery({ queryKey: keys.runs, queryFn: () => api.runs(40), enabled: !!runId && !ready,
-                          refetchInterval: 2000 })
-  const run = runs.data?.find((r) => r.id === runId)
-  const failed = !!run && (run.status === "failed" || run.status === "cancelled")
   const preparing = !!runId && !ready && !failed
   const start = useMutation({
     mutationFn: () => api.startRun({ kind: "export" }),
-    onSuccess: ({ run_id }) => { setRunId(run_id); qc.invalidateQueries({ queryKey: keys.runs }) },
-    onError: (e) => toast.error(t("connect.download.failed"), { description: errorMessage(e) }),
+    onSuccess: ({ run_id }) => {
+      if (revision !== undefined) setJob({ id: run_id, revision })
+      qc.invalidateQueries({ queryKey: keys.runs })
+    },
+    onError: (e) => toastError(e, t("connect.download.failed"), { description: errorMessage(e) }),
   })
   // the export this click waited for is done (or failed): download it (or say so) once
   const handled = useRef<string | null>(null)
@@ -531,16 +561,17 @@ export default function ConnectPage() {
       if (res.issued) setDialog({ ...res.issued, rotated: true })
       else if (res.record) toast.success(t("connect.revoked", { name: res.record.name }))
     },
-    onError: (err) => toast.error(t("connect.failed", { error: errorMessage(err) })),
+    onError: (err) => toastError(err, t("connect.failed", { error: errorMessage(err) })),
   })
 
-  const closeDialog = () => setDialog("closed")
+  const [creating, setCreating] = useState(false)
+  const closeDialog = () => { if (!creating) setDialog("closed") }
   const issued = typeof dialog === "object" ? dialog : null
 
   return (
     <>
       <PageHeader title={t("connect.title")} description={t("connect.description")} />
-      <div className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 grid-cols-1 gap-4">
         <Card className="gap-3 py-4" id="connect-endpoints">
           <CardHeader className="px-4">
             <CardTitle className="flex items-center gap-2 text-base"><Plug className="size-4" aria-hidden /> {t("connect.endpoints")}</CardTitle>
@@ -548,7 +579,7 @@ export default function ConnectPage() {
             {scope && (
               <p className="flex items-center gap-1.5 text-sm font-medium" id="connect-project-scope">
                 <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                {t("connect.project.scope", { name: projectName(scope.project, scope.slug) })}
+                {t("connect.project.scopeNote", { name: projectName(scope.project, scope.slug) })}
               </p>
             )}
           </CardHeader>
@@ -591,6 +622,9 @@ export default function ConnectPage() {
           </Card>
         )}
 
+        {tools.data && <ToolCatalog tools={tools.data} />}
+        {tools.data && ep && <ToolSandbox mcpUrl={ep.mcp} tools={tools.data} />}
+
         <DownloadCard />
 
         {usage.data && <UsageCard usage={usage.data} />}
@@ -598,9 +632,10 @@ export default function ConnectPage() {
 
       <Dialog open={dialog !== "closed"} onOpenChange={(o) => { if (!o) closeDialog() }}>
         <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
-                       onInteractOutside={(e) => { if (issued) e.preventDefault() }}>
+                       onInteractOutside={(e) => { if (issued || creating) e.preventDefault() }}
+                       onEscapeKeyDown={(e) => { if (creating) e.preventDefault() }}>
           {issued ? <OneTime issued={issued} ep={ep} onDone={closeDialog} />
-            : dialog === "form" ? <CreateForm onIssued={setDialog} onCancel={closeDialog} /> : null}
+            : dialog === "form" ? <CreateForm onIssued={setDialog} onCancel={closeDialog} onPending={setCreating} /> : null}
         </DialogContent>
       </Dialog>
 

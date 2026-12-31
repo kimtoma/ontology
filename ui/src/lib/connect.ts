@@ -23,8 +23,8 @@ export function endpoints(origin: string, tools: Pick<AgentTools, "mcp_path" | "
   return { mcp: base + tools.mcp_path, rest, openapi: `${rest}/openapi.json`, server: serverName(project) }
 }
 
-export type SnippetId = "claudeCode" | "desktop" | "curl"
-export const SNIPPETS: SnippetId[] = ["claudeCode", "desktop", "curl"]
+export type SnippetId = "claudeCode" | "desktop" | "curl" | "cli"
+export const SNIPPETS: SnippetId[] = ["claudeCode", "desktop", "curl", "cli"]
 
 
 /** The client setting *id* for *token* (*query*: the search word of the curl example). */
@@ -39,7 +39,35 @@ export function snippet(id: SnippetId, ep: Endpoints, token: string, query = "co
       { mcpServers: { [server]: { type: "http", url: ep.mcp, headers: { Authorization: `Bearer ${token}` } } } },
       null, 2)
   }
+  if (id === "cli") {
+    // the remote `onto` CLI: `--token-stdin` asks for the token at a hidden prompt, so the raw
+    // token never sits on a command line or in shell history, not even right after issuing it;
+    // `onto verify` then checks a claim over /agent/v1
+    const base = ep.rest.replace(/\/agent\/v1$/, "")
+    const project = ep.server && ep.server !== SERVER_NAME ? ` --project ${ep.server.slice(SERVER_NAME.length + 1)}` : ""
+    return [
+      `onto login --server ${base}${project} --token-stdin`,
+      "onto whoami",
+      `onto verify "${query}" --json`,
+    ].join("\n")
+  }
   return `curl -H "${auth}" "${ep.rest}/concepts?q=${query}&limit=5"`
+}
+
+/** One JSON-RPC `tools/call` on the MCP endpoint with *token*: what an outside agent sends.
+    Returns the parsed reply (a JSON-RPC result or error) and the HTTP status. */
+export async function callMcpTool(mcpUrl: string, token: string, name: string,
+                                  args: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+  const resp = await fetch(mcpUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream",
+               authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  })
+  const text = await resp.text()
+  let body: unknown = text
+  try { body = JSON.parse(text) } catch { /* not JSON: shown as text */ }
+  return { status: resp.status, body }
 }
 
 /** The broadest scope of a token: read or propose (older services: read). */

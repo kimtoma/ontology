@@ -13,9 +13,10 @@ in step.
 
 ## Principles
 
-- **Gray first.** Pages are `background-100` with `gray-1000` text; secondary text and icons
-  are `gray-900`. `background-200` is for subtle surfaces only (the sidebar, a table footer,
-  segmented tab lists).
+- **Gray first.** The page canvas (`SidebarInset`) and sidebar use `background-200`, while
+  cards, panels, popovers and the sticky header sit on `background-100` with `gray-1000`
+  primary text and `gray-900` secondary text and icons. `background-200` is also used for
+  subtle chrome (table footers, segmented tab lists, `SurfaceSwitcher`).
 - **Colour means something.** Blue is information and focus, green success, amber warning,
   red danger, purple "special" (documents, related concepts), teal broader/narrower links,
   pink the extra categorical colour. Never use colour as the only signal: every badge also has
@@ -77,7 +78,7 @@ The shadcn/ui components read semantic tokens, which point at the scales:
 
 | Token | Value | Used for |
 |---|---|---|
-| `background`, `card`, `popover` | `background-100` | Page, cards, menus |
+| `background`, `card`, `popover` | `background-100` | Cards, header, panels, menus (page canvas uses `background-200`) |
 | `foreground` (and `*-foreground`) | `gray-1000` | Text |
 | `primary` / `primary-foreground` | `gray-1000` / `background-100` | Primary button |
 | `secondary`, `muted`, `accent` | `gray-100` (hover `gray-200`) | Quiet surfaces, menu item hover |
@@ -103,11 +104,12 @@ Variable** as the Korean fallback in its dynamic-subset form (`pretendard`, 92 `
 chunks; the browser downloads only the chunks the page's characters need).
 
 ```
---font-sans: "Geist Variable", "Geist", "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif
+--font-sans: "Geist Variable", "Geist Fallback", "Geist", "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif
 --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace
 ```
 
-The graph canvas uses the same sans stack (`SANS_STACK` in `lib/geist-colors.ts`).
+Korean prose sets `:lang(ko) { word-break: keep-all; }` so words wrap at word boundaries rather
+than mid-syllable. The graph canvas uses the same sans stack (`SANS_STACK` in `lib/geist-colors.ts`).
 
 Type utilities (`@utility` in `index.css`, exact Geist values: size / line height / weight /
 letter spacing). `cn()` in `lib/utils.ts` knows they set the font size, so `tailwind-merge`
@@ -179,12 +181,30 @@ Geist (`--ds-shadow-*`, light and dark); the border shadows include a 1px `gray-
   active gray-200 with gray-1000 text.
 - **Skeleton** gray-100; **switch** gray-1000 when on, gray-500 when off.
 
+## Shell and surfaces
+
+- **Canvas and cards**: `SidebarInset` uses `bg-background-200`; standard pages sit in
+  `mx-auto max-w-[1200px]` with `bg-background-100` cards (`shadow-border`). Full-bleed canvases
+  (`/graph` and `/playground`) span edge to edge under the `h-14` sticky header
+  (`h-[calc(100svh-3.5rem)]`).
+- **Surface switcher**: `SurfaceSwitcher` (`Workspace` ↔ `Authority`) sits under the project
+  switcher in the sidebar header as a `background-200` segmented control with an elevated
+  `background-100` active pill (`shadow-border-small`); when the sidebar collapses to icons,
+  it is replaced by an icon entry in the menu.
+- **Header search (`⌘K`)**: the sticky `h-14` header (`bg-background-100/95` with a `gray-400`
+  bottom hairline) places a visible search button (`#cmd-trigger`, `⌘K` badge) next to the
+  status badge; clicking it or pressing `⌘K`/`Ctrl+K` opens the command menu with live concept
+  search.
+- **Deployment footer**: `ServiceFooter` at the foot of the sidebar displays the active host and
+  version, adding `"local only"` only when served on localhost without accounts or configured
+  remote (Tailscale) hosts.
+
 ## Focus
 
 Every interactive element shows the Geist focus ring on `:focus-visible`: a 2px gap in the
 page colour, then 2px of the focus colour (`--ds-focus-ring: 0 0 0 2px var(--ds-background-100),
-0 0 0 4px var(--ds-focus-color)`). Use the `focus-visible:focus-ring` utility; do not combine
-it with `ring-*` focus styles.
+0 0 0 4px var(--ds-focus-color)`). Use the `focus-visible:focus-ring` utility (including on
+dialog and sheet close buttons); do not combine it with `ring-*` focus styles.
 
 ## Iconography
 

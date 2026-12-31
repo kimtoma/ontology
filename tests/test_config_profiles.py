@@ -193,6 +193,7 @@ def test_unit_tests_never_see_the_developer_env():
                 "ONTOLOGY_ENV_FILE",
                 "ONTOLOGY_LANG",  # pinned to en by conftest
                 "ONTOLOGY_LLM_CACHE",  # pinned to off by conftest
+                "ONTOLOGY_CLI_CONFIG",  # a per-test file, so no saved login is read
             }
             and k != "ONTOLOGY_INTEGRATION"
         )

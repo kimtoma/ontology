@@ -8,6 +8,7 @@ imports the engine.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -1327,6 +1328,117 @@ def validate_model_profile(settings: Settings) -> list[str]:
             + ", ".join(CODEX_REASONING_EFFORTS)
         )
     return problems
+
+
+# --- remote CLI config (~/.config/ontology/cli.json, 0600) ---------------------------
+
+CLI_CONFIG_ENV = "ONTOLOGY_CLI_CONFIG"
+SERVER_ENV = "ONTOLOGY_SERVER"
+TOKEN_ENV = "ONTOLOGY_TOKEN"
+
+
+def cli_config_path() -> Path:
+    """Path of the remote CLI credentials file (``ONTOLOGY_CLI_CONFIG``, else
+    ``$XDG_CONFIG_HOME/ontology/cli.json``, else ``~/.config/ontology/cli.json``)."""
+    override = os.environ.get(CLI_CONFIG_ENV, "").strip()
+    if override:
+        return Path(override).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg:
+        return Path(xdg).expanduser() / "ontology" / "cli.json"
+    return Path.home() / ".config" / "ontology" / "cli.json"
+
+
+def normalize_server_url(raw: str) -> str:
+    """Validate and normalize a remote Ontology server base URL (http/https, no query/fragment)."""
+    value = raw.strip().rstrip("/")
+    if not value:
+        raise ValueError("server URL must not be empty")
+    try:
+        parts = urlsplit(value)
+        _ = parts.port  # raises ValueError on bad port
+    except ValueError as exc:
+        raise ValueError(f"server URL must be an http(s) base URL, got {raw!r}") from exc
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.netloc
+        or not parts.hostname
+        or parts.query
+        or parts.fragment
+    ):
+        raise ValueError(f"server URL must be an http(s) base URL, got {raw!r}")
+    return value
+
+
+@dataclass(frozen=True)
+class CliConfig:
+    """Saved remote CLI target (``~/.config/ontology/cli.json``)."""
+
+    server: str = ""
+    token: str = field(default="", repr=False)
+    project: str = ""
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.server)
+
+
+def load_cli_config(path: Path | None = None) -> CliConfig:
+    """Read the saved remote CLI config (empty :class:`CliConfig` when missing or unreadable)."""
+    target = path or cli_config_path()
+    try:
+        raw = target.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return CliConfig()
+    if not isinstance(data, dict):
+        return CliConfig()
+    server_raw = str(data.get("server") or "").strip()
+    if not server_raw:
+        return CliConfig()
+    try:
+        server = normalize_server_url(server_raw)
+    except ValueError:
+        return CliConfig()
+    token = str(data.get("token") or "").strip()
+    project = str(data.get("project") or "").strip()
+    if token:
+        _owner_only(target)
+    return CliConfig(server=server, token=token, project=project)
+
+
+def save_cli_config(
+    *,
+    server: str,
+    token: str = "",
+    project: str = "",
+    path: Path | None = None,
+) -> Path:
+    """Write ``{server, token, project}`` to ``cli.json`` with ``0600`` permissions."""
+    normalized = normalize_server_url(server)
+    target = path or cli_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "server": normalized,
+        "token": token.strip(),
+        "project": project.strip(),
+    }
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    _owner_only(target)
+    return target
+
+
+def clear_cli_config(path: Path | None = None) -> bool:
+    """Remove ``cli.json`` if present. Returns True when a file was removed."""
+    target = path or cli_config_path()
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 # Before anything reads ``ONTOLOGY_*`` from the environment (``load_env`` repeats it, and

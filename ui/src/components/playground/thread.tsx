@@ -225,8 +225,9 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
                         className={cn("field-sizing-content max-h-64 min-h-11 w-full resize-none rounded-2xl bg-transparent px-4 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground md:text-copy-14",
                                       // field-sizing sizes an empty box to its placeholder, and the service's
                                       // placeholder (longer than the default) wraps to a second line on a phone:
-                                      // an empty box is one fixed line instead, typing grows it as before
-                                      !input && "h-11 overflow-hidden")}
+                                      // an empty box is one fixed line instead (the placeholder ends in an
+                                      // ellipsis, never a clipped second line), typing grows it as before
+                                      !input && "h-11 overflow-hidden placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap")}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" || e.nativeEvent.isComposing) return
                           if (!e.shiftKey) {

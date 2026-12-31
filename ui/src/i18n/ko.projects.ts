@@ -55,8 +55,8 @@ export const koProjects: Record<keyof typeof enProjects, string> = {
   "projects.impact.decisions.other": "검토 결정 {n}개",
   "projects.impact.conversations.one": "플레이그라운드 대화 {n}개",
   "projects.impact.conversations.other": "플레이그라운드 대화 {n}개",
-  "projects.impact.evalItems.one": "평가 질문 {n}개",
-  "projects.impact.evalItems.other": "평가 질문 {n}개",
+  "projects.impact.evalItems.one": "평가 주장 {n}건",
+  "projects.impact.evalItems.other": "평가 주장 {n}건",
   "projects.impact.proposals.one": "에이전트 제안 {n}개",
   "projects.impact.proposals.other": "에이전트 제안 {n}개",
   "projects.impact.members.one": "멤버 {n}명",
@@ -120,5 +120,4 @@ export const koProjects: Record<keyof typeof enProjects, string> = {
   "cmd.projects": "프로젝트",
   "cmd.switchProject": "{name}(으)로 전환",
 
-  "connect.project.scope": "이 토큰은 '{name}' 프로젝트만 읽습니다.",
 }
