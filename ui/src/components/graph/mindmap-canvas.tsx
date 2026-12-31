@@ -2,6 +2,7 @@
    graph page like the Explore canvas (they share the Cytoscape chunk). It draws the rows
    lib/graph-mindmap.ts computes; opening, closing and selecting are decided by the page. */
 
+import { sealUri } from "@/lib/verified-seal"
 import cytoscape, { type Core, type ElementDefinition, type NodeSingular, type StylesheetJson } from "cytoscape"
 import dagre from "cytoscape-dagre"
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react"
@@ -46,8 +47,12 @@ function textWidth(text: string, weight: number): number {
 }
 const nodeWidth = (ele: NodeSingular) => {
   const bold = ele.hasClass("grp") || ele.hasClass("root")
-  return Math.ceil(textWidth(String(ele.data("label")), bold ? 600 : 400)) + 20
+  // a confirmed concept keeps room for its seal after the name
+  return Math.ceil(textWidth(String(ele.data("label")), bold ? 600 : 400)) + 20 + (ele.data("verified") ? SEAL_ROOM : 0)
 }
+/** width a node gains for the seal, and the seal's size */
+const SEAL_ROOM = 16
+const SEAL_SIZE = 14
 
 function stylesheet(theme: GeistTheme): StylesheetJson {
   const c = (n: Parameters<typeof geist>[1]) => geist(theme, n)
@@ -72,8 +77,18 @@ function stylesheet(theme: GeistTheme): StylesheetJson {
       color: c("gray-900"), "font-size": 11, height: 22,
     } },
     { selector: "node.more[?final]", style: { "border-style": "dotted" } },
+    // the seal at the right end of a confirmed concept's box (the name moves left to make room)
+    ...(["yes", "stale"] as const).map((state) => ({
+      selector: `node[verified = "${state}"]`, style: {
+        "background-image": sealUri(state, { blue: c("blue-700"), background: pal.background, gray: c("gray-700") }),
+        "background-width": SEAL_SIZE, "background-height": SEAL_SIZE, "background-position-x": "100%",
+        "background-position-y": "50%", "background-offset-x": -6, "background-image-opacity": 1,
+        "text-margin-x": -SEAL_ROOM / 2,
+      },
+    })),
+    // the open node: a heavy outline in the text colour (blue is kept for the confirmed seal)
     { selector: "node[?selected]", style: {
-      "background-color": c("blue-100"), "border-color": c("blue-700"), "border-width": 2.5, "font-weight": 600,
+      "background-color": c("gray-200"), "border-color": pal.text, "border-width": 2.5, "font-weight": 600,
     } },
     { selector: "node.hover", style: { "underlay-color": pal.text, "underlay-opacity": 0.08, "underlay-padding": 4 } },
     { selector: "edge", style: {

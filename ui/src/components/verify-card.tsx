@@ -3,6 +3,9 @@
    on, and keeps the claim as an evaluation item in one click. Shared by the Workbench
    (`/playground?mode=verify`) and the Authority surface (`/authority?tab=verify`). */
 
+import { EvidenceGroup, EvidenceStrip, Folded, SynthesisNote } from "@/components/evidence-basis"
+import { isConfirmed } from "@/lib/verified-seal"
+import { VerifiedBadge, VerifiedLine } from "@/components/verified-badge"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Check, ListPlus, Loader2, ShieldCheck } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
@@ -50,6 +53,14 @@ function Quote({ c }: { c: VerifyCitation }) {
           {t(c.verified ? "verify.quote.verified" : "verify.quote.unverified")}
         </span>
         {c.sha256 && <code className="font-mono tabular-nums" title={c.sha256}>{c.sha256.slice(0, 12)}</code>}
+        {/* who confirmed is named once, in the group heading: a row keeps the seal (its
+            tooltip says who), and the whole line only when it needs another look */}
+        {c.human_verified && (
+          <span className="inline-flex items-center gap-1" data-quote-confirmed={c.human_verified.stale ? "stale" : "yes"}>
+            <VerifiedBadge mark={c.human_verified} size="sm" />
+            {c.human_verified.stale && <VerifiedLine mark={c.human_verified} plain />}
+          </span>
+        )}
       </p>
     </li>
   )
@@ -165,6 +176,11 @@ export function VerifyCard({ initialStatement = "", autoRun = false, onStatement
       {r && !verify.isPending && (
         <div className="grid divide-y divide-gray-400 border-t border-gray-400" id="verify-result" data-verdict={r.verdict} aria-live="polite">
           <div className="grid gap-3 p-6">
+            {r.citations.length > 0 && (
+              <EvidenceStrip total={r.citations.length}
+                             confirmed={r.citations.filter((c) => isConfirmed(c.human_verified)).length}
+                             stance={r.verdict === "supported" ? "rests" : r.verdict === "contradicted" ? "against" : "unsupported"} />
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="inline-flex items-center gap-2 text-heading-20 text-gray-1000" id="verify-verdict">
                 <span aria-hidden className={cn("size-1.5 rounded-full", VERDICT_DOT[r.verdict] ?? "bg-gray-600")} />
@@ -180,13 +196,23 @@ export function VerifyCard({ initialStatement = "", autoRun = false, onStatement
             </div>
             <p className="text-copy-14 text-gray-1000">{checked}</p>
             {r.explanation && <p className="text-copy-14 text-gray-900" id="verify-explanation">{r.explanation}</p>}
+            {r.citations.length > 0 && <SynthesisNote />}
           </div>
 
           <div className="grid gap-4 p-6">
             <h3 className="text-label-13 font-medium text-gray-1000">{t("verify.quotes")}</h3>
-            {r.citations.length
-              ? <ul className="divide-y divide-gray-400" id="verify-quotes">{r.citations.map((c) => <Quote key={c.id} c={c} />)}</ul>
-              : <p className="text-copy-13 text-gray-900" id="verify-no-quotes">{t("verify.noQuotes")}</p>}
+            {r.citations.length ? (
+              <div className="grid gap-4" id="verify-quotes">
+                {(["confirmed", "model"] as const).map((kind) => {
+                  const rows = r.citations.filter((c) => isConfirmed(c.human_verified) === (kind === "confirmed"))
+                  return (
+                    <EvidenceGroup key={kind} kind={kind} count={rows.length} marks={rows.map((c) => c.human_verified)}>
+                      <Folded items={rows} className="divide-y divide-gray-400">{(c) => <Quote key={c.id} c={c} />}</Folded>
+                    </EvidenceGroup>
+                  )
+                })}
+              </div>
+            ) : <p className="text-copy-13 text-gray-900" id="verify-no-quotes">{t("verify.noQuotes")}</p>}
           </div>
 
           <div className="grid gap-4 p-6">

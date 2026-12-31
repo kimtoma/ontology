@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
@@ -127,6 +128,23 @@ class EmbedderCache:
             return self._value
 
 
+#: how much higher an element a person confirmed ranks in retrieval, as a share of its
+#: cosine (``ONTOLOGY_VERIFIED_BOOST``; 0 turns it off)
+DEFAULT_VERIFIED_BOOST = 0.05
+MAX_VERIFIED_BOOST = 0.5
+
+
+def verified_boost() -> float:
+    raw = os.environ.get("ONTOLOGY_VERIFIED_BOOST", "").strip()
+    if not raw:
+        return DEFAULT_VERIFIED_BOOST
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_VERIFIED_BOOST
+    return min(max(value, 0.0), MAX_VERIFIED_BOOST)
+
+
 class Playground:
     def __init__(
         self,
@@ -143,6 +161,8 @@ class Playground:
         self.model_for = model_for
         self.llm_factory = llm_factory
         self.embedder_factory = embedder_factory
+        #: whether a confirmation may name who made it (accounts on); the web app sets it
+        self.named: Callable[[], bool] = lambda: False
         self._indexes: dict[tuple[str, str], ElementIndex] = {}
         self._index_lock = threading.Lock()
         self._busy: set[tuple[str, str]] = set()
@@ -275,7 +295,40 @@ class Playground:
                 "embed_failed",
                 f"embedding the question failed: {type(exc).__name__}: {str(exc)[:300]}",
             ) from exc
-        return idx, idx.retrieve(vector or [], top_k=top_k)
+        boost = verified_boost()
+        confirmed: frozenset[str] = frozenset()
+        if boost > 0:
+            marks = self.marks(scope, idx.elements)
+            confirmed = frozenset(eid for eid, m in marks.items() if not m["stale"])
+        return idx, idx.retrieve(vector or [], top_k=top_k, confirmed=confirmed, boost=boost)
+
+    def marks(self, scope: Scope, elements: Any) -> dict[str, dict[str, Any]]:
+        """``{element id: human_verified}`` of the *elements* a person confirmed
+        (:mod:`ontology.ontology.verified`): a class-like element by its node, a relation
+        by its id, anything else that stands for one node by that node, and an evidence
+        quote by the document concept that lists it as its own evidence -- never by a Term
+        it was folded into (:meth:`~ontology.ontology.verified.VerifiedState.of_quote`)."""
+        from ontology.ontology import verified
+
+        try:
+            state = verified.load_state(self.view(scope.project_id), scope.model, scope.revision)
+            if not self.named():
+                state.names, state.experts, state.anonymous = {}, frozenset(), True
+        except Exception:  # noqa: BLE001 - the marks are extra: never fail an answer for them
+            logger.exception("playground: could not load the confirmations")
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for e in elements:
+            mark = state.of_local(e.id) or state.of("relation", e.id)
+            if mark is None and e.type == "evidence":
+                mark = state.of_quote(e.id)
+            elif mark is None and len(e.nodes) == 1 and e.type != "relation":
+                mark = state.of_local(e.nodes[0])
+            if mark is not None:
+                out[e.id] = {
+                    k: mark[k] for k in ("by", "by_name", "at", "expert", "stale", "agent_assisted")
+                }
+        return out
 
     # --- chat ---------------------------------------------------------------------------
 
@@ -328,11 +381,16 @@ class Playground:
         }
         idx, hits = await anyio.to_thread.run_sync(self.retrieve, scope, question, top_k)
         tokens = prompts.context_tokens(hits)
+        marks = await anyio.to_thread.run_sync(self.marks, scope, [h.element for h in hits])
+
+        def chip(e: Element) -> dict[str, Any]:
+            return {**e.chip(), "human_verified": marks[e.id]} if e.id in marks else e.chip()
+
         yield {
             "event": "retrieved",
             "data": {
                 "elements": [
-                    {"ref": t, **e.chip(), "score": h.score, "via": h.via}
+                    {"ref": t, **chip(e), "score": h.score, "via": h.via}
                     for (t, e), h in zip(tokens.items(), hits, strict=True)
                 ],
                 "index": {
@@ -344,7 +402,12 @@ class Playground:
                 "warnings": scope.warnings,
             },
         }
-        messages = prompts.chat_messages(question, hits, past)
+        weighed = (
+            frozenset(eid for eid, m in marks.items() if not m["stale"])
+            if verified_boost() > 0
+            else frozenset()
+        )
+        messages = prompts.chat_messages(question, hits, past, weighed)
         parts: list[str] = []
         try:
             async for text in llm.stream(messages):
@@ -384,6 +447,8 @@ class Playground:
             raise
         answer = "".join(parts).strip()
         cited, unknown = prompts.parse_citations(answer, tokens)
+        # who confirmed each cited element when the answer was written (kept with the message)
+        cited = {t: chip(tokens[t]) for t in cited}
         result = Answer(answer, hits, tokens, cited, unknown, llm.provider, llm.model)
         if persist:
 
@@ -403,7 +468,14 @@ class Playground:
                 return cid, mid
 
             result.conversation_id, result.message_id = await anyio.to_thread.run_sync(save)
-        yield {"event": "citations", "data": {"citations": cited, "unknown": unknown}}
+        yield {
+            "event": "citations",
+            "data": {
+                "citations": cited,
+                "unknown": unknown,
+                "no_basis": prompts.declines(answer),
+            },
+        }
         yield {
             "event": "done",
             "data": {

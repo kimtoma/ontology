@@ -5,7 +5,8 @@ import ForceGraph2D, { type ForceGraphMethods } from "react-force-graph-2d"
 
 import { applyForces } from "@/components/graph/forces"
 import { escapeHtml, type GraphCanvasProps, whenPlaced } from "@/components/graph/types"
-import { SANS_STACK } from "@/lib/geist-colors"
+import { geist, SANS_STACK } from "@/lib/geist-colors"
+import { drawSeal, sealState } from "@/lib/verified-seal"
 import { type GLink, type GNode, graphColors, linkEnds } from "@/lib/graph-data"
 
 type Methods = ForceGraphMethods<GNode, GLink>
@@ -22,6 +23,8 @@ export default function Graph2D({
   const data = useMemo(() => ({ nodes, links }), [nodes, links])
   const pal = graphColors(dark ? "dark" : "light")
   const { dim, link: linkBase, text } = pal
+  const theme = dark ? "dark" : "light"
+  const sealColors = { blue: geist(theme, "blue-700"), background: pal.background, gray: geist(theme, "gray-700") }
   const isOn = (id: string) => !active || active.has(id)
   const linkOn = (l: GLink) => { const [s, t] = linkEnds(l); return isOn(s) && isOn(t) }
 
@@ -70,6 +73,13 @@ export default function Graph2D({
           ctx.lineWidth = 1.6
           ctx.globalAlpha = isOn(n.id) ? 1 : 0.35
           ctx.stroke()
+          ctx.globalAlpha = 1
+        }
+        const seal = sealState(n.human_verified)
+        if (seal && n.x != null && n.y != null) {  // a person confirmed it: the seal at the top right
+          const r = Math.sqrt(n.val) * 3
+          ctx.globalAlpha = isOn(n.id) ? 1 : 0.35
+          drawSeal(ctx, n.x + r * 0.75, n.y - r * 0.75, Math.max(5, r * 0.9), seal, sealColors)
           ctx.globalAlpha = 1
         }
         const show = n.id === hoverId || n.id === selectedId || (active && selectedId ? active.has(n.id) : n.labelled && isOn(n.id))

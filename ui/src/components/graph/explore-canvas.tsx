@@ -2,6 +2,7 @@
    layouts. Lazy-loaded from the graph page, so the three libraries live in its chunk only.
    It draws the elements lib/graph-explore.ts computes; every decision is made there. */
 
+import { sealUri } from "@/lib/verified-seal"
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from "cytoscape"
 import dagre from "cytoscape-dagre"
 import fcose from "cytoscape-fcose"
@@ -74,6 +75,15 @@ function stylesheet(theme: GeistTheme): StylesheetJson {
       color: c("gray-900"), "text-valign": "center", "text-margin-y": 0, height: 22,
       width: (ele: cytoscape.NodeSingular) => String(ele.data("label")).length * 6.5 + 16, "font-size": 11, "text-outline-width": 0,
     } },
+    // a person confirmed it: the seal sits on the node's top right edge
+    ...(["yes", "stale"] as const).map((state) => ({
+      selector: `node[verified = "${state}"]`, style: {
+        "background-image": sealUri(state, { blue: c("blue-700"), background: pal.background, gray: c("gray-700") }),
+        "background-width": 15, "background-height": 15, "background-position-x": "100%", "background-position-y": "0%",
+        "background-offset-x": 6, "background-offset-y": -6, "background-clip": "none" as const,
+        "background-image-containment": "over" as const, "bounds-expansion": 8, "background-image-opacity": 1,
+      },
+    })),
     { selector: "node.hover, node:selected", style: { label: "data(name)", "z-index": 20 } },
     { selector: "node:selected", style: {
       "overlay-color": pal.text, "overlay-opacity": 0.12, "overlay-padding": 6,

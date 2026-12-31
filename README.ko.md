@@ -499,6 +499,55 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
 30 2 * * * cd /path/to/ontology && uv run onto build --resume && uv run onto apply
 ```
 
+### 사람이 확인한 지식
+
+사람이 확인한 것은 모델이 만든 것과 구분해서 모든 화면에 표시합니다. 이름 옆 파란 확인 배지와
+둘째 줄 `확인: <이름> · <날짜>`입니다(목록 행, 개념 시트, 그래프 노드, 검토 카드, 관계 칩,
+워크벤치 인용, 주장 검증, Agent API, MCP, CLI). 표시는 개념·용어·관계에 붙는 `human_verified`
+객체(`{by, by_name, at, expert, stale, origin, agent_assisted}`, 아무도 확인하지 않았으면
+`null`. `by`는 사람을 가리키는 불투명한 ID이고 `by_name`은 표시 이름이며, 로그인 주소는 담지
+않습니다)이며 신뢰 등급과는 별개입니다. 용어는 `table` 등급을 유지하면서 확인 표시도 가질 수 있습니다.
+
+- **표시가 생기는 경우.** 개념을 확정하는 검토 결정(적용된 뒤), 또는 개념·용어·관계의 명시적
+  **확인**(`onto ontology confirm <id>`, `POST /api/ontology/confirmations`, 권한
+  `review.decide`). 에이전트 제안은 사람이 수락하기 전에는 표시를 받지 않고, 수락하면
+  `agent_assisted`가 붙습니다.
+- **이력은 추가만 합니다.** 확인과 확인 취소는 각각 `confirmations` 표의 한 행입니다(누가,
+  언제, 리비전, 내용 지문). **확인 취소**도 행을 추가할 뿐 아무것도 지우지 않습니다. 명시적
+  확인과 검토 결정은 따로 관리하므로, 한쪽을 되돌려도 다른 사람의 표시는 남습니다. `POST`는
+  보고 있던 `revision`을 받아, 그 뒤 내용이 바뀌었으면 거절합니다(`409 changed_since_viewed`).
+  `GET /api/ontology/confirmations?kind=&id=`가 이력을 돌려줍니다.
+- **다시 확인 필요.** 확인할 때 확인한 내용의 지문(문서 개념은 이름과 근거 인용, 용어는 표와
+  컬럼, 관계는 양 끝·종류·인용)을 기록합니다. 이후 빌드에서 그 내용이 바뀌면 표시가 `stale`(회색 점선 배지, 파란색
+  없음)이 되고, 다시 확인할 때까지 확인된 것으로 세지 않습니다.
+- **가중치.** 워크벤치 검색은 확인된 요소를 `코사인 × (1 + ONTOLOGY_VERIFIED_BOOST)`로
+  순위를 매깁니다(표시되는 점수는 코사인 그대로이며, 검색에 걸리지 않은 요소를 끌어오지는
+  않습니다). 주장 검증은 사람이 확인한 인용을 먼저 놓고 판정 모델에 어떤 인용인지 알려,
+  인용이 엇갈리면 그쪽을 우선하게 합니다. 인용은 그것이 속한 문서 개념이나 관계가 확인됐을 때 확인된
+  것으로 치며, 그 개념이 합쳐진 용어의 확인으로는 치지 않습니다. `0`이면 둘 다 끕니다. 이때
+  검색, 프롬프트, 인용 순서는 가중치가 없을 때와 완전히 같고 표시만 함께 돌려줍니다. 답변 문장은 언제나 모델이
+  종합한 것입니다. UI는 근거에만 표시를 붙이고, 인용이 전부 확인됐고 답이 그 근거에 서 있는 경우에만
+  `확인된 근거 기반`이라고 말합니다. 답변이 근거가 없다고 말하는 경우(채팅 스트림과 저장된
+  메시지의 `no_basis`)와 주장 검증 판정이 `supported`가 아닌 경우는 제외합니다(API의 `evidence_basis: {total, confirmed, basis:
+  confirmed|mixed|model}`).
+- **기여자와 전문가.** `GET /api/contributors`(`onto ontology contributors`)는 사람별·영역별
+  (영역 = 소스) 유효한 확인 건수와, 영역별로 사람이 확인한 개념의 비율을 돌려줍니다. 한
+  영역에서 유효한 확인이 `20`건(프로젝트 설정, `PUT /api/contributors/threshold`)이면 *지정
+  가능*해지고, 소유자(`members.manage`)가 **거버넌스 › 멤버**에서 전문가로 지정합니다
+  (`PUT /api/contributors/experts`). 자동 승격은 없습니다. 건수는 프로젝트 멤버에게 보이고,
+  남이 뒤집은 확인 건수는 소유자에게만 보입니다. 계정 모드가 꺼져 있으면 이름과 전문가 없이
+  `사람 확인`으로만 표시합니다.
+- **답변 피드백.** 워크벤치 답변 아래 **맞음** / **틀림**. *맞음*은 신호로만 저장합니다.
+  *틀림*은 어느 인용 근거가 틀렸는지(또는 "근거는 맞는데 답이 틀렸습니다")를 고르게 하고 검토
+  항목을 만듭니다(`POST /api/playground/feedback`, 권한 `playground.ask`이므로 뷰어도 보낼 수
+  있습니다). 검토자는 **근거가 맞음(확인)**(고른 근거를 자기 이름으로 확인), **근거 수정**,
+  **근거 거절**(그 근거의 확인을 명시적 확인과 검토 결정 모두 취소) 중 하나로 답합니다.
+  요청에는 `conversation_id`, `message_id`와 고른 인용 요소의 ID만 담깁니다. 질문, 답변,
+  인용문은 서비스가 저장된 대화에서 읽으므로 검토자가 보낸 사람이 지어낸 글을 읽는 일은
+  없습니다. 보내는 사람이 그 답변을 읽을 수 있어야 하고, 한 사람이 한 답변에 한 번, 한 시간에
+  최대 30건까지 보낼 수 있습니다. 질문과 답변은 검토자와 보낸 사람만 읽고, 다른 멤버에게는
+  내용 없이 항목만 보입니다.
+
 ## 오프라인(폐쇄망) 설치
 
 인터넷이 없는 Linux x86_64 서버(glibc 2.28 이상: RHEL/Rocky 8+, Ubuntu 20.04+)용입니다.
@@ -825,6 +874,8 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `onto ontology publish [--expected N]` / `restore <rev>` | 가장 새 후보를 게시하거나(`--expected`는 검토한 후보 번호) 예전에 게시된 리비전을 다시 게시본으로 만듭니다. 둘 다 승인이 켜져 있고 소유자여야 합니다(`--as <email>`은 그 사용자에게 같은 규칙을 적용, 그냥 CLI는 `cli`로 동작). [게시 승인과 복원](#게시-승인과-복원) 참고. |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | 개념 목록·검색, 페이지 단위(온톨로지 페이지의 표). |
 | `onto ontology concept <id> [--revision R]` | 개념 하나: 정의, 동의어, 거절된 별칭, 정렬과 상태, 근거 인용, 검토 결정. |
+| `onto ontology confirm <id> [--relation] [--undo] [--note TEXT]` | 개념·용어 또는 (`--relation`, id는 `subject\|kind\|object`) 관계를 내 이름으로 확인합니다. `--undo`는 확인 취소. 이력에는 둘 다 남습니다. |
+| `onto ontology contributors` | 영역(소스)별로 누가 얼마나 확인했는지, 영역의 전문가, 전문가 기준 건수. |
 | `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | 그래프의 노드와 엣지(`--out`은 JSON을 파일로 저장). |
 | `onto review list [--category C] [--status pending\|decided\|all] [--page P] [--size N] [--json]` | 검토 대기 항목(제안, 관계, 미정렬, 동의어, 바뀐 소스)을 페이지 단위로 보여 줍니다. |
 | `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | 항목 하나에 대한 사람의 결정을 기록하거나 지웁니다(`ag:<id>`는 에이전트 제안, [외부 에이전트 연결](#외부-에이전트-연결) 참고). |
@@ -1176,6 +1227,7 @@ LLM 응답 캐시가 적용됩니다). 점수는 `scripts/eval_verify.py`와 같
 | `ONTOLOGY_UPLOAD_MAX_MB` | `200` | 웹 UI 요청당 업로드 한도. |
 | `ONTOLOGY_ENV_BACKUP_SECRETS` | 꺼짐 | `1`이면 `init`, `provider use`, 설정 페이지가 쓰는 `.env.bak-*` 백업에 비밀 값(키, 비밀번호, 토큰)을 그대로 남깁니다. 기본값은 `***`. |
 | `ONTOLOGY_GRAPH_MAX_NODES` | `1500` | 그래프 뷰가 받는 최대 노드 수(연결이 많은 노드를 남깁니다). |
+| `ONTOLOGY_VERIFIED_BOOST` | `0.05` | 사람이 확인한 것의 추가 가중치. 워크벤치 검색은 확인된 요소를 `코사인 × (1 + boost)`로 순위를 매기고, 주장 검증은 사람이 확인한 인용을 우선합니다. `0`이면 끕니다. 최대 `0.5`. |
 | `ONTOLOGY_DEBUG` | `0` | `1`이면 예상하지 못한 CLI 오류의 전체 트레이스백을 출력합니다. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | 벡터 테이블 설정을 감싸는 Postgres 권고 잠금(advisory lock)의 최대 대기 시간. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | SQLite 저장소 잠금의 최대 총 대기 시간. |

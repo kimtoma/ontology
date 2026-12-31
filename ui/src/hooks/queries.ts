@@ -42,6 +42,8 @@ export const keys = {
   get publish() { return [...scope(), "publish"] as const },
   get revisions() { return [...scope(), "revisions"] as const },
   get trust() { return [...scope(), "trust"] as const },
+  get contributors() { return [...scope(), "contributors"] as const },
+  confirmations: (kind: string, id: string) => [...scope(), "confirmations", kind, id] as const,
   get diffAll() { return [...scope(), "diff"] as const },
   diff: (from: number | null | undefined, to: number | null | undefined) =>
     [...scope(), "diff", from ?? null, to ?? null] as const,
@@ -77,9 +79,10 @@ export function invalidateAfterPublish(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: keys.projects })
 }
 
-/** After a decision: the inbox, its badge and the concept details that show decisions. */
+/** After a decision: the inbox, its badge, the concept details that show decisions and the
+    contribution figures. */
 export function invalidateAfterDecision(qc: QueryClient) {
-  for (const key of [keys.pendingCount, keys.conceptAll]) {
+  for (const key of [keys.pendingCount, keys.conceptAll, keys.contributors]) {
     qc.invalidateQueries({ queryKey: key })
   }
 }
@@ -143,6 +146,22 @@ export const usePublishState = (enabled: boolean) =>
 export const useSamples = () => {
   const locked = useLocked()
   return useQuery({ queryKey: keys.samples, queryFn: api.samples, enabled: !locked })
+}
+
+/** `GET /contributors`: the one source of the contributor card, the Members table and the
+    Overview panel. */
+export const useContributors = (enabled = true) => {
+  const locked = useLocked()
+  return useQuery({ queryKey: keys.contributors, queryFn: api.contributors, retry: retryServerErrors,
+                    staleTime: 15_000, enabled: enabled && !locked })
+}
+
+/** After confirming or taking a confirmation back: every view that shows the mark. */
+export function invalidateAfterConfirmation(qc: QueryClient) {
+  for (const key of [keys.conceptsAll, keys.conceptAll, keys.graph, keys.trust, keys.contributors, keys.review,
+                     [...keys.scope, "confirmations"]]) {
+    qc.invalidateQueries({ queryKey: key })
+  }
 }
 
 export { retryServerErrors }

@@ -300,9 +300,15 @@ def test_supported_and_contradicted_return_the_stored_quotes():
         "page": 2,
         "verified": True,
         "status": "model_unverified",
+        "human_verified": None,
     }
     assert out["concepts"] == [
-        {"id": "concept-term", "label": "계약기간", "status": "model_unverified"}
+        {
+            "id": "concept-term",
+            "label": "계약기간",
+            "status": "model_unverified",
+            "human_verified": None,
+        }
     ]
     assert out["basis"] == NOT_STALE and out["revision"] == 1
     assert out["prompt_version"] == prompts.VERIFY_PROMPT_VERSION
@@ -327,6 +333,7 @@ def test_a_table_qualified_label_comes_with_a_display_name():
             "label": raw,
             "display_name": "계약기간",
             "status": "model_unverified",
+            "human_verified": None,
         }
     ]
     assert out["citations"][0]["concept"] == raw
@@ -535,7 +542,7 @@ def test_agent_tool_verify_claim_over_mcp_and_rest(svc):
     assert cite["quote"] == "계약은 고객과 맺는 약정" and cite["document"] == "계약관리규정"
     assert cite["sha256"] == "ab" * 32 and cite["verified"] is True
     assert cite["status"] in ("table", "model_verified", "confirmed", "model_unverified")
-    assert {"id", "label", "status"} == set(data["concepts"][0])
+    assert {"id", "label", "status", "human_verified"} == set(data["concepts"][0])
     assert data["citations"][0]["id"] == "E1" and len(llm.calls) == 1
     rest = c.post(f"{REST}/verify", json={"statement": CLAIM, "revision": 1}, headers=_auth(token))
     assert rest.status_code == 200 and rest.json()["verdict"] == "supported"

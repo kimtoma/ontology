@@ -17,6 +17,8 @@ import { cn } from "@/lib/utils"
 import { useCan } from "@/lib/auth"
 import { useArchived } from "@/lib/project"
 import { AgentReviewCard } from "@/components/review-card-agent"
+import { FeedbackReviewCard } from "@/components/review-card-feedback"
+import { VerifiedBadge } from "@/components/verified-badge"
 
 export function DecisionBadge({ decision }: { decision: Decision }) {
   const t = useT()
@@ -93,6 +95,7 @@ export interface ReviewCardProps {
     have their own card). */
 export const ReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function ReviewCard(props, ref) {
   if (props.item.category === "agent" && props.item.proposal) return <AgentReviewCard ref={ref} {...props} />
+  if (props.item.category === "feedback" && props.item.feedback) return <FeedbackReviewCard ref={ref} {...props} />
   return <ConceptReviewCard ref={ref} {...props} />
 })
 
@@ -120,6 +123,7 @@ const ConceptReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function Co
         <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
           {item.category === "aliases" && item.term ? t("review.alias", { alias: item.alias ?? "", term: item.term.name }) : name}
         </span>
+        {item.category !== "aliases" && <VerifiedBadge mark={item.concept?.human_verified} />}
         {item.concept && item.category !== "aliases" && (
           <Badge variant="outline" className="font-normal">{CKIND_LABEL[item.concept.kind] ?? item.concept.kind}</Badge>
         )}
@@ -128,12 +132,16 @@ const ConceptReviewCard = forwardRef<HTMLLIElement, ReviewCardProps>(function Co
         )}
         {item.new && <Badge className="font-normal" data-new>{t("review.new")}</Badge>}
         {isAlignment(item) && item.relation && <RelationChip relation={item.relation} term={item.term?.name} />}
+        {isAlignment(item) && <VerifiedBadge mark={item.term?.human_verified} size="sm" />}
         {item.confidence != null && (
           <span className="text-xs text-muted-foreground tabular-nums">{t("review.confidence", { n: item.confidence.toFixed(2) })}</span>
         )}
       </div>
       {item.concept?.definition && item.category !== "aliases" && (
         <p className={cn("text-sm text-muted-foreground", compact && "line-clamp-1")}>{item.concept.definition}</p>
+      )}
+      {!compact && isAlignment(item) && item.term?.human_verified && !item.term.human_verified.stale && (
+        <p className="text-xs text-muted-foreground" data-term-confirmed>{t("review.termConfirmed", { term: item.term.name })}</p>
       )}
       {item.category === "stale_sources" && item.source && (
         <p className="text-sm" data-reasons>{t("review.source.reasons", { list: freshnessText(item.source) })}</p>

@@ -214,10 +214,15 @@ describe("playground page", () => {
     const answer = await screen.findByText(/약정입니다/)
     const bubble = answer.closest("[data-role=assistant]") as HTMLElement
     await waitFor(() => expect(within(bubble).getAllByRole("button", { name: /계약관리규정/ }).length).toBeGreaterThan(0))
-    // the answer comes first: its sources are folded under it
-    const sources = bubble.querySelector("[data-sources]") as HTMLDetailsElement
-    expect(sources.open).toBe(false)
-    expect(within(sources).getByText("2 sources")).toBeInTheDocument()
+    // the answer comes first; its evidence follows in the open: nobody confirmed these, so
+    // they are the model's, and the strip above the answer says so
+    const sources = bubble.querySelector("[data-sources]") as HTMLElement
+    expect(sources.querySelector("[data-evidence-group=model]")).toHaveAttribute("data-count", "2")
+    expect(sources.querySelector("[data-evidence-group=confirmed]")).toBeNull()
+    expect(bubble.querySelector("[data-evidence-basis]")).toHaveAttribute("data-evidence-basis", "model")
+    expect(within(bubble).getByText(/model's synthesis/)).toBeInTheDocument()
+    // what the search retrieved besides stays folded
+    expect((sources.querySelector("[data-retrieved-fold]") as HTMLDetailsElement | null)?.open ?? false).toBe(false)
     const body = JSON.parse(String(calls.find((c) => c.path === "/playground/chat")!.init!.body))
     expect(body).toEqual({ question: "계약이란?", conversation_id: null })
     // a source opens beside the answer, in the side panel: nothing covers the conversation

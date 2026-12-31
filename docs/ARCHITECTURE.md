@@ -620,6 +620,72 @@ login header).
   read once). The computation runs outside the cache lock, one at a time: a caller that
   arrives meanwhile waits for it and shares its result.
 
+### Human confirmations (`ontology/verified.py`, `store/confirmations.py`, `web/verified_api.py`)
+
+`VerifiedState` answers "did a person confirm this, and does it still hold" for one revision.
+A subject is confirmed on two independent tracks, read from its whole history
+(`store.confirmations.tracks`): the *explicit* track (rows with `origin: explicit`; it holds
+while its last row is a `confirm`) and the *decision* track (an applied review decision that
+confirms it, `applied_revision <= revision`; the `origin: decision`/`backfill` row is written
+when the decision is made, the mark shows from the apply that carries it). A row of one track
+never changes the other: an explicit confirmation survives another person's review decision
+and its undo, and taking an explicit confirmation back leaves a decision's mark. Only a
+`revoke` with `origin: feedback` (a reviewer found the evidence wrong) takes back whatever
+stands, the decision's mark included; such a concept also leaves the `confirmed` trust status
+(`trust.load_confirmed`). When both tracks hold, the mark shown is the one that is not stale,
+then the newer. Staleness is judged per track against that track's own confirm row. The mark
+is computed on read, like the trust tier, and is independent of it. `fingerprint()` hashes what was confirmed
+(a document concept: name and evidence quotes; a Term: its tables and columns; a relation: its ends, kind and quotes); a different fingerprint in the
+revision being read makes the mark `stale`, which every consumer treats as not confirmed.
+`backfill()` writes one `origin: backfill` row per existing confirming decision the first time
+a project's contributors are read, so the history is complete for decisions made before v27;
+the rows and the done flag (`store_meta`) are one write transaction
+(`Confirmations.backfill_rows`), so two workers cannot both copy and a failure writes nothing.
+`contributors()` derives per-person and per-area counts from the history, per track: a
+*standing* confirmation is a subject on which that person's confirm stands on either track (a
+subject can count for the person who pressed Confirm and for the reviewer whose decision
+confirms it); *overturned* counts the confirmations somebody else took back.
+
+A Term's confirmation covers its tables and columns only. An evidence quote is marked by the
+document concept or the relation that lists it as its own evidence (`VerifiedState.of_quote`), never by the
+Term the concept was folded into, so a changed quote always makes its mark stale.
+
+People are returned by an opaque id (`person_key`: the account id, else a hash of the sign-in
+name) and a display name (the account's name, else the part of the address before `@`). The
+sign-in address itself (`email`) is only in answers to callers with `members.manage`, and
+`by` of a `revoke` row in the history likewise. Actors that are not a person (`local`, `cli`)
+are counted in the totals and never listed.
+
+Routes (all project routes, clearance-gated): `GET/POST/DELETE /ontology/confirmations`
+(`project.read` / `review.decide`), `GET /contributors` (`project.read`; `overturned` only with
+`members.manage`), `PUT /contributors/experts` and `PUT /contributors/threshold`
+(`members.manage`; a designation needs `threshold` standing confirmations in the area, else
+`409 not_eligible`), `POST /playground/feedback` (`playground.ask`). `POST
+/ontology/confirmations` takes the `revision` the caller was reading and answers `409
+changed_since_viewed` when the subject is not the same in the newest one; `DELETE` takes back
+the explicit confirmation that stands and answers `409 decided_in_review` only when a decision
+is all that confirms the subject. Audit actions:
+`confirmation.confirm`, `confirmation.revoke`, `expert.designate`, `expert.remove`,
+`expert.threshold`, `playground.feedback`. A `wrong` feedback is the review category
+`feedback` (item id `fb:<id>`): `reject` (the evidence is right) closes it as `dismissed` and
+records an explicit confirmation of each picked element by the decider, `accept` (the evidence
+is wrong) closes it as `resolved` and writes a `feedback` revoke for each picked element that
+is confirmed on either track. The feedback request only names a stored answer
+(`conversation_id`, `message_id`) the caller can read and the ids of elements that answer
+cited: the question, the answer and the quotes shown to reviewers are read from the
+conversation and the model, never from the request (`404 unknown_answer`, `400 not_cited`).
+One verdict per person and answer (a repeat returns the first), at most 30 an hour per person
+(`429 rate_limited`). The question and the answer of a feedback item are returned to callers
+with `review.decide` and to the sender; other members get the item with `redacted: true`. With accounts
+off, marks carry no `by`/`by_name`/`expert`.
+
+Weighting: `ElementIndex.search(..., confirmed, boost)` orders by `cosine × (1 + boost)` for
+confirmed ids among the retrieved candidates and reports the plain cosine;
+`verify.retrieve(..., marks)` sorts confirmed quotes first and `check_claim` appends
+`VERIFY_CONFIRMED_NOTE` to the judge prompt. Both prompts are byte-identical to before when no
+retrieved element is confirmed or `ONTOLOGY_VERIFIED_BOOST=0`, so the recorded sample answers
+(`samples_data/llm_replay`) stay valid.
+
 ### Playground (`ontology/playground`)
 
 The scope is always the latest snapshot. The retrieval index (`elements.py`, `index.py`)
@@ -746,6 +812,7 @@ the latest state.
 | `term_alias_additions`, `term_refresh_pending` | Synonyms Ontology added to Terms (with `source_id`, the documents source whose alignment added them, since v3; NULL on older rows), and Terms awaiting a refresh. `source rm` of a documents source removes that source's additions from the upstream Terms first. |
 | `ontology_snapshots` | One row per revision of a project (surrogate `id`, per-project `revision`): the run, sources, counts and the full model JSON. |
 | `review_decisions` | A person's decision per review subject (alignment, alias, concept), who made it, and the revision that first reflected it (`applied_revision`). |
+| `confirmations`, `area_experts`, `answer_feedback` | Schema v27 (no foreign keys, like `audit_log`; removed with the project by `PROJECT_DELETE_TABLES`). `confirmations` is append-only: one row per `confirm` or `revoke` of a `concept`, `term` or `relation` (`subject_key` = concept id, Term id, or `subject\|kind\|object`), with `origin` (`explicit`, `decision`, `backfill`, and `feedback` for a revoke that takes back every standing confirmation), `actor`/`user_id`, `at`, `revision`, the content `fingerprint`, `area` (the source) and `agent_assisted`. `area_experts`: who an owner designated per area. `answer_feedback`: a reader's `right`/`wrong` on a Workbench answer with the evidence picked, `status` `noted` (right), `pending`, `resolved`, `dismissed`. The expert threshold and the "decisions backfilled" flag are `store_meta` keys per project. |
 | `playground_index`, `playground_index_meta` | The element vectors and the snapshot they were built from. |
 | `playground_conversations`, `playground_messages` | Stored chats, keyed by project. |
 | `eval_items`, `eval_runs`, `eval_results` (v18) | The evaluation set of a project (labelled claims: `claim` <= 500 characters, `expected`, `note`, unique per project and claim), its batch runs (`revision`, `status` `running`/`succeeded`/`failed`/`cancelled`, `done`/`total`, `error`, `metrics_json`; at most one `running` per project) and per-claim results (`claim` copied, `verdict`, `reason`, `citations_json`, `fabricated`, `ms`). |

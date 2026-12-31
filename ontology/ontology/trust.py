@@ -52,10 +52,22 @@ def confirmed_locals(decisions: Iterable[Any], revision: int | None) -> frozense
 
 
 def load_confirmed(project: Any, revision: int | None) -> frozenset[str]:
-    """:func:`confirmed_locals` over the stored decisions of *project* (a project view)."""
+    """:func:`confirmed_locals` over the stored decisions of *project* (a project view),
+    less the concepts whose confirmation a reviewer took back since (answer feedback:
+    :meth:`ontology.ontology.verified.VerifiedState.withdrawn`)."""
     decisions = project.decisions()
     rows = [d for kind in ("alignment", "concept", "definition") for d in decisions.list(kind)]
-    return confirmed_locals(rows, revision)
+    found = confirmed_locals(rows, revision)
+    history = getattr(project, "confirmations", None)
+    if not found or history is None:
+        return found
+    from ontology.ontology import verified
+
+    taken_back = [r for r in history().all() if r.origin == "feedback" or r.subject_key in found]
+    if not any(r.origin == "feedback" for r in taken_back):
+        return found
+    state = verified.VerifiedState(None, decisions=rows, revision=revision, rows=taken_back)  # type: ignore[arg-type]
+    return found - state.withdrawn()
 
 
 def grounds(model: MergedOntology, local: str) -> list[str]:

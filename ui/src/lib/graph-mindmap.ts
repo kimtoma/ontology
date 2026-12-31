@@ -2,6 +2,7 @@
    which branches are open, the rows both the canvas and the indented tree draw, and the search
    that reveals a concept. Pure (no Cytoscape import): the tests and the page share it. */
 
+import { sealState, type SealState } from "@/lib/verified-seal"
 import type { MindGroup, MindTreeNode } from "@/lib/api"
 import { t } from "@/i18n"
 
@@ -154,6 +155,8 @@ export interface MindNodeData {
   of?: string
   /** reading order: the layout keeps siblings in it */
   idx: number
+  /** a person confirmed the concept (yes) or the confirmation needs another look (stale) */
+  verified?: SealState
 }
 export interface MindElement {
   group: "nodes" | "edges"
@@ -193,6 +196,7 @@ export function mindElements(rows: MindRow[], opts: MindElementOptions): MindEle
         // a branch says how many concepts it holds; a closed one points where it opens
         label: branch ? `${shorten(name)} · ${n.count}${r.open ? "" : " ▸"}` : shorten(name),
         ...(n.ref ? { ref: n.ref } : {}),
+        ...(n.ref && sealState(n.human_verified) ? { verified: sealState(n.human_verified) } : {}),
         ...(n.ref && n.ref === opts.selectedRef ? { selected: true } : {}),
       } })
     }

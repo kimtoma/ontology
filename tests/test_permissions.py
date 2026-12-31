@@ -178,6 +178,23 @@ ROUTES = [
     ("POST", f"{BETA}/review/df:c1/draft", None, "review.decide"),
     ("POST", f"{BETA}/review/ag:prop_x/decision", {"decision": "accept"}, "review.decide"),
     ("DELETE", f"{BETA}/review/ag:prop_x/decision", None, "review.decide"),
+    ("GET", f"{BETA}/ontology/confirmations?kind=term&id=term-x", None, "project.read"),
+    ("POST", f"{BETA}/ontology/confirmations", {"kind": "term", "id": "term-x"}, "review.decide"),
+    ("DELETE", f"{BETA}/ontology/confirmations?kind=term&id=term-x", None, "review.decide"),
+    ("GET", f"{BETA}/contributors", None, "project.read"),
+    (
+        "PUT",
+        f"{BETA}/contributors/experts",
+        {"area": "docs", "actor": "nobody@example.com", "expert": False},
+        "members.manage",
+    ),
+    ("PUT", f"{BETA}/contributors/threshold", {"value": 20}, "members.manage"),
+    (
+        "POST",
+        f"{BETA}/playground/feedback",
+        {"verdict": "right", "conversation_id": "none", "message_id": "1"},
+        "playground.ask",
+    ),
     ("POST", f"{BETA}/runs", {"kind": "apply"}, "review.apply"),
     (
         "POST",
@@ -527,6 +544,140 @@ def test_token_lives_on_its_creators_access(env):
 
 
 # --- management -----------------------------------------------------------------------------
+
+
+def test_experts_are_designated_by_owners_once_eligible(env):
+    from ontology.store.confirmations import Confirmation
+
+    owner = env.client("owner@example.com", role="owner")
+    reviewer = env.client("reviewer@example.com", role="reviewer")
+    viewer = env.client("viewer@example.com", role="viewer")
+    env.accounts.set_name(env.users["reviewer@example.com"].id, "김하늘")
+    conf = env.beta.confirmations()
+    for i in range(2):
+        conf.record(
+            Confirmation("concept", f"concept-{i}", actor="reviewer@example.com", area="docs")
+        )
+    conf.record(Confirmation("concept", "concept-9", actor="reviewer@example.com", area="docs"))
+    conf.record(Confirmation("concept", "concept-9", action="revoke", actor="owner@example.com"))
+
+    want = {"area": "docs", "actor": "Reviewer@example.com", "expert": True}
+    early = owner.put(f"{BETA}/contributors/experts", json=want)
+    assert early.status_code == 409, early.text
+    assert (early.json()["error"], early.json()["threshold"], early.json()["count"]) == (
+        "not_eligible",
+        20,
+        2,
+    )
+    assert reviewer.put(f"{BETA}/contributors/threshold", json={"value": 2}).status_code == 403
+    assert owner.put(f"{BETA}/contributors/threshold", json={"value": 2}).status_code == 200
+    assert reviewer.put(f"{BETA}/contributors/experts", json=want).status_code == 403
+    done = owner.put(f"{BETA}/contributors/experts", json=want)
+    assert done.status_code == 200, done.text
+    [person] = done.json()["people"]
+    rid = env.users["reviewer@example.com"].id  # people go by account id, not by address
+    assert (person["actor"], person["name"], person["expert"], person["total"]) == (
+        rid,
+        "김하늘",
+        True,
+        2,
+    )
+    assert person["email"] == "reviewer@example.com"  # the owner reads the member list
+    assert person["areas"] == [{"area": "docs", "count": 2, "eligible": True, "expert": True}]
+    # the overturned figure is for owners; members see the counts
+    assert person["overturned"] == 1 and done.json()["can_manage"] is True
+    seen = viewer.get(f"{BETA}/contributors").json()
+    assert seen["can_manage"] is False and "overturned" not in seen["people"][0]
+    assert seen["people"][0]["total"] == 2 and seen["areas"][0]["experts"] == [rid]
+    # finding 11: a member who may not read the member list gets no address anywhere
+    assert "example.com" not in viewer.get(f"{BETA}/contributors").text
+    assert "example.com" not in reviewer.get(f"{BETA}/contributors").text
+    # and not who took a confirmation back
+    params = {"kind": "concept", "id": "concept-9"}
+    for who in (viewer, reviewer):
+        body = who.get(f"{BETA}/ontology/confirmations", params=params)
+        assert "example.com" not in body.text
+        revoke, confirm = body.json()["history"]
+        assert (revoke["action"], revoke["by"], revoke["by_name"]) == ("revoke", None, None)
+        assert (confirm["by"], confirm["by_name"]) == (rid, "김하늘")
+    revoke = owner.get(f"{BETA}/ontology/confirmations", params=params).json()["history"][0]
+    assert revoke["email"] == "owner@example.com" and revoke["by_name"] == "owner"
+    # an expert is designated by that id too
+    by_id = owner.put(f"{BETA}/contributors/experts", json={**want, "actor": rid})
+    assert by_id.status_code == 200 and by_id.json()["people"][0]["expert"] is True
+    actions = [e["action"] for e in owner.get(f"{API}/audit?project=beta").json()["entries"]]
+    assert "expert.designate" in actions and "expert.threshold" in actions
+    off = owner.put(f"{BETA}/contributors/experts", json={**want, "expert": False})
+    assert off.json()["people"][0]["expert"] is False
+
+
+def _stored_answer(env, email):
+    """A private Workbench answer of *email* in beta: ``{conversation_id, message_id}``."""
+    from ontology.playground.store import PlaygroundStore
+
+    pg = PlaygroundStore(env.beta)
+    pg.owner = (env.users[email].id, email)
+    cid = pg.create_conversation("scope", "t")
+    pg.add_message(cid, "user", "내 급여 계약 조건은?")
+    mid = pg.add_message(cid, "assistant", "비공개 답변", citations={})
+    return {"conversation_id": cid, "message_id": str(mid)}
+
+
+def test_feedback_is_open_to_viewers_and_confirming_is_not(env):
+    viewer = env.client("viewer@example.com", role="viewer")
+    where = _stored_answer(env, "viewer@example.com")
+    sent = viewer.post(f"{BETA}/playground/feedback", json={"verdict": "wrong", **where})
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["review_item"].startswith("fb:")
+    refused = viewer.post(f"{BETA}/ontology/confirmations", json={"kind": "term", "id": "term-x"})
+    assert refused.status_code == 403 and refused.json()["permission"] == "review.decide"
+    assert (
+        viewer.post(
+            f"{BETA}/review/{sent.json()['review_item']}/decision", json={"decision": "accept"}
+        ).status_code
+        == 403
+    )
+
+
+def test_feedback_is_about_an_answer_the_sender_can_read(env):
+    """Findings 4 and 9: nobody sends a verdict on somebody else's private answer, and
+    the question and the answer in the review item go to reviewers and the sender only."""
+    viewer = env.client("viewer@example.com", role="viewer")
+    other = env.client("other@example.com", role="viewer")
+    reviewer = env.client("reviewer@example.com", role="reviewer")
+    env.accounts.set_name(env.users["viewer@example.com"].id, "이도윤")
+    where = _stored_answer(env, "viewer@example.com")
+    stolen = other.post(f"{BETA}/playground/feedback", json={"verdict": "wrong", **where})
+    assert stolen.status_code == 404 and stolen.json()["error"] == "unknown_answer"
+    sent = viewer.post(
+        f"{BETA}/playground/feedback", json={"verdict": "wrong", **where, "note": "틀렸어요"}
+    )
+    assert sent.status_code == 201, sent.text
+
+    def item(c):
+        [found] = c.get(f"{BETA}/review?category=feedback").json()["items"]
+        return found
+
+    seen = item(other)  # may list the inbox, is neither a reviewer nor the sender
+    assert seen["feedback"]["redacted"] is True and seen["rationale"] == ""
+    assert (seen["feedback"]["question"], seen["feedback"]["answer"]) == ("", "")
+    assert seen["feedback"]["created_by"] == ""
+    assert "급여" not in other.get(f"{BETA}/review?category=feedback").text
+    mine = item(viewer)
+    assert (
+        mine["feedback"]["mine"] is True and mine["feedback"]["question"] == "내 급여 계약 조건은?"
+    )
+    read = item(reviewer)
+    assert read["feedback"]["redacted"] is False and read["feedback"]["answer"] == "비공개 답변"
+    # the sender by name, never by address
+    assert read["feedback"]["created_by"] == "이도윤" and read["rationale"] == "틀렸어요"
+    assert "viewer@example.com" not in reviewer.get(f"{BETA}/review?category=feedback").text
+    # once shared with the project, a member's verdict on it is taken
+    from ontology.playground.store import PlaygroundStore
+
+    PlaygroundStore(env.beta).update_conversation(where["conversation_id"], visibility="project")
+    shared = other.post(f"{BETA}/playground/feedback", json={"verdict": "right", **where})
+    assert shared.status_code == 201, shared.text
 
 
 def test_only_admins_create_accounts_through_members(env):

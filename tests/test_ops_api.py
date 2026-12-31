@@ -55,7 +55,12 @@ def test_review_lists_every_category_with_stable_ids(api):
     ids = {i["id"]: i for i in body["items"]}
     proposal = ids[f"al:{rows['수납'].concept_id}"]
     assert proposal["category"] == "proposals" and proposal["relation"] == "same"
-    assert proposal["term"] == {"id": "t-customer", "node": "term-t-customer", "name": "Customer"}
+    assert proposal["term"] == {
+        "id": "t-customer",
+        "node": "term-t-customer",
+        "name": "Customer",
+        "human_verified": None,
+    }
     assert proposal["concept"]["name"] == "수납" and proposal["concept"]["source"] == "hanbit-docs"
     assert proposal["reason"] and proposal["suggested_action"] == "accept"
     assert proposal["decision"] is None and proposal["evidence"]

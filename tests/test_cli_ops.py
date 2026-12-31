@@ -1239,3 +1239,49 @@ def test_a_qualified_concept_name_is_printed_plain_and_kept_in_json(isolated_env
     out = _ok(["ontology", "concepts"]).output
     assert "Contract" in out and "ontology_src_" not in out
     assert json.loads(_ok(["ontology", "concepts", "--json"]).stdout)["items"][0]["name"] == raw
+
+
+def test_ontology_confirm_marks_shows_and_takes_back(two_revisions):
+    """`onto ontology confirm`: a Term a person confirmed shows who in the list, in the
+    concept and in the contributors, and `--undo` takes it back (history stays)."""
+    before = json.loads(_ok(["ontology", "concept", "term-t-customer", "--json"]).output)
+    assert before["human_verified"] is None
+    assert "confirmed by a person: -" in _ok(["ontology", "concept", "term-t-customer"]).output
+    assert _ok(["ontology", "confirm", "term-t-customer", "--note", "checked"]).output.strip() == (
+        "Term term-t-customer: confirmed"
+    )
+    mark = json.loads(_ok(["ontology", "concept", "term-t-customer", "--json"]).output)[
+        "human_verified"
+    ]
+    assert mark["stale"] is False and mark["expert"] is False and mark["origin"] == "explicit"
+    out = _ok(["ontology", "concept", "term-t-customer"]).output
+    assert re.search(r"confirmed by a person: \S.*, \d{4}-\d\d-\d\d", out)
+    listing = _ok(["ontology", "concepts", "-q", "customer"]).output
+    assert "CONFIRMED" in listing.splitlines()[0]
+    rows = json.loads(_ok(["ontology", "concepts", "--json", "-q", "customer"]).output)["items"]
+    assert next(r for r in rows if r["id"] == "term-t-customer")["human_verified"]
+    people = json.loads(_ok(["ontology", "contributors", "--json"]).output)
+    # the Term confirmed here and the alignment decision the fixture accepted and applied
+    assert people["total"] == 2 and people["threshold"] == 20
+    assert "confirmed: 2" in _ok(["ontology", "contributors"]).output
+    again = json.loads(_ok(["ontology", "confirm", "term-t-customer", "--undo", "--json"]).output)
+    assert again["human_verified"] is None
+    after = json.loads(_ok(["ontology", "concept", "term-t-customer", "--json"]).output)
+    assert after["human_verified"] is None
+    missing = runner.invoke(app, ["ontology", "confirm", "term-nope"])
+    assert missing.exit_code == 1 and "unknown" in missing.output
+    twice = runner.invoke(app, ["ontology", "confirm", "term-t-customer", "--undo"])
+    assert twice.exit_code == 1 and "not_confirmed" in twice.output
+
+
+def test_ontology_confirm_speaks_korean(two_revisions, monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_LANG", "ko")
+    assert _ok(["ontology", "confirm", "term-t-customer"]).output.strip() == (
+        "용어 term-t-customer: 확인했습니다"
+    )
+    out = _ok(["ontology", "concept", "term-t-customer"]).output
+    assert re.search(r"사람이 확인: 확인됨, \d{4}-\d\d-\d\d", out)
+    assert "확인됨: " in _ok(["ontology", "contributors"]).output
+    assert _ok(["ontology", "confirm", "term-t-customer", "--undo"]).output.strip() == (
+        "용어 term-t-customer: 확인을 취소했습니다"
+    )

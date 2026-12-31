@@ -53,6 +53,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.background import BackgroundTask
 
 from ontology import model_route, publishing
+from ontology.playground import prompts
 from ontology.playground.checks import (
     CheckError,
     CheckStore,
@@ -336,6 +337,7 @@ def build_router(api: Api, app: FastAPI) -> APIRouter:
                 llm_factory=lambda: llm_for(api.settings),
                 embedder_factory=EmbedderCache(lambda: api.settings, api.settings),
             )
+            found.named = lambda: api.settings.accounts_enabled
             app.state.playground = found
         return found
 
@@ -536,7 +538,12 @@ def _routes(
         if not readable(conv, ctx):
             raise ApiError(404, "unknown_conversation", f"no conversation {conversation_id!r}")
         assert conv is not None
-        return mask({**shown(conv, ctx), "messages": store.messages(conversation_id)})
+        messages = store.messages(conversation_id)
+        for m in messages:
+            if m["role"] == "assistant" and (m.get("mode") or "chat") == "chat":
+                # read from the stored text: an answer that declines is not "based on" its evidence
+                m["no_basis"] = prompts.declines(m["content"] or "")
+        return mask({**shown(conv, ctx), "messages": messages})
 
     @router.patch("/conversations/{conversation_id}")
     @playground_question

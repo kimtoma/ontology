@@ -26,10 +26,11 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { GradeLabel } from "@/components/grade-chip"
-import { keys } from "@/hooks/queries"
+import { ExpertThreshold, MemberExpertise } from "@/components/member-expertise"
+import { keys, useContributors } from "@/hooks/queries"
 import { gradeRank } from "@/lib/grade-tone"
 import { fmtDate, useT, type MessageKey } from "@/i18n"
-import type { GradeCode } from "@/lib/api"
+import type { Contributors, GradeCode } from "@/lib/api"
 import { authApi, authErrorMessage, roleLabel, ROLES, useCan, useMe, type Member } from "@/lib/auth"
 import { projectName, useProject } from "@/lib/project"
 import { toastError } from "@/lib/toast-error"
@@ -105,8 +106,9 @@ function AddMember({ slug, onInvite }: { slug: string; onInvite: (i: Invite) => 
   )
 }
 
-function MemberRow({ m, slug, self, grade, onRemove }: {
+function MemberRow({ m, slug, self, grade, onRemove, contributors }: {
   m: Member; slug: string; self: boolean; grade: GradeCode | undefined; onRemove: (m: Member) => void
+  contributors: Contributors | undefined
 }) {
   const t = useT()
   const withClearance = m.clearance !== undefined
@@ -152,6 +154,7 @@ function MemberRow({ m, slug, self, grade, onRemove }: {
           </span>
         </TableCell>
       )}
+      <TableCell className="align-top" data-contrib><MemberExpertise email={m.email} data={contributors} /></TableCell>
       <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{fmtDate(m.member_since)}</TableCell>
       <TableCell className="text-right">
         <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" data-action="remove"
@@ -188,6 +191,7 @@ export default function MembersPage() {
   })
   const name = projectName(scope?.project, slug)
   const withClearance = !!members.data?.some((m) => m.clearance !== undefined)
+  const contributors = useContributors(allowed)
   if (!allowed) {
     return (
       <>
@@ -234,17 +238,20 @@ export default function MembersPage() {
                       <TableHead scope="col">{t("members.col.name")}</TableHead>
                       <TableHead scope="col">{t("members.col.role")}</TableHead>
                       {withClearance && <TableHead scope="col">{t("clearance.col")}</TableHead>}
+                      <TableHead scope="col">{t("members.col.contrib")}</TableHead>
                       <TableHead scope="col">{t("members.col.since")}</TableHead>
                       <TableHead scope="col" className="text-right">{t("members.col.actions")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {members.data.map((m) => (
-                      <MemberRow key={m.id} m={m} slug={slug} self={m.id === me.user?.id} grade={scope?.project?.grade} onRemove={setConfirm} />
+                      <MemberRow key={m.id} m={m} slug={slug} self={m.id === me.user?.id} grade={scope?.project?.grade} onRemove={setConfirm}
+                                 contributors={contributors.data} />
                     ))}
                   </TableBody>
                 </Table>
               )}
+            {!!members.data?.length && <ExpertThreshold data={contributors.data} />}
           </CardContent>
         </Card>
       </div>

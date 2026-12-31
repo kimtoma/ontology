@@ -5,6 +5,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 import { Chips, ConceptBody, OriginBadge, Section } from "@/components/concept-sheet"
 import { ErrorState } from "@/components/empty-state"
 import { TrustBadge } from "@/components/trust-badge"
+import { VerifiedBadge, VerifiedLine } from "@/components/verified-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -60,7 +61,11 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
     <div className="grid min-w-0 gap-5" id="graph-detail" data-node={node.id} data-origin={node.origin}>
       <div className="flex items-start gap-2">
         <div className="grid min-w-0 flex-1 gap-1.5">
-          <h2 className="text-heading-16 leading-tight break-words text-gray-1000" data-node-title>{name.title}</h2>
+          <h2 className="text-heading-16 leading-tight break-words text-gray-1000" data-node-title>
+            {name.title}
+            {node.type !== "document" && <VerifiedBadge mark={q.data?.human_verified ?? node.human_verified} className="ml-1.5" />}
+          </h2>
+          {node.type !== "document" && <VerifiedLine mark={q.data?.human_verified ?? node.human_verified} />}
           {name.tableTag && <p className="text-label-12-mono break-all text-gray-900" data-table-tag>{name.tableTag}</p>}
           <div className="flex flex-wrap gap-1.5">
             {node.type !== "document" && <OriginBadge origin={node.origin} />}
@@ -72,7 +77,7 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
             {node.source && <Badge variant="secondary" className="font-normal">{node.source}</Badge>}
             {node.enriched_by && <Badge variant="secondary" className="font-normal">+ {node.enriched_by}</Badge>}
             <Badge variant="outline" className="font-normal">{t("graph.links", { n: node.degree })}</Badge>
-            <TrustBadge status={q.data?.status} />
+            <TrustBadge status={q.data?.status} mark={q.data?.human_verified} />
           </div>
         </div>
         {onClose && (

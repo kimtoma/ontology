@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from ontology.playground.store import PlaygroundStore
     from ontology.store.agent_proposals import AgentProposals
     from ontology.store.agent_tokens import AgentTokens
+    from ontology.store.confirmations import Confirmations
     from ontology.store.decisions import DecisionStore
     from ontology.store.evaluation import EvalStore
 
@@ -680,6 +681,65 @@ MIGRATIONS: list[tuple[int, Migration]] = [
     # Schema v26: the ``queued`` run status (a run waiting for a worker,
     # ``ONTOLOGY_RUN_MODE=queue``) and the one-queued-run-per-project partial index.
     (26, lambda conn: _migrate_v26(conn)),
+    # Schema v27: what people confirmed (``ontology/store/confirmations.py``):
+    # ``confirmations`` (append-only: a person confirmed or took back a concept, a Term or
+    # a relation), ``area_experts`` (who an owner designated as expert of a source) and
+    # ``answer_feedback`` (a reader's verdict on a Workbench answer). No foreign key to
+    # ``projects``: a release before v27 can still delete a project of a migrated store.
+    (
+        27,
+        """
+        CREATE TABLE IF NOT EXISTS confirmations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id TEXT NOT NULL,
+            subject_kind TEXT NOT NULL CHECK (subject_kind IN ('concept', 'term', 'relation')),
+            subject_key TEXT NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('confirm', 'revoke')),
+            origin TEXT NOT NULL DEFAULT 'explicit',
+            actor TEXT NOT NULL,
+            user_id TEXT,
+            at TEXT NOT NULL,
+            revision INTEGER,
+            fingerprint TEXT NOT NULL DEFAULT '',
+            area TEXT NOT NULL DEFAULT '',
+            label TEXT NOT NULL DEFAULT '',
+            agent_assisted INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS confirmations_subject_idx
+            ON confirmations (project_id, subject_kind, subject_key, id);
+        CREATE TABLE IF NOT EXISTS area_experts (
+            project_id TEXT NOT NULL,
+            area TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            designated_by TEXT NOT NULL,
+            designated_at TEXT NOT NULL,
+            PRIMARY KEY (project_id, area, actor)
+        );
+        CREATE TABLE IF NOT EXISTS answer_feedback (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            verdict TEXT NOT NULL CHECK (verdict IN ('right', 'wrong')),
+            question TEXT NOT NULL DEFAULT '',
+            answer TEXT NOT NULL DEFAULT '',
+            conversation_id TEXT NOT NULL DEFAULT '',
+            message_id TEXT NOT NULL DEFAULT '',
+            evidence_json TEXT NOT NULL DEFAULT '[]',
+            note TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL,
+            user_id TEXT,
+            created_at TEXT NOT NULL,
+            revision INTEGER,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'resolved', 'dismissed', 'noted')),
+            decided_by TEXT,
+            decided_at TEXT,
+            decision_note TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS answer_feedback_project_idx
+            ON answer_feedback (project_id, status, created_at)
+        """,
+    ),
 ]
 
 #: Indexes a store may lack although it reached their schema version (added to a migration
@@ -715,6 +775,9 @@ META_SLUG_PENDING = "default_project_slug_pending"
 #: ``project_id`` go first (eval_results, agent_calls, steps) or cascade (the sources'
 #: documents/chunks/concepts/..., the conversations' messages).
 PROJECT_DELETE_TABLES = (
+    "confirmations",
+    "area_experts",
+    "answer_feedback",
     "eval_runs",
     "eval_items",
     "agent_proposals",
@@ -3370,6 +3433,12 @@ class ProjectStore:
         from ontology.store.agent_proposals import AgentProposals
 
         return AgentProposals(self.store, project_id=self.id)
+
+    def confirmations(self) -> Confirmations:
+        """The project's :class:`~ontology.store.confirmations.Confirmations`."""
+        from ontology.store.confirmations import Confirmations
+
+        return Confirmations(self.store, project_id=self.id)
 
     def evaluation(self) -> EvalStore:
         """The project's :class:`~ontology.store.evaluation.EvalStore`."""

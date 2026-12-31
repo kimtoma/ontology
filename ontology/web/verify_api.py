@@ -105,6 +105,10 @@ def verify_claim(
         if basis is not None
         else compute_basis(api, api._view(project), head.revision)
     )
+    from ontology.playground.service import verified_boost
+    from ontology.web import verified_api
+
+    state = verified_api.state_for(api, api._view(project), model, head.revision)
     return core.check_claim(
         model,
         index,
@@ -114,6 +118,10 @@ def verify_claim(
         ids,
         judge or make_judge(llm_of(api, project, head.revision)),
         revision=head.revision,
+        marks=lambda local: verified_api.compact(state.of_local(local)),
+        quote_marks=lambda evidence: verified_api.compact(state.of_quote(evidence)),
+        # ONTOLOGY_VERIFIED_BOOST=0 turns the weighting off everywhere
+        weigh=verified_boost() > 0,
     )
 
 

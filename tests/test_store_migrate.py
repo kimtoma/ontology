@@ -22,6 +22,7 @@ from ontology.store import accounts as acc
 from ontology.store.accounts import Accounts
 from ontology.store.agent_proposals import AgentProposals, Proposal
 from ontology.store.alignments import AlignmentRecord, AlignmentStore
+from ontology.store.confirmations import Confirmation, Confirmations, Feedback
 from ontology.store.db import Store
 from ontology.store.decisions import Decision, DecisionStore
 from ontology.store.documents import ConceptRecord, DocumentStore, EvidenceRecord, RelationRecord
@@ -141,6 +142,15 @@ def _populate(store: Store) -> None:
     props.add(Proposal(kind="synonym", concept_id=concept.id, token_id="tok", fingerprint="f1"))
     decided, _ = props.add(Proposal(kind="definition", concept_id=concept.id, token_id="tok", fingerprint="f2"))  # fmt: skip
     props.decide(decided.id, "accepted", decided_by="kim")
+    marks = Confirmations(store, store.default_project_id)
+    marks.record(Confirmation("term", "t-customer", actor="kim", user_id=kim.id, at="2026-12-01T00:00:00+00:00", revision=1, fingerprint="fp", area="s", label="Customer", note="ok"))  # fmt: skip
+    marks.record(Confirmation("term", "t-customer", action="revoke", actor="kim", at="2026-12-02T00:00:00+00:00"))  # fmt: skip
+    marks.record(Confirmation("relation", "a|related|b", actor="kim", agent_assisted=True, at="2026-12-03T00:00:00+00:00"))  # fmt: skip
+    marks.designate("s", "kim", by="kim")
+    marks.set_expert_threshold(7)
+    wrong = marks.add_feedback(Feedback("wrong", "q?", "a", evidence=[{"concept_id": "c1", "quote": "인용"}], created_by="kim"))  # fmt: skip
+    marks.add_feedback(Feedback("right", "q2?", "a2", created_by="kim"))
+    marks.decide_feedback(wrong.id, "resolved", decided_by="kim", note="fixed")
 
 
 def _plain(value):
@@ -216,6 +226,11 @@ def _reads(store: Store) -> dict:
         out["messages", conv["id"]] = _plain(pg.messages(conv["id"]))
     out["checks"] = _plain(CheckStore(store).list())
     out["proposals"] = _plain(AgentProposals(store).list())
+    marks = Confirmations(store, store.default_project_id)
+    out["confirmations"] = _plain(marks.all())
+    out["experts"] = _plain(marks.experts())
+    out["expert_threshold"] = marks.expert_threshold()
+    out["feedback"] = _plain(marks.list_feedback())
     return out
 
 
@@ -257,6 +272,7 @@ def test_a_populated_store_reads_the_same_from_postgres(populated, target):
         "playground_checks", "login_tokens", "sso_states", "term_embeddings",
         "term_alias_additions", "term_refresh_pending", "file_manifests", "source_profiles",
         "source_grades", "semantic_baselines", "store_meta", "schema_version",
+        "confirmations", "area_experts", "answer_feedback",
     )), counts  # fmt: skip
     moved = Store(target_path(populated), backend=target)
 
@@ -310,7 +326,7 @@ def test_a_pristine_postgres_store_is_a_valid_target(tmp_path, target):
     copy_store(empty.path, target)
     moved = Store(tmp_path / "unused.db", backend=target)
     assert [p.slug for p in moved.list_projects()] == ["default"]
-    assert moved.schema_version() == 26
+    assert moved.schema_version() == 27
 
 
 def test_an_active_run_blocks_the_migration(populated, target):

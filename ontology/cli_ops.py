@@ -721,10 +721,11 @@ def ontology_concepts(
                 item.get("source") or "-",
                 _short(align, 40),
                 str(item.get("evidence_count", 0)),
+                _verified_cell(item.get("human_verified")),
             )
         )
     if rows:
-        header = ("ID", "NAME", "KIND", "ORIGIN", "SOURCE", "ALIGNMENT", "EVIDENCE")
+        header = ("ID", "NAME", "KIND", "ORIGIN", "SOURCE", "ALIGNMENT", "EVIDENCE", "CONFIRMED")
         typer.echo(base._table(header, rows))
     else:
         typer.echo(msg("ops.no_concepts"))
@@ -737,6 +738,76 @@ def ontology_concepts(
             revision=body["revision"],
         )
     )
+
+
+def _verified_cell(mark: Any, *, full: bool = False) -> str:
+    """How a ``human_verified`` mark reads in a table cell (``-``: nobody confirmed it)."""
+    if not isinstance(mark, dict):
+        return "-"
+    # ``by`` is an opaque id: only the display name is shown (nobody with accounts off)
+    who = str(mark.get("by_name") or msg("ops.verified.yes"))
+    if mark.get("expert"):
+        who = msg("ops.verified.expert", who=who)
+    if mark.get("stale"):
+        who = msg("ops.verified.stale", who=who)
+    return f"{who}, {str(mark.get('at') or '')[:10]}" if full else who
+
+
+@ontology_app.command("confirm", help=msg("help.ontology.confirm"))
+def ontology_confirm(
+    subject_id: str = typer.Argument(..., help=msg("help.ontology.confirm.id")),
+    relation: bool = typer.Option(False, "--relation", help=msg("help.ontology.confirm.relation")),
+    undo: bool = typer.Option(False, "--undo", help=msg("help.ontology.confirm.undo")),
+    note: str = typer.Option("", "--note", help=msg("help.ontology.confirm.note")),
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    kind = "relation" if relation else "term" if subject_id.startswith("term-") else "concept"
+    if undo:
+        body = _guard(
+            lambda: _local().call(
+                "DELETE", "/ontology/confirmations", params={"kind": kind, "id": subject_id}
+            ),
+            as_json=as_json,
+        )
+    else:
+        payload = {"kind": kind, "id": subject_id, "note": note}
+        body = _guard(
+            lambda: _local().call("POST", "/ontology/confirmations", json=payload),
+            as_json=as_json,
+        )
+    if as_json:
+        _json(body)
+        return
+    key = "ops.confirmed"
+    if undo:
+        key = "ops.unconfirmed_still" if body.get("human_verified") else "ops.unconfirmed"
+    typer.echo(msg(key, kind=msg(f"ops.kind.{kind}"), id=subject_id))
+
+
+@ontology_app.command("contributors", help=msg("help.ontology.contributors"))
+def ontology_contributors(
+    as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
+) -> None:
+    body = _guard(lambda: _local().call("GET", "/contributors"), as_json=as_json)
+    if as_json:
+        _json(body)
+        return
+    typer.echo(
+        msg("ops.contributors", total=body["total"], week=body["week"], threshold=body["threshold"])
+    )
+    shown = {p["actor"]: p.get("name") or p["actor"] for p in body.get("people") or []}
+    rows = [
+        (
+            a["area"] or "-",
+            str(a["confirmed"]),
+            ", ".join(shown.get(e, e) for e in a.get("experts") or []) or "-",
+            ", ".join(f"{p.get('name') or p['actor']} {p['count']}" for p in a.get("people") or [])
+            or "-",
+        )
+        for a in body["areas"]
+    ]
+    if rows:
+        typer.echo(base._table(("AREA", "CONFIRMED", "EXPERTS", "PEOPLE"), rows))
 
 
 @ontology_app.command("concept", help=msg("help.ontology.concept"))
@@ -757,6 +828,7 @@ def ontology_concept(
     echo = typer.echo
     echo(f"{_shown(body['name'])}  ({body['id']}, r{body['revision']})")
     echo(f"kind {body['kind']}  origin {body['origin']}  source {body.get('source') or '-'}")
+    echo(msg("ops.confirmed_by", who=_verified_cell(body.get("human_verified"), full=True)))
     if body.get("folded_into"):
         echo(f"folded into: {_shown(body['folded_into']['name'])} ({body['folded_into']['id']})")
     if body.get("enriched_by"):
@@ -789,7 +861,9 @@ def ontology_concept(
         if entries:
             echo(f"{title} ({len(entries)}):")
             for e in entries[:30]:
-                echo(f"  {_short(e.get('label') or e.get('id'), 100)}")
+                mark = e.get("human_verified")
+                tail = f"  [confirmed: {_verified_cell(mark, full=True)}]" if mark else ""
+                echo(f"  {_short(e.get('label') or e.get('id'), 100)}{tail}")
     evidence = body.get("evidence") or []
     echo(f"evidence ({len(evidence)}):")
     for e in evidence:

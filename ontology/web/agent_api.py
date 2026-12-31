@@ -1392,6 +1392,24 @@ def openapi_schema() -> dict[str, Any]:
             "enum": ["confirmed", "table", "model_verified", "model_unverified"],
             "description": "Verification status of a concept or cited evidence.",
         },
+        "HumanVerified": {
+            "type": ["object", "null"],
+            "description": "Set when a person confirmed the concept, Term or relation "
+            "(null otherwise). Separate from `status`: a `table` Term can be confirmed. "
+            "`stale`: its content changed since, so it needs another look and should not "
+            "be relied on. `by` is an opaque id of the person (never an address) and "
+            "`by_name` their display name; both null when accounts are off. An agent proposal never "
+            "sets this; `agent_assisted` marks a person's acceptance of one.",
+            "properties": {
+                "by": {"type": ["string", "null"]},
+                "by_name": {"type": ["string", "null"]},
+                "at": {"type": "string"},
+                "expert": {"type": "boolean"},
+                "stale": {"type": "boolean"},
+                "agent_assisted": {"type": "boolean"},
+            },
+            "required": ["at", "expert", "stale"],
+        },
         "Basis": {
             "type": "object",
             "description": "Evidence freshness envelope attached to every agent response.",
@@ -1443,6 +1461,7 @@ def openapi_schema() -> dict[str, Any]:
                 "definition": {"type": ["string", "null"]},
                 "evidence_count": {"type": "integer", "minimum": 0},
                 "status": ref("TrustStatus"),
+                "human_verified": ref("HumanVerified"),
                 "evidence": {"type": "array", "items": ref("EvidenceEntry")},
             },
             "required": ["id", "name", "kind", "origin", "status"],
@@ -1475,7 +1494,12 @@ def openapi_schema() -> dict[str, Any]:
                         "definition": {"type": ["string", "null"]},
                         "synonyms": {"type": "array", "items": {"type": "string"}},
                         "status": ref("TrustStatus"),
-                        "relations": {"type": "array", "items": {"type": "object"}},
+                        "human_verified": ref("HumanVerified"),
+                        "relations": {
+                            "type": "array",
+                            "description": "Each relation carries its own `human_verified`.",
+                            "items": {"type": "object"},
+                        },
                         "evidence": {"type": "array", "items": ref("EvidenceEntry")},
                         "alignments": {"type": "array", "items": {"type": "object"}},
                         "decisions": {"type": "array", "items": {"type": "object"}},
@@ -1502,6 +1526,7 @@ def openapi_schema() -> dict[str, Any]:
                 "page": {"type": ["integer", "null"]},
                 "verified": {"type": "boolean"},
                 "status": ref("TrustStatus"),
+                "human_verified": ref("HumanVerified"),
             },
             "required": ["id", "concept", "quote", "document", "sha256", "verified", "status"],
         },
@@ -1517,7 +1542,25 @@ def openapi_schema() -> dict[str, Any]:
                             "enum": ["supported", "contradicted", "not_found", "stale"],
                         },
                         "explanation": {"type": "string"},
-                        "citations": {"type": "array", "items": ref("Citation")},
+                        "citations": {
+                            "type": "array",
+                            "description": "Quotes of concepts a person confirmed first.",
+                            "items": ref("Citation"),
+                        },
+                        "evidence_basis": {
+                            "type": "object",
+                            "description": "How many cited quotes ground a concept a person "
+                            "confirmed. `basis`: confirmed (all), mixed (some), model (none). "
+                            "The verdict itself is always the model's reading.",
+                            "properties": {
+                                "total": {"type": "integer", "minimum": 0},
+                                "confirmed": {"type": "integer", "minimum": 0},
+                                "basis": {
+                                    "type": "string",
+                                    "enum": ["confirmed", "mixed", "model"],
+                                },
+                            },
+                        },
                         "concepts": {
                             "type": "array",
                             "items": {
@@ -1531,6 +1574,7 @@ def openapi_schema() -> dict[str, Any]:
                                         "table qualifier: the plain name to show.",
                                     },
                                     "status": ref("TrustStatus"),
+                                    "human_verified": ref("HumanVerified"),
                                 },
                                 "required": ["id", "label", "status"],
                             },

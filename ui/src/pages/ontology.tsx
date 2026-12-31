@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/page-header"
 import { PublishBanner, PublishWarnings, ViewingNote } from "@/components/publish-panel"
 import { RevisionChanges } from "@/components/revision-changes"
 import { TrustBadge } from "@/components/trust-badge"
+import { VerifiedBadge, VerifiedLine } from "@/components/verified-badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -164,6 +165,8 @@ export default function OntologyPage() {
   const source = params.get("source") ?? ""
   const statusParam = params.get("status") ?? ""
   const status = isTrust(statusParam) ? statusParam : ""
+  const verifiedParam = params.get("verified") ?? ""
+  const verified = verifiedParam === "yes" || verifiedParam === "stale" ? verifiedParam : ""
   // `?changed=1` is the Changes view's older address (the publish banner links it)
   const viewParam = params.get("view")
   const view: View = isView(viewParam) ? viewParam : params.get("changed") ? "changes" : "catalog"
@@ -202,8 +205,8 @@ export default function OntologyPage() {
                            enabled: !!revision, retry: retryServerErrors })
   const ontology = revision ? older : latestSummary
   const shown = revision ?? latest
-  const query = { q: params.get("q") ?? "", kind, origin, source, status, page, size: SIZE, revision }
-  const filtered = !!(query.q || kind || origin || source || status)
+  const query = { q: params.get("q") ?? "", kind, origin, source, status, verified, page, size: SIZE, revision }
+  const filtered = !!(query.q || kind || origin || source || status || verified)
   const setView = (v: View) => update({ view: v === "catalog" ? null : v, changed: null, page: null,
                                         ...(v === "changes" ? {} : { from: null }) })
   const concepts = useQuery({
@@ -374,11 +377,16 @@ export default function OntologyPage() {
                 {sourceNames.map((n) => <SelectItem key={n} value={n} data-source={n}>{n}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={status || ALL} onValueChange={(v) => update({ status: v === ALL ? null : v, page: null })}>
+            <Select value={verified ? `v:${verified}` : status || ALL}
+                    onValueChange={(v) => update(v.startsWith("v:")
+                      ? { verified: v.slice(2), status: null, page: null }
+                      : { status: v === ALL ? null : v, verified: null, page: null })}>
               <SelectTrigger aria-label={t("ontology.filter.status")} id="filter-status" className="w-full xl:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>{t("ontology.filter.allStatuses")}</SelectItem>
                 {TRUST_STATUSES.map((s) => <SelectItem key={s} value={s} data-status={s}>{t(`trust.${s}` as MessageKey)}</SelectItem>)}
+                <SelectItem value="v:yes" data-verified-filter="yes">{t("verified.filter.yes")}</SelectItem>
+                <SelectItem value="v:stale" data-verified-filter="stale">{t("verified.filter.stale")}</SelectItem>
               </SelectContent>
             </Select>
             <Select value={origin || ALL} onValueChange={(v) => update({ origin: v === ALL ? null : v, page: null })}>
@@ -414,11 +422,12 @@ export default function OntologyPage() {
                     {query.q ? ` ${t("ontology.matching", { q: query.q })}` : ""}
                     {source ? ` · ${source}` : ""}
                     {status ? ` · ${t(`trust.${status}` as MessageKey)}` : ""}
+                    {verified ? ` · ${t(`verified.filter.${verified}` as MessageKey)}` : ""}
                     {origin ? ` · ${ORIGIN_LABEL[origin] ?? origin}` : ""}
                   </p>
                   {filtered && (
                     <Button type="button" size="sm" variant="ghost" id="btn-clear-filters" className="h-7 text-gray-900"
-                            onClick={() => { setQ(""); update({ q: null, kind: null, origin: null, source: null, status: null, page: null }) }}>
+                            onClick={() => { setQ(""); update({ q: null, kind: null, origin: null, source: null, status: null, verified: null, page: null }) }}>
                       <X aria-hidden /> {t("ontology.filter.clear")}
                     </Button>
                   )}
@@ -442,9 +451,10 @@ export default function OntologyPage() {
                                            hover:bg-gray-alpha-100 focus-visible:focus-ring">
                           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                             <span className="min-w-0 text-label-14 font-medium text-gray-1000 [overflow-wrap:anywhere]" data-concept-title>{name.title}</span>
+                            <VerifiedBadge mark={c.human_verified} />
                             {name.tableTag && <span className="text-label-12-mono text-gray-900" data-table-tag>{name.tableTag}</span>}
                             <OriginBadge origin={c.origin} />
-                            <TrustBadge status={c.status} variant="dot" />
+                            <TrustBadge status={c.status} variant="dot" mark={c.human_verified} />
                             {c.folded_into && <RelationChip relation="same" term={c.folded_into.name} />}
                             {!c.folded_into && c.alignment.best && c.alignment.best.accepted && (
                               <RelationChip relation={c.alignment.best.relation} term={c.alignment.best.label} />
@@ -453,6 +463,7 @@ export default function OntologyPage() {
                               {[CKIND_LABEL[c.kind] ?? c.kind, c.source, t("ontology.evidence", { n: c.evidence_count })].filter(Boolean).join(" · ")}
                             </span>
                           </div>
+                          <VerifiedLine mark={c.human_verified} plain />
                           {c.definition && <p className="line-clamp-2 text-copy-14 text-gray-900">{c.definition}</p>}
                           {c.merged_concepts.length > 0 && (
                             <p className="truncate text-label-12 text-gray-900">{t("ontology.mergedList", { list: c.merged_concepts.join(", ") })}</p>

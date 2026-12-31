@@ -11,6 +11,7 @@ import { koExplore } from "@/i18n/ko.explore"
 import { koOps } from "@/i18n/ko.ops"
 import { koProjects } from "@/i18n/ko.projects"
 import { koPublish } from "@/i18n/ko.publish"
+import { koVerified } from "@/i18n/ko.verified"
 
 const koCore = {
   "dur.s": "{s}초",
@@ -538,4 +539,4 @@ const koCore = {
   "nav.settings.hint": "모델과 API 키",
 } as const
 
-export const ko: Record<keyof typeof en, string> = { ...koCore, ...koExplore, ...koOps, ...koConnect, ...koEval, ...koOnboard, ...koProjects, ...koAccounts, ...koGrades, ...koPublish }
+export const ko: Record<keyof typeof en, string> = { ...koCore, ...koExplore, ...koOps, ...koConnect, ...koEval, ...koOnboard, ...koProjects, ...koAccounts, ...koGrades, ...koPublish, ...koVerified }

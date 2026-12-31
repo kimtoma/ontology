@@ -52,7 +52,7 @@ const DIFF = {
             totals: { added: 1, removed: 0 } },
   sources: { added: [], removed: [] }, counts_delta: { classes: -1 },
 }
-const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, stale_sources: 1, definitions: 0, folds: 3, agent: 0, total: axioms + 2 })
+const COUNTS = (axioms: number) => ({ proposals: 0, axioms, unaligned: 1, aliases: 0, stale_sources: 1, definitions: 0, folds: 3, agent: 0, feedback: 0, total: axioms + 2 })
 const item = (n: number): ReviewItem => ({
   id: `ax:c${n}`, category: "axioms",
   concept: { id: `c${n}`, node: `concept-c${n}`, name: `계약ID${n}`, kind: "attribute", source: "quick-docs", definition: "계약 식별자." },
@@ -85,6 +85,7 @@ function dashboardRoutes(over: Record<string, unknown> = {}) {
                             params: { applied_revision: 3 }, managed: true, steps: [], progress: {}, source: null }] },
     "GET /exports": { exports: [{ revision: 2, dir: "r0002", created_at: NOW, files: [], dirs: [] }] },
     "GET /sources": { sources: [] }, "GET /samples": [],
+    "GET /contributors": { threshold: 20, total: 0, week: 0, people: [], areas: [], accounts: false, can_manage: false },
     ...over,
   }
 }
@@ -274,7 +275,7 @@ describe("Review page", () => {
   })
 
   it("keeps the open category's tab even when it is empty, and every tab when nothing waits", async () => {
-    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }
+    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, feedback: 0, total: 0 }
     mockFetch(dashboardRoutes({
       "GET /review": LISTING([], COUNTS(1)),
       "GET /review/pending-count": { pending: 3, counts: COUNTS(1), unapplied: 0 },
@@ -290,7 +291,7 @@ describe("Review page", () => {
     }))
     renderPage(<ReviewPage />, "/review")
     await screen.findByText("Nothing to review")
-    expect(screen.getAllByRole("tab")).toHaveLength(8)
+    expect(screen.getAllByRole("tab")).toHaveLength(9)
   })
 
   it("accepts the high-confidence items of the page after a confirmation, and only those", async () => {
@@ -384,7 +385,7 @@ describe("Review page", () => {
 
   it("shows the empty state with the last-checked time", async () => {
     mockFetch(dashboardRoutes({
-      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }),
+      "GET /review": LISTING([], { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, feedback: 0, total: 0 }),
       "GET /review/pending-count": { pending: 0, counts: { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, folds: 0, total: 0 }, unapplied: 0 },
     }))
     renderPage(<ReviewPage />, "/review")
@@ -467,7 +468,7 @@ describe("Overview: release readiness, trust links, review pills", () => {
     expect(document.querySelector("#ops-review-counts [data-category=proposals]")).toBeNull()
     expect(document.querySelector("#ops-review-counts [data-category=axioms]")).toHaveAttribute("data-count", "2")
     unmount()
-    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, total: 0 }
+    const none = { proposals: 0, axioms: 0, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 0, feedback: 0, total: 0 }
     mockFetch(dashboardRoutes({ "GET /review": LISTING([], none), "GET /review/pending-count": { pending: 0, counts: none, unapplied: 0 } }))
     renderPage(<IndexPage />)
     await ready()
@@ -486,7 +487,7 @@ describe("Overview fixes", () => {
     await waitFor(() => expect(document.getElementById("index-loading")).toBeNull())  // the dashboard, not its skeleton
     const review = await screen.findByRole("region", { name: "Needs your confirmation" })
     const ids = [...document.querySelectorAll("#overview > [id^=ops-]")].map((e) => e.id)
-    expect(ids).toEqual(["ops-notices", "ops-trust", "ops-review", "ops-sources"])
+    expect(ids).toEqual(["ops-notices", "ops-trust", "ops-contrib", "ops-review", "ops-sources"])
     const card = (await within(review).findByText("계약ID1")).closest<HTMLElement>("[data-review-item]")!
     expect(within(card).getByRole("button", { name: "Accept" })).toHaveAttribute("title", "Accept as “related to”")
     await user.click(within(card).getByRole("button", { name: "Accept" }))

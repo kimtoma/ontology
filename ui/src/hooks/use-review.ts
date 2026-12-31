@@ -35,7 +35,8 @@ export function suggestedRelation(item: ReviewItem): AcceptRelation {
 
 /** The decision a/r (keyboard) and the primary button take for *item*, or null. */
 export function primaryDecision(item: ReviewItem, key: "a" | "r"): DecideArgs["decision"] | null {
-  if (item.category === "stale_sources") return null
+  // answer feedback has three outcomes with their own buttons: no keyboard shortcut
+  if (item.category === "stale_sources" || item.category === "feedback") return null
   if (item.category === "unaligned") return key === "a" ? "acknowledge" : null
   return key === "a" ? "accept" : "reject"
 }

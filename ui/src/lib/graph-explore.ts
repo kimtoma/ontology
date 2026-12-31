@@ -2,6 +2,7 @@
    legend filter and the node search. Pure (no Cytoscape import), so the tests and the page
    share it; the canvas (components/graph/explore-canvas.tsx) only draws what this returns. */
 
+import { sealState, type SealState } from "@/lib/verified-seal"
 import type { GraphEdgeJson, GraphJson, GraphNodeJson, MindGroup } from "@/lib/api"
 import type { GNode } from "@/lib/graph-data"
 import { t } from "@/i18n"
@@ -227,6 +228,8 @@ export interface ExploreNodeData {
   ring?: boolean
   more?: boolean
   of?: string
+  /** a person confirmed it (yes) or the confirmation needs another look (stale) */
+  verified?: SealState
 }
 export interface ExploreEdgeData {
   id: string
@@ -253,6 +256,7 @@ export function exploreElements(nh: Neighbourhood, nodes: Map<string, GNode>, ad
       id, name: n.label, label: d <= LABEL_DEPTH ? n.label : "", color: n.color,
       size: d === 0 ? nodeSize(conceptDegree(adj, id)) + 8 : nodeSize(conceptDegree(adj, id)), depth: d,
       ...(d === 0 ? { center: true } : {}), ...(n.ring ? { ring: true } : {}),
+      ...(sealState(n.human_verified) ? { verified: sealState(n.human_verified) } : {}),
     } })
   }
   for (const m of nh.more) {

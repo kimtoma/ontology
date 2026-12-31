@@ -11,16 +11,16 @@ from ontology.store.decisions import DecisionStore
 from ontology.web.review import PREFIX_OF
 
 #: the review item prefix of a decision kind when its payload names no category
-_DEFAULT_PREFIX = {"alignment": "al", "alias": "alias", "concept": "un"}
+_DEFAULT_PREFIX = {"alignment": "al", "alias": "alias", "concept": "un", "definition": "df"}
 
 
 def concept_decisions(store: Store, concept_id: str) -> list[dict[str, Any]]:
-    """Decisions about the model local *concept_id*: a document concept's alignment and
-    acknowledge decisions (``concept-<id>``), a Term's alias decisions (``term-<id>``)."""
+    """Decisions about the model local *concept_id*: a document concept's alignment,
+    acknowledge and definition decisions (``concept-<id>``), a Term's alias decisions (``term-<id>``)."""
     kind, _, key = concept_id.partition("-")
     decisions = DecisionStore(store)
     if kind == "concept":
-        found = [d for k in ("alignment", "concept") if (d := decisions.get(k, key))]
+        found = [d for k in ("alignment", "concept", "definition") if (d := decisions.get(k, key))]
     elif kind == "term":
         found = [d for d in decisions.list("alias") if d.subject_key.startswith(f"{key}|")]
     else:

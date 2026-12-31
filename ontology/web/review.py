@@ -26,6 +26,10 @@ Categories, in this order:
   only marks it acknowledged (an open conflict on the concept); nothing changes the
   ontology until a person accepts, and a proposal is never evidence. Rejecting records the
   refusal.
+* ``feedback`` (``fb:<feedback id>``): a reader marked a Workbench answer wrong and picked
+  the evidence at fault (:mod:`ontology.store.confirmations`). Accepting records it as
+  resolved (the reviewer dealt with the evidence), rejecting as dismissed; neither changes
+  the ontology by itself.
 * ``folds`` (``fold:<concept id>``), listed only when asked for (``category=folds``): the
   concepts the judge folded into a Term (accepted ``same``), so a wrong merge can be
   rejected -- the next apply unfolds it and takes its synonyms off the Term.
@@ -67,6 +71,7 @@ CATEGORIES: tuple[str, ...] = (
     "definitions",
     "folds",
     "agent",
+    "feedback",
 )
 #: listed (and counted in ``total``) only when asked for: every automatic fold, and the
 #: definitions still to write (work to pick up, not a verdict waiting for a person)
@@ -80,6 +85,7 @@ PREFIX_OF: dict[str, str] = {
     "stale_sources": "src",
     "definitions": "df",
     "agent": "ag",
+    "feedback": "fb",
 }
 CATEGORY_OF: dict[str, str] = {v: k for k, v in PREFIX_OF.items()}
 #: decision kind of each category (stale sources take no decision)
@@ -163,6 +169,8 @@ class Inbox:
         self.freshness = freshness or []
         self.decisions = DecisionStore(store)
         self.items: dict[str, dict[str, Any]] = {}
+        #: the decision an accepted (or undone) agent proposal wrote or removed
+        self._downstream: Decision | None = None
         self._decided: dict[tuple[str, str], Decision] = {
             (d.kind, d.subject_key): d for d in self.decisions.list()
         }
@@ -320,6 +328,7 @@ class Inbox:
                 if cid in self.concepts and ("definition", cid) not in self._decided:
                     self._add("definitions", cid, term=None, relation=None, suggested="accept")
         self._add_agent()
+        self._add_feedback()
         for f in self.freshness:
             if f.get("stale"):
                 self.items[f"src:{f['name']}"] = {
@@ -433,6 +442,136 @@ class Inbox:
                 "decision": decision,
             }
 
+    def _add_feedback(self) -> None:
+        """One item per answer a reader marked wrong (pending, or closed with the decision
+        shown)."""
+        from ontology.ontology import verified
+
+        rows = scoped(self.store).confirmations().list_feedback("wrong")
+        state = None
+        if rows and self.model is not None:
+            head = scoped(self.store).latest_snapshot(with_model=False)
+            state = verified.load_state(
+                scoped(self.store), self.model, head.revision if head else None
+            )
+
+        def held(pick: dict[str, Any]) -> bool:
+            """A person's confirmation of the picked element stands now."""
+            key = str(pick.get("concept_id") or "")
+            if state is None or not key:
+                return False
+            mark = state.of_local(key) or state.of("relation", key)
+            return mark is not None and not mark["stale"]
+
+        for fb in rows:
+            first = next(
+                (e for e in fb.evidence if e.get("concept_id") and e.get("type") != "relation"),
+                None,
+            )
+            concept = None
+            if first is not None:
+                concept = {
+                    "id": str(first.get("concept_id") or ""),
+                    "node": str(first.get("concept_id") or ""),
+                    "name": str(first.get("concept") or ""),
+                    "kind": "",
+                    "source": "",
+                    "definition": "",
+                }
+            decision = None
+            if fb.status in ("resolved", "dismissed"):
+                decision = {
+                    "id": None,
+                    "kind": "feedback",
+                    "subject_key": fb.id,
+                    "decision": "accept" if fb.status == "resolved" else "reject",
+                    "relation": None,
+                    "payload": {"category": "feedback"},
+                    "note": fb.decision_note,
+                    "decided_by": fb.decided_by or "",
+                    "decided_at": fb.decided_at or "",
+                    "applied_revision": None,
+                }
+            item_id = f"fb:{fb.id}"
+            self.items[item_id] = {
+                "id": item_id,
+                "category": "feedback",
+                "concept": concept,
+                "term": None,
+                "relation": None,
+                "confidence": None,
+                "rationale": fb.note,
+                # what the server read from the model when the verdict was sent
+                # (``verified_api.resolve_pick``): quotes only, with the model's own
+                # "found in the document" flag -- never text a reader typed
+                "evidence": [
+                    {
+                        "quote": str(e.get("quote") or ""),
+                        "document": str(e.get("document") or ""),
+                        "path": "",
+                        "page": e.get("page") if isinstance(e.get("page"), int) else None,
+                        "verified": e.get("verified") is True,
+                    }
+                    for e in fb.evidence
+                    if e.get("quote")
+                ],
+                "suggested_action": "acknowledge",
+                "feedback": {
+                    "id": fb.id,
+                    "question": fb.question,
+                    "answer": fb.answer,
+                    #: the sender's sign-in name and account: replaced by a display name
+                    #: (or removed) before an item leaves the server (:func:`present`)
+                    "created_by": fb.created_by,
+                    "sender_id": fb.user_id,
+                    "created_at": fb.created_at,
+                    "revision": fb.revision,
+                    #: what the reader picked as wrong (none: "the evidence is right, the
+                    #: answer is wrong"); ``confirmed``: a person had confirmed it, so the
+                    #: item asks for another look at that confirmation
+                    "picks": [
+                        {
+                            "id": str(e.get("concept_id") or ""),
+                            "label": str(e.get("concept") or ""),
+                            "quote": str(e.get("quote") or ""),
+                            "confirmed": held(e),
+                        }
+                        for e in fb.evidence
+                    ],
+                    "reconfirm": any(held(e) for e in fb.evidence),
+                },
+                "decision": decision,
+            }
+
+    def _decide_feedback(self, item: dict[str, Any], decision: str, note: str, by: str) -> Decision:
+        """Close an ``fb:`` item. ``accept``: the reader is right, the picked evidence is
+        wrong (resolved; a person's explicit confirmation of it is taken back). ``reject``:
+        the evidence is right (dismissed; the decider confirms the picked elements). Both
+        history effects are written by :func:`_note_feedback`."""
+        if decision not in ("accept", "reject"):
+            raise ReviewError(400, "invalid_decision", "a feedback item takes accept or reject")
+        if item["decision"] is not None:
+            raise ReviewError(409, "already_decided", "undo the decision first")
+        fid = item["feedback"]["id"]
+        status = "resolved" if decision == "accept" else "dismissed"
+        if (
+            not scoped(self.store)
+            .confirmations()
+            .decide_feedback(fid, status, decided_by=by, note=note)
+        ):
+            raise ReviewError(409, "already_decided", "the feedback was closed meanwhile")
+        recorded = Decision(
+            "feedback",
+            fid,
+            decision,
+            {"category": "feedback"},
+            note=note,
+            decided_by=by,
+            decided_at=now_iso(),
+        )
+        item["decision"] = recorded.to_dict()
+        return recorded
+
     def _decide_agent(
         self,
         item: dict[str, Any],
@@ -510,6 +649,7 @@ class Inbox:
                 downstream.payload["replaced"] = prior.to_dict()
             try:
                 self.decisions.put(downstream)
+                self._downstream = downstream
             except ValueError as exc:
                 scoped(self.store).agent_proposals().reopen(pid)
                 raise ReviewError(400, "invalid_request", str(exc)) from exc
@@ -546,6 +686,7 @@ class Inbox:
             held = self.decisions.get(kind, key) if key else None
             if held is not None and held.payload.get("agent_proposal") == pid:
                 self.decisions.delete(kind, key)
+                self._downstream = held
                 self._restore_replaced(held)
         return True
 
@@ -711,6 +852,10 @@ class Inbox:
         item = self.item(item_id)
         if category == "agent":
             return self._decide_agent(item, decision, relation, term_id, note, decided_by, text)
+        if category == "feedback":
+            if relation or term_id or text is not None:
+                raise ReviewError(400, "invalid_request", "a feedback item takes only a note")
+            return self._decide_feedback(item, decision, note, decided_by)
         kind = KIND_OF[category]
         allowed = {
             "alignment": ("accept", "reject"),
@@ -784,12 +929,154 @@ class Inbox:
             raise ReviewError(400, "not_decidable", "a stale source takes no decision")
         if category == "agent":
             return self._undo_agent(subject)
+        if category == "feedback":
+            return scoped(self.store).confirmations().reopen_feedback(subject)
         return self.decisions.delete(KIND_OF[category], subject)
 
 
 #: Records an audit entry: ``audit(action, target=..., detail=...)`` (the web route's
 #: ``ProjectContext.audit``, the CLI's entry by ``cli`` / ``--as``).
 Audit = Callable[..., None]
+
+
+def _note_history(
+    inbox: Inbox, item_id: str, recorded: Decision | None, actor: str, user_id: str | None
+) -> None:
+    """Append to the confirmation history what deciding (*recorded*) or undoing (None)
+    *item_id* means (:func:`ontology.ontology.verified.record_decision`). The decision is
+    already stored: a failure here is logged, never raised."""
+    from ontology.ontology import trust, verified
+
+    try:
+        category, subject = parse_item_id(item_id)
+        if category == "feedback":
+            if recorded is not None:
+                _note_feedback(inbox, item_id, recorded, actor, user_id)
+            return
+        agent = category == "agent"
+        if agent:
+            down = inbox._downstream
+            if down is None:
+                return
+            kind, subject = down.kind, down.subject_key
+            confirms = recorded is not None and recorded.decision == "accept"
+            confirms = confirms and (down.kind, down.decision) in trust._CONFIRMING
+        elif category in KIND_OF:
+            kind = KIND_OF[category]
+            confirms = recorded is not None and (kind, recorded.decision) in trust._CONFIRMING
+        else:
+            return
+        view = scoped(inbox.store)
+        head = view.latest_snapshot(with_model=False)
+        verified.record_decision(
+            view,
+            inbox.model,
+            head.revision if head else None,
+            kind=kind,
+            subject_key=subject,
+            confirms=confirms,
+            actor=actor,
+            user_id=user_id,
+            agent_assisted=agent,
+            label=str(((inbox.items.get(item_id) or {}).get("concept") or {}).get("name") or ""),
+        )
+    except Exception:  # noqa: BLE001 - the history must never undo a stored decision
+        logger.exception("review: could not record the confirmation history of %s", item_id[:80])
+
+
+def _note_feedback(
+    inbox: Inbox, item_id: str, recorded: Decision, actor: str, user_id: str | None
+) -> None:
+    """What closing a feedback item means for the elements the reader picked: ``reject``
+    (the evidence is right) confirms each one in the decider's name, ``accept`` (it is
+    wrong) takes back whatever confirmation of it stands -- an explicit one and a review
+    decision's alike (:func:`ontology.ontology.verified.withdraw`). Undoing the item
+    changes nothing here: the history is append-only and the confirmation is managed on
+    the concept."""
+    from ontology.ontology import verified
+    from ontology.store.confirmations import Confirmation
+
+    item = inbox.items.get(item_id) or {}
+    view = scoped(inbox.store)
+    head = view.latest_snapshot(with_model=False)
+    revision = head.revision if head else None
+    if inbox.model is None:
+        return
+    state = verified.load_state(view, inbox.model, revision)
+    conf = view.confirmations()
+    for pick in (item.get("feedback") or {}).get("picks") or []:
+        key = pick["id"]
+        kind = verified.kind_of(inbox.model, key) or ("relation" if key in state.rels else None)
+        info = verified.describe(inbox.model, kind, key) if kind else None
+        if info is None:
+            continue
+        mark = state.of(kind, key)
+        if recorded.decision == "reject" and (mark is None or mark["stale"]):
+            conf.record(
+                Confirmation(
+                    kind,
+                    key,
+                    actor=actor,
+                    user_id=user_id,
+                    revision=revision,
+                    fingerprint=info["fingerprint"],
+                    area=info["area"],
+                    label=info["label"],
+                    note=f"answer feedback {item_id}",
+                )
+            )
+        elif recorded.decision == "accept" and mark is not None:
+            verified.withdraw(
+                view,
+                kind,
+                key,
+                actor=actor,
+                user_id=user_id,
+                revision=revision,
+                note=f"answer feedback {item_id}",
+            )
+
+
+def present(
+    item: dict[str, Any],
+    *,
+    reviewer: bool,
+    user_id: str | None,
+    actor: str,
+    named: bool,
+    names: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """*item* as a caller may read it. A ``feedback`` item carries a reader's question and
+    the answer they got from their own (private) conversation: only reviewers and the
+    sender read them; anybody else who may list the inbox gets the item with the text
+    removed (``redacted``). The sender is shown by display name, never by sign-in address
+    (nobody with accounts off)."""
+    fb = item.get("feedback")
+    if not isinstance(fb, dict):
+        return item
+    from ontology.ontology import verified
+
+    sender = str(fb.get("created_by") or "")
+    own = (
+        fb.get("sender_id") == user_id
+        if user_id is not None and fb.get("sender_id") is not None
+        else fb.get("sender_id") is None and sender.lower() == (actor or "").lower()
+    )
+    shown = {k: v for k, v in fb.items() if k != "sender_id"}
+    shown["created_by"] = (
+        (verified.display_name(sender, names) or "")
+        if named and sender.lower() not in verified.NOBODY
+        else ""
+    )
+    shown["mine"] = bool(own)
+    if reviewer or own:
+        return {**item, "feedback": {**shown, "redacted": False}}
+    return {
+        **item,
+        "rationale": "",
+        "evidence": [],
+        "feedback": {**shown, "question": "", "answer": "", "created_by": "", "redacted": True},
+    }
 
 
 def decide_item(
@@ -805,6 +1092,7 @@ def decide_item(
     decided_by: str = "local",
     text: str | None = None,
     drafted: bool = False,
+    user_id: str | None = None,
 ) -> Decision:
     """Decide *item_id* the same way from the web API and the CLI, and audit it once
     (``review.decide``)."""
@@ -818,6 +1106,7 @@ def decide_item(
         text=text,
         drafted=drafted,
     )
+    _note_history(inbox, item_id, recorded, decided_by, user_id)
     audit(
         "review.decide",
         target=item_id[:300],
@@ -831,5 +1120,6 @@ def undo_item(inbox: Inbox, item_id: str, *, audit: Audit, actor: str = "local")
     (nothing audited) when there was no decision."""
     if not inbox.undo(item_id, actor=actor):
         return False
+    _note_history(inbox, item_id, None, actor, None)
     audit("review.undo", target=item_id[:300])
     return True

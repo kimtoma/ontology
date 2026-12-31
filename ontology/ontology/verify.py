@@ -156,6 +156,13 @@ class Evidence:
     verified: bool
     status: str
     source: str  # the source (name) of the document, for staleness
+    #: who confirmed the concept this quote grounds (:mod:`ontology.ontology.verified`)
+    human_verified: dict[str, Any] | None = None
+
+    @property
+    def confirmed(self) -> bool:
+        """A person confirmed the concept and the confirmation still holds."""
+        return bool(self.human_verified) and not self.human_verified.get("stale")  # type: ignore[union-attr]
 
     def citation(self) -> dict[str, Any]:
         out = {
@@ -171,9 +178,10 @@ class Evidence:
         shown = _display_name(self.concept)
         if shown != self.concept:
             out["concept_display_name"] = shown
+        out["human_verified"] = self.human_verified
         return out
 
-    def prompt_entry(self) -> dict[str, Any]:
+    def prompt_entry(self, *, weigh: bool = True) -> dict[str, Any]:
         out: dict[str, Any] = {
             "id": self.id,
             "concept": self.concept,
@@ -181,6 +189,8 @@ class Evidence:
             "verified": self.verified,
             "quote": self.quote,
         }
+        if weigh and self.confirmed:  # only then: a prompt without confirmed quotes is unchanged
+            out["confirmed_by_person"] = True
         if self.page is not None:
             out["page"] = self.page
         return out
@@ -191,7 +201,13 @@ class Retrieval:
     concepts: list[dict[str, Any]] = field(default_factory=list)  # id, label, kind, status
     relations: list[dict[str, Any]] = field(default_factory=list)
     evidence: list[Evidence] = field(default_factory=list)
+    #: concept id -> who confirmed it (kept out of ``concepts``: that list is prompt text)
+    marks: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+
+#: ``marks(local)`` -> the ``human_verified`` mark of a concept, or None;
+#: as ``quote_marks``: the mark of one evidence row, by its local
+Marks = Callable[[str], "dict[str, Any] | None"]
 
 # --- validation --------------------------------------------------------------------------
 
@@ -304,8 +320,18 @@ def retrieve(
     confirmed: frozenset[str],
     statement: str,
     concept_ids: Sequence[str] = (),
+    marks: Marks | None = None,
+    *,
+    weigh: bool = True,
+    quote_marks: Marks | None = None,
 ) -> Retrieval:
-    """The concepts, relations and evidence the claim is checked against (deterministic)."""
+    """The concepts, relations and evidence the claim is checked against (deterministic).
+    *marks* says who confirmed a concept; *quote_marks* who confirmed the document concept
+    an evidence row belongs to (a quote is never marked through a Term it was folded
+    into: :meth:`ontology.ontology.verified.VerifiedState.of_quote`). With *weigh*, the
+    quotes of confirmed concepts are taken (and numbered) first, round by round; the
+    concepts and the relations are listed as without it, so a confirmed concept takes no
+    relation slot from another. Without *weigh* the retrieval is the unweighted one."""
     from ontology.web.concepts import concept_detail
 
     chosen: list[dict[str, Any]] = []
@@ -349,6 +375,11 @@ def retrieve(
     ranked = _evidence_ranker(model, statement)
 
     out = Retrieval()
+    if marks is not None:
+        for c in chosen:
+            mark = marks(c["id"])
+            if mark is not None:
+                out.marks[c["id"]] = mark
     per_concept: list[tuple[dict[str, Any], str, list[str]]] = []
     seen_relations: set[str] = set()
     for item in chosen:
@@ -371,6 +402,9 @@ def retrieve(
                 }
             )
         per_concept.append((item, status, ranked(grounds_of[item["id"]])))
+    held = {cid for cid, m in out.marks.items() if not m.get("stale")}
+    if held and weigh:  # stable: the order inside each group is kept
+        per_concept.sort(key=lambda entry: entry[0]["id"] not in held)
 
     taken: dict[str, Evidence] = {}
     quotes: set[str] = set()
@@ -398,6 +432,7 @@ def retrieve(
                 verified=bool(row.verified),
                 status=status,
                 source=doc.source if doc else "",
+                human_verified=quote_marks(local) if quote_marks is not None else None,
             )
             taken[local] = ev
             out.evidence.append(ev)
@@ -455,6 +490,16 @@ def _concept_ref(concept: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def evidence_summary(cited: Sequence[Evidence]) -> dict[str, Any]:
+    """``{total, confirmed, basis}`` of the cited quotes: ``confirmed`` when every one
+    grounds a concept a person confirmed, ``mixed`` when some do, ``model`` when none
+    does. The verdict itself is always the model's reading of them."""
+    total = len(cited)
+    confirmed = sum(1 for e in cited if e.confirmed)
+    basis = "confirmed" if total and confirmed == total else "mixed" if confirmed else "model"
+    return {"total": total, "confirmed": confirmed, "basis": basis}
+
+
 def _result(
     verdict: str,
     explanation: str,
@@ -465,14 +510,21 @@ def _result(
     cited: Sequence[Evidence] = (),
     model_called: bool,
     reason: str | None = None,
+    weigh: bool = True,
     **extra: Any,
 ) -> dict[str, Any]:
+    # with the weighting on, the quotes of concepts a person confirmed first
+    shown = sorted(cited, key=lambda e: not e.confirmed) if weigh else list(cited)
     out: dict[str, Any] = {
         "revision": revision,
         "verdict": verdict,
         "explanation": explanation,
-        "citations": [e.citation() for e in cited],
-        "concepts": [_concept_ref(c) for c in retrieval.concepts],
+        "citations": [e.citation() for e in shown],
+        "evidence_basis": evidence_summary(cited),
+        "concepts": [
+            {**_concept_ref(c), "human_verified": retrieval.marks.get(c["id"])}
+            for c in retrieval.concepts
+        ],
         "retrieved": {
             "concepts": len(retrieval.concepts),
             "relations": len(retrieval.relations),
@@ -498,10 +550,21 @@ def check_claim(
     judge: Judge,
     *,
     revision: int | None,
+    marks: Marks | None = None,
+    weigh: bool = True,
+    quote_marks: Marks | None = None,
 ) -> dict[str, Any]:
     """The verdict on *statement* (already cleaned, see :func:`clean_statement`) over the
-    served model; see the module docstring for the shape and the fail-closed rules."""
-    retrieval = retrieve(model, index, confirmed, statement, concept_ids)
+    served model; see the module docstring for the shape and the fail-closed rules.
+    *marks*: who confirmed a concept (:meth:`ontology.ontology.verified.VerifiedState.of_local`);
+    *quote_marks*: who confirmed the concept an evidence row belongs to
+    (:meth:`~ontology.ontology.verified.VerifiedState.of_quote`). With *weigh* the confirmed
+    quotes come first and the model is told which quotes a person confirmed and to prefer
+    them when quotes disagree; without it the marks are only reported and the retrieval,
+    the prompt and the order of the citations are the unweighted ones."""
+    retrieval = retrieve(
+        model, index, confirmed, statement, concept_ids, marks, weigh=weigh, quote_marks=quote_marks
+    )
 
     def refuse(reason: str, called: bool) -> dict[str, Any]:
         return _result(
@@ -527,7 +590,13 @@ def check_claim(
                 statement,
                 retrieval.concepts,
                 retrieval.relations,
-                [e.prompt_entry() for e in retrieval.evidence],
+                [e.prompt_entry(weigh=weigh) for e in retrieval.evidence],
+            )
+            # only with confirmed quotes: every other prompt stays byte-identical
+            + (
+                prompts.VERIFY_CONFIRMED_NOTE
+                if weigh and any(e.confirmed for e in retrieval.evidence)
+                else ""
             ),
         },
     ]
@@ -563,6 +632,7 @@ def check_claim(
             revision=revision,
             cited=cited,
             model_called=True,
+            weigh=weigh,
             reason="stale_sources",
             judged=judgment.verdict,
         )
@@ -574,4 +644,5 @@ def check_claim(
         revision=revision,
         cited=cited,
         model_called=True,
+        weigh=weigh,
     )

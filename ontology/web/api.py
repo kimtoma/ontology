@@ -1158,10 +1158,17 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             raise ApiError(400, "invalid_status", f"status must be one of {', '.join(STATUSES)}")
         inbox = api.inbox(sources=sources or category == "stale_sources", project=ctx.store)
         head = ctx.store.latest_snapshot(with_model=False)
-        return {
-            "revision": head.revision if head else None,
-            **inbox.listing(category=category, status=status, page=page, size=size),
-        }
+        listing = inbox.listing(category=category, status=status, page=page, size=size)
+        if inbox.model is not None and head is not None:
+            from ontology.web import verified_api
+
+            state = verified_api.state_for(api, ctx.store, inbox.model, head.revision)
+            for item in listing["items"]:
+                for part in (item.get("concept"), item.get("term")):
+                    if part and part.get("node"):
+                        part["human_verified"] = verified_api.compact(state.of_local(part["node"]))
+        listing["items"] = [_shown_item(api, ctx, item) for item in listing["items"]]
+        return {"revision": head.revision if head else None, **listing}
 
     @router.get("/review/pending-count")
     def review_pending_count(ctx: ProjectContext = Ctx) -> dict[str, Any]:
@@ -1243,10 +1250,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
                 text=req.text,
                 drafted=req.drafted,
                 audit=ctx.audit,
+                user_id=ctx.user_id,
             )
         )
         item = {**inbox.items[item_id], "decision": decision.to_dict()}
-        return {"item": item, "decision": decision.to_dict()}
+        return {"item": _shown_item(api, ctx, item), "decision": decision.to_dict()}
 
     @router.delete("/review/{item_id:path}/decision")
     def review_undo(item_id: str, ctx: ProjectContext = Ctx) -> dict[str, Any]:
@@ -1339,10 +1347,15 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
         if layer not in LAYERS:
             raise ApiError(400, "invalid_layer", f"layer must be one of {', '.join(LAYERS)}")
+        from ontology.web import verified_api
+
         head, model = api.snapshot(revision, project=ctx.store)
         cap = max_nodes_from_env()
+        view = to_view(model, layer, evidence=evidence, max_nodes=cap)
+        state = verified_api.state_for(api, ctx.store, model, head.revision)
         return {
-            **to_view(model, layer, evidence=evidence, max_nodes=cap),
+            **view,
+            "nodes": verified_api.mark_nodes(state, view["nodes"]),
             "revision": head.revision,
             "max_nodes": cap,
             "warnings": [],
@@ -1369,7 +1382,15 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             body = neighborhood(model, id, depth=depth, rels=rels, limit=limit)
         except KeyError:
             raise ApiError(404, "unknown_node", f"no graph node {id[:80]!r}") from None
-        return {**body, "revision": head.revision, "warnings": []}
+        from ontology.web import verified_api
+
+        state = verified_api.state_for(api, ctx.store, model, head.revision)
+        return {
+            **body,
+            "nodes": verified_api.mark_nodes(state, body["nodes"]),
+            "revision": head.revision,
+            "warnings": [],
+        }
 
     @router.get("/ontology/graph/tree")
     def ontology_graph_tree(
@@ -1383,7 +1404,11 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         if group not in TREE_GROUPS:
             raise ApiError(400, "invalid_group", f"group must be one of {', '.join(TREE_GROUPS)}")
         head, model = api.snapshot(revision, project=ctx.store)
-        return {"group": group, "revision": head.revision, "tree": graph_tree(model, group)}
+        from ontology.web import verified_api
+
+        state = verified_api.state_for(api, ctx.store, model, head.revision)
+        tree = verified_api.mark_tree(state, graph_tree(model, group))
+        return {"group": group, "revision": head.revision, "tree": tree}
 
     @router.get("/ontology/concepts")
     def ontology_concepts(
@@ -1392,6 +1417,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
         origin: str = Query("", max_length=20),
         source: str = Query("", max_length=80),
         status: str = Query("", max_length=40),
+        verified: str = Query("", max_length=10),
         page: int = Query(1, ge=1),
         size: int = Query(50, ge=1, le=200),
         revision: int | None = Query(None, ge=1),
@@ -1404,6 +1430,7 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
             origin=origin,
             source=source,
             status=status,
+            verified=verified,
             page=page,
             size=size,
             revision=revision,
@@ -1525,6 +1552,9 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
 
     # claim check (ontology/web/verify_api.py, extended with optional revision) ---------
     _add_verify_route(router, api, ctx_dep)
+    from ontology.web import verified_api
+
+    verified_api.add_routes(router, api, Ctx)
 
     # publish approval: state, publish, restore (ontology/web/publish_api.py) ------------
     from ontology.web.publish_api import add_publish_routes
@@ -1563,6 +1593,24 @@ def ontology_summary(
     }
 
 
+def _shown_item(api: Api, ctx: ProjectContext, item: dict[str, Any]) -> dict[str, Any]:
+    """A review item as the caller may read it (:func:`ontology.web.review.present`)."""
+    if item.get("category") != "feedback":
+        return item
+    from ontology.ontology import verified
+    from ontology.web.review import present
+
+    named = api.settings.accounts_enabled
+    return present(
+        item,
+        reviewer=ctx.can("review.decide"),
+        user_id=ctx.user_id,
+        actor=ctx.actor,
+        named=named,
+        names=verified.user_names(ctx.store) if named else {},
+    )
+
+
 def concept_listing(
     api: Api,
     *,
@@ -1571,6 +1619,7 @@ def concept_listing(
     origin: str = "",
     source: str = "",
     status: str = "",
+    verified: str = "",
     page: int = 1,
     size: int = 50,
     revision: int | None = None,
@@ -1578,10 +1627,16 @@ def concept_listing(
     project: ProjectStore | None = None,
 ) -> dict[str, Any]:
     """``GET /api/ontology/concepts``: the concept index filtered and paged. Every item
-    carries its trust ``status`` (:mod:`ontology.ontology.trust`); *status* keeps the
-    concepts of one trust status; *evidence* > 0 adds up to that many ``evidence`` entries
-    (document title and sha256, page, quote, verified)."""
+    carries its trust ``status`` (:mod:`ontology.ontology.trust`) and ``human_verified``
+    (:mod:`ontology.ontology.verified`: who confirmed it, or null); *status* keeps the
+    concepts of one trust status; *verified* ``yes`` keeps the ones a person confirmed,
+    ``stale`` the ones whose confirmation needs another look; *evidence* > 0 adds up to
+    that many ``evidence`` entries (document title and sha256, page, quote, verified)."""
     from ontology.ontology import trust
+    from ontology.web import verified_api
+
+    if verified not in ("", "yes", "stale"):
+        raise ApiError(400, "invalid_verified", "verified must be yes or stale")
 
     if origin and origin not in ORIGINS:
         raise ApiError(400, "invalid_origin", f"origin must be one of {', '.join(ORIGINS)}")
@@ -1601,12 +1656,21 @@ def concept_listing(
     confirmed = trust.load_confirmed(api._view(project), head.revision)
     if status:
         items = [i for i in items if trust.concept_status(model, i["id"], confirmed) == status]
+    state = verified_api.state_for(api, api._view(project), model, head.revision)
+    if verified:
+        want_stale = verified == "stale"
+        items = [
+            i
+            for i in items
+            if (m := state.of_local(i["id"])) is not None and m["stale"] == want_stale
+        ]
     total = len(items)
     chunk = items[(page - 1) * size : page * size]
 
     def shown(i: dict[str, Any]) -> dict[str, Any]:
         out = {k: v for k, v in i.items() if not k.startswith("_")}
         out["status"] = trust.concept_status(model, i["id"], confirmed)
+        out["human_verified"] = verified_api.compact(state.of_local(i["id"]))
         if evidence > 0:
             out["evidence"] = trust.evidence_entries(model, i["id"])[:evidence]
         return out
@@ -1633,7 +1697,16 @@ def trust_summary(
     by_status = dict.fromkeys(trust.STATUSES, 0)
     for item in index.items:
         by_status[trust.concept_status(model, item["id"], confirmed)] += 1
-    return {"revision": head.revision, "total": len(index.items), "by_status": by_status}
+    from ontology.web import verified_api
+
+    state = verified_api.state_for(api, api._view(project), model, head.revision)
+    return {
+        "revision": head.revision,
+        "total": len(index.items),
+        "by_status": by_status,
+        # what a person confirmed (any trust status), and what needs another look
+        "human_verified": state.counts(i["id"] for i in index.items),
+    }
 
 
 def concept_body(
@@ -1668,10 +1741,24 @@ def concept_body(
             else d
             for d in decisions
         ]
+    from ontology.ontology import verified as verified_
+    from ontology.web import verified_api
+
+    state = verified_api.state_for(api, view, model, head.revision)
+    kind = verified_.kind_of(model, concept_id)
+    detail = {
+        **detail,
+        "relations": [
+            {**r, "human_verified": verified_api.compact(state.of("relation", r["id"]))}
+            for r in detail["relations"]
+        ],
+    }
     return {
         "revision": head.revision,
         **detail,
         "status": status,
+        "subject_kind": kind,
+        "human_verified": state.of(kind, concept_id) if kind else None,
         "decisions": decisions,
         # counts only: an agent's proposal is never read as evidence
         **view.agent_proposals().concept_counts(concept_id),

@@ -784,6 +784,54 @@ not asked again about a concept a person decided.
 
 ![Review page](screenshots/review.png)
 
+### Confirmed by a person
+
+A blue check next to a name means a person looked at it and said it is right. Under the name
+you see who and when: `Confirmed: 김하늘 · 12/31`. The check appears wherever the concept does:
+the Ontology list, the concept sheet, graph nodes, review cards, relations, the citations of a
+Workbench answer and the claim check. Blue is used for nothing else.
+
+- **Confirming.** Deciding an item in **Review** confirms the concept once the decision is
+  applied. You can also press **Confirm** in a concept sheet (for a concept, a Term or one
+  relation) when you checked it yourself; reviewers, editors and owners can. **Take back**
+  removes that mark; the history keeps both steps. A confirmation that came from a review
+  decision stays until the decision is undone in Review, whoever else confirmed or took back.
+  If the page you are reading is older than the newest revision and the item changed since,
+  **Confirm** is refused and asks you to reload and read it again. Next to a standing blue
+  check the page no longer shows the model's trust level; *From a table* stays on a Term.
+- **Needs another look.** If a later build changes what you confirmed (a concept's name or
+  quotes, a Term's tables or columns, a relation's ends), the check turns into a dashed gray one that says *Needs another
+  look*. It no longer counts as confirmed until someone presses **Confirm again**. The
+  Overview counts both, and the Ontology status filter lists them. The Overview's trust levels
+  put every concept in one row by where its content comes from, and *Confirmed by a person*
+  there counts review decisions only; the line with the blue check counts every concept and
+  Term a confirmation stands on now, so the two numbers can differ.
+- **In answers.** A Workbench answer shows its evidence in two groups: **Confirmed evidence**
+  first, then **Model evidence** ("no person has looked at these yet"). The confirmed group
+  names who confirmed once, with counts (`Confirmed: 김하늘 9 · 이도윤 3`), and a group longer
+  than six pieces folds the rest behind **and N more**. A quote is confirmed through the
+  concept or relation it belongs to; confirming a Term covers its tables and columns, not the quotes. The strip above the
+  answer is blue, *Based on confirmed evidence*, only when every piece is confirmed; otherwise
+  it says *Includes model inference · 2 of 5 pieces of evidence confirmed*. An answer that says
+  the ontology has no basis for the question, or a claim check that is not *Supported*, never
+  gets the blue strip, even with every piece confirmed. The answer text is
+  always the model's synthesis, and the page says so: the check belongs to the evidence, never
+  to the sentence. Confirmed evidence counts a little more when the answer is searched for and
+  when quotes disagree.
+- **Was this answer right?** Under an answer, **Right** leaves a note. **Wrong** asks which
+  evidence is wrong, or whether the evidence is right and the answer is not, and sends it to
+  **Review › Answer feedback**. There a reviewer sees who sent it and the quoted evidence and
+  answers **Evidence is right (confirm)**, **Edit evidence** or **Reject evidence**. Rejecting
+  takes back whatever confirmation the picked evidence has, a review decision's too. Everyone
+  who can ask can send feedback, viewers too. Your question and the answer go to the project's
+  reviewers (the form says so); other members see that an item exists, without the text.
+- **Experts.** The Overview's **Knowledge contributions** shows, per area (a source), how much
+  of it a person confirmed and who covers it. Click a name for their card. A member with 20
+  standing confirmations in one area can be designated its expert by an owner in
+  **Governance › Members** (the number is a setting under that table); nobody becomes an expert
+  automatically. An expert's confirmation shows the same blue check with the word **Expert**.
+- **Without accounts** the check reads *Confirmed by a person*, with no name and no experts.
+
 ### Data grades
 
 Data grades tell you how sensitive each source is: **Public**, **Internal**, **Confidential** or **Restricted**. They are off by default. To turn them on, add `ONTOLOGY_DATA_GRADES=1` to `.env` and restart with `uv run onto down && uv run onto up`. While the setting is off nothing in the app changes.

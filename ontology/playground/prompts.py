@@ -48,19 +48,35 @@ def context_tokens(hits: Sequence[Hit]) -> dict[str, Element]:
     return {f"E{i}": h.element for i, h in enumerate(hits, start=1)}
 
 
-def build_context(hits: Sequence[Hit]) -> str:
+#: how a context line says that a person confirmed the element
+CONFIRMED_TAG = "사람 확인"
+#: added to the question only when some context element is confirmed (a context without one
+#: gives the same prompt as before)
+CONFIRMED_NOTE = (
+    f"\n\n'{CONFIRMED_TAG}'이 붙은 요소는 사람이 검토해 확인한 것입니다. 요소끼리 내용이 "
+    "엇갈리면 확인된 요소를 따르고, 그렇게 했다는 것을 답에 한 문장으로 밝히세요."
+)
+
+
+def build_context(hits: Sequence[Hit], confirmed: frozenset[str] = frozenset()) -> str:
     lines = []
     for token, element in context_tokens(hits).items():
+        mark = f", {CONFIRMED_TAG}" if element.id in confirmed else ""
         lines.append(
-            f"[{token}] ({element.type}) {_escape_block(element.label)} | "
+            f"[{token}] ({element.type}{mark}) {_escape_block(element.label)} | "
             f"{_escape_block(element.text)}"
         )
     return "<ontology_context>\n" + "\n".join(lines) + "\n</ontology_context>"
 
 
 def chat_messages(
-    question: str, hits: Sequence[Hit], history: Sequence[dict[str, str]] = ()
+    question: str,
+    hits: Sequence[Hit],
+    history: Sequence[dict[str, str]] = (),
+    confirmed: frozenset[str] = frozenset(),
 ) -> list[dict[str, str]]:
+    """*confirmed*: ids of the hit elements a person confirmed (they are marked in the
+    context and preferred when elements disagree)."""
     msgs = [{"role": "system", "content": CHAT_SYSTEM}]
     turns = [t for t in history if t.get("role") in ("user", "assistant") and t.get("content")]
     for turn in turns[-HISTORY_TURNS:]:
@@ -68,10 +84,11 @@ def chat_messages(
         msgs.append(
             {"role": turn["role"], "content": _escape_block(str(turn["content"])[:HISTORY_CHARS])}
         )
+    held = confirmed & {h.element.id for h in hits}
     body = (
-        f"{build_context(hits)}\n\n질문: {question}\n\n"
+        f"{build_context(hits, held)}\n\n질문: {question}\n\n"
         "위 컨텍스트만 근거로 답하고, 근거 토큰([E1] 형식)을 붙이세요."
-    )
+    ) + (CONFIRMED_NOTE if held else "")
     if not hits:
         body = (
             f"<ontology_context>\n(관련 요소 없음)\n</ontology_context>\n\n질문: {question}"
@@ -79,6 +96,12 @@ def chat_messages(
         )
     msgs.append({"role": "user", "content": body})
     return msgs
+
+
+def declines(answer: str) -> bool:
+    """The answer says the context does not answer the question (rule 3's exact sentence),
+    whatever it cites besides: such an answer does not rest on its evidence."""
+    return NO_BASIS in " ".join(answer.split())
 
 
 def parse_citations(

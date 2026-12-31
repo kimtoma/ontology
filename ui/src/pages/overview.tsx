@@ -13,6 +13,8 @@ import { RoleNotice } from "@/components/role-notice"
 import { RunSheet } from "@/components/run-sheet"
 import { SampleOnboarding } from "@/components/sample-onboarding"
 import { TrustBadge } from "@/components/trust-badge"
+import { ContributionPanel } from "@/components/contribution-panel"
+import { SealShape } from "@/components/verified-badge"
 import { TRUST_TONE } from "@/lib/trust-tone"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -129,6 +131,30 @@ function TrustCard({ revision, className }: { revision: number; className?: stri
                 </li>
               ))}
             </ul>
+            {trust.data?.human_verified && (
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 text-sm" id="ops-verified">
+                <Link to="/ontology?verified=yes" data-verified-count={trust.data.human_verified.verified}
+                      className="inline-flex items-center gap-1.5 rounded-sm hover:underline focus-visible:focus-ring">
+                  <svg viewBox="0 0 24 24" className="size-4" aria-hidden><SealShape /></svg>
+                  {t("overview.verified.count")} <b className="tabular-nums">{fmtNumber(trust.data.human_verified.verified)}</b>
+                </Link>
+                <Link to="/ontology?verified=stale" data-stale-count={trust.data.human_verified.stale}
+                      className="inline-flex items-center gap-1.5 rounded-sm hover:underline focus-visible:focus-ring">
+                  <svg viewBox="0 0 24 24" className="size-4" aria-hidden><SealShape stale /></svg>
+                  {t("verified.stale")} <b className="tabular-nums">{fmtNumber(trust.data.human_verified.stale)}</b>
+                </Link>
+                {trust.data.human_verified.relations > 0 && (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {t("overview.verified.relations", { n: fmtNumber(trust.data.human_verified.relations) })}
+                  </span>
+                )}
+              </p>
+            )}
+            {trust.data?.human_verified && (
+              <p className="text-xs text-pretty text-muted-foreground" id="ops-verified-how">
+                {t("overview.verified.how", { tier: t("trust.confirmed") })}
+              </p>
+            )}
           </>
         )}
     </OpsCard>
@@ -428,6 +454,7 @@ export function OverviewDashboard({ ontology }: { ontology: OntologySummary }) {
       <div id="overview" className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
         <NoticesCard notices={notices} onAction={onAction} busy={busy} className="lg:col-span-2" />
         <TrustCard revision={ontology.revision} className="lg:col-span-2" />
+        <ContributionPanel className="lg:col-span-2" />
         <ConfirmCard onBuild={(s) => build.mutate(s)} />
         <SourcesCard now={now} />
       </div>

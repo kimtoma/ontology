@@ -256,6 +256,93 @@ export interface ConceptItem {
   alignment: { counts: Record<string, number>; best: AlignmentLink | null }
   /** how far the concept can be trusted (older services: absent) */
   status?: TrustStatus
+  /** a person confirmed it (separate from `status`: a table Term can be confirmed) */
+  human_verified?: HumanVerified | null
+}
+
+/** Who confirmed a concept, a Term or a relation. `by` is null with accounts off (a person
+    did, nobody is named). `stale`: its content changed since, so it needs another look. */
+export interface HumanVerified {
+  by: string | null
+  by_name: string | null
+  at: string
+  expert: boolean
+  stale: boolean
+  agent_assisted?: boolean
+  origin?: "explicit" | "decision" | string
+  area?: string
+}
+export type SubjectKind = "concept" | "term" | "relation"
+export interface ConfirmationRow {
+  id: number
+  subject_kind: SubjectKind
+  subject_key: string
+  action: "confirm" | "revoke"
+  origin: string
+  /** an opaque id of the person (null: accounts off, or a take-back read by a non-owner) */
+  by: string | null
+  by_name: string | null
+  /** owners only */
+  email?: string
+  at: string
+  revision: number | null
+  agent_assisted: boolean
+  note: string
+}
+export interface ConfirmationHistory {
+  kind: SubjectKind
+  id: string
+  human_verified: HumanVerified | null
+  history: ConfirmationRow[]
+}
+
+/** `GET /contributors`: who confirmed how much, per area (source). One answer feeds the
+    contributor card, the Members table and the Overview panel. */
+export interface ContributorArea { area: string; count: number; eligible: boolean; expert: boolean }
+export interface Contributor {
+  /** an opaque id of the person (the same as `HumanVerified.by`), never an address */
+  actor: string
+  /** the sign-in address: owners only */
+  email?: string
+  name: string | null
+  total: number
+  last_at: string | null
+  kinds: Record<string, number>
+  areas: ContributorArea[]
+  expert: boolean
+  /** owners only */
+  overturned?: number
+}
+export interface AreaCoverage {
+  area: string
+  /** standing confirmations (relations included) */
+  confirmed: number
+  experts: string[]
+  people: { actor: string; name: string | null; count: number }[]
+  /** concepts and Terms of the area, how many a person confirmed, how many need another look */
+  subjects: number
+  verified: number
+  stale: number
+}
+export interface Contributors {
+  threshold: number
+  total: number
+  week: number
+  people: Contributor[]
+  areas: AreaCoverage[]
+  accounts: boolean
+  can_manage: boolean
+}
+
+/** A reader's verdict on a Workbench answer. */
+export interface FeedbackRequest {
+  verdict: "right" | "wrong"
+  /** the stored answer: the service reads the question, the answer and what it cited */
+  conversation_id: string
+  message_id: string
+  /** the cited elements the reader picked, by id */
+  evidence?: { id: string }[]
+  note?: string
 }
 
 /** Where a concept's content comes from and whether a person or a quote check backs it. */
@@ -267,6 +354,8 @@ export interface TrustSummary {
   revision: number
   total: number
   by_status: Record<TrustStatus, number>
+  /** confirmed by a person, needing another look, and confirmed relations */
+  human_verified?: { verified: number; stale: number; relations: number }
 }
 
 export interface ConceptPage {
@@ -306,6 +395,7 @@ export interface ConceptRelation {
   other: string
   other_label: string
   source: string
+  human_verified?: HumanVerified | null
 }
 
 export interface ConceptDetail extends ConceptItem {
@@ -318,6 +408,8 @@ export interface ConceptDetail extends ConceptItem {
   relations: ConceptRelation[]
   alignments: AlignmentLink[]
   evidence: Evidence[]
+  /** what a confirmation of it is recorded as (term | concept) */
+  subject_kind?: SubjectKind
   /** review decisions about this concept (web/concept_decisions.py; older services: absent) */
   decisions?: ConceptDecision[]
   /** agent proposals waiting for a person, and conflicts a person accepted (counts only) */
@@ -466,6 +558,7 @@ export interface VerifyCitation {
   page: number | null
   verified: boolean
   status: TrustStatus | string
+  human_verified?: HumanVerified | null
 }
 
 export interface VerifyBasis {
@@ -481,7 +574,9 @@ export interface VerifyResult {
   verdict: "supported" | "contradicted" | "not_found" | "stale"
   explanation: string
   citations: VerifyCitation[]
-  concepts: { id: string; label: string; status: TrustStatus | string }[]
+  concepts: { id: string; label: string; status: TrustStatus | string; human_verified?: HumanVerified | null }[]
+  /** how many cited quotes ground a concept a person confirmed */
+  evidence_basis?: { total: number; confirmed: number; basis: "confirmed" | "mixed" | "model" }
   retrieved: { concepts: number; relations: number; evidence: number }
   basis: VerifyBasis
   model_called: boolean
@@ -494,16 +589,16 @@ export interface VerifyResult {
 
 export type ReviewCategory =
   | "proposals" | "axioms" | "unaligned" | "aliases" | "stale_sources"
-  | "definitions" | "folds" | "agent"
+  | "definitions" | "folds" | "agent" | "feedback"
 /** The review tabs. `definitions` (concepts whose definition is still to write) and `folds`
     (automatic merges a person may reject) are listed only when asked for and never counted
     in the badge total. */
 export const REVIEW_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "definitions", "folds", "agent",
+  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "definitions", "folds", "agent", "feedback",
 ]
 /** The categories that wait for a person (the badge and the Overview counts). */
 export const WAITING_CATEGORIES: ReviewCategory[] = [
-  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "agent",
+  "proposals", "axioms", "unaligned", "aliases", "stale_sources", "agent", "feedback",
 ]
 
 export type DecisionKind = "alignment" | "alias" | "concept" | "definition" | "agent"
@@ -548,8 +643,9 @@ export interface ReviewItem {
   /** al:<concept> | ax:<concept> | un:<concept> | alias:<term>|<alias> | src:<source> */
   id: string
   category: ReviewCategory
-  concept: { id: string; node: string; name: string; kind: string; source: string; definition: string } | null
-  term: { id: string; node: string; name: string } | null
+  concept: { id: string; node: string; name: string; kind: string; source: string; definition: string
+             human_verified?: HumanVerified | null } | null
+  term: { id: string; node: string; name: string; human_verified?: HumanVerified | null } | null
   relation: string | null
   confidence: number | null
   rationale?: string
@@ -567,6 +663,26 @@ export interface ReviewItem {
   source?: SourceFreshness
   /** agent (`ag:<proposal>`): what an outside agent suggested; a person decides */
   proposal?: AgentProposal
+  /** feedback (`fb:<id>`): a reader marked a Workbench answer wrong */
+  feedback?: AnswerFeedback
+}
+
+export interface AnswerFeedback {
+  id: string
+  question: string
+  answer: string
+  /** the sender's display name; "" with accounts off or when redacted */
+  created_by: string
+  /** the caller sent it */
+  mine?: boolean
+  /** the question and the answer were removed: only reviewers and the sender read them */
+  redacted?: boolean
+  created_at: string
+  revision: number | null
+  /** what the reader picked as wrong (none: the evidence is right, the answer is not) */
+  picks: { id: string; label: string; quote: string; confirmed: boolean }[]
+  /** a picked element was confirmed by a person: the item asks for another look */
+  reconfirm: boolean
 }
 
 /** An agent's suggestion (web/review.py `agent` items). Every string is the agent's:
@@ -713,6 +829,7 @@ export interface GraphNodeJson {
   enriched_by?: string
   individual_type?: string
   evidence_count?: number
+  human_verified?: HumanVerified | null
   metric?: boolean
   path?: string
   /** neighbourhood responses: concept links in the whole graph */
@@ -771,6 +888,7 @@ export interface MindTreeNode {
   hidden?: number
   /** a concept: its graph node and the fields the colours and the legend need */
   ref?: string
+  human_verified?: HumanVerified | null
   type?: GraphNodeJson["type"]
   kind?: string
   origin?: Origin
@@ -999,6 +1117,8 @@ export interface ElementChip {
   /** client route of the UI, e.g. /concepts?concept=<store id> (legacy) or /graph?focus=… */
   link: string
   graph_link: string
+  /** a person confirmed the element (as of the answer) */
+  human_verified?: HumanVerified | null
 }
 export interface RetrievedElement extends ElementChip {
   ref: string
@@ -1060,6 +1180,8 @@ export interface StoredMessage {
   content: string
   citations: Record<string, ElementChip>
   incomplete: boolean
+  /** the answer says the ontology does not cover the question */
+  no_basis?: boolean
   created_at: string
 }
 export interface SseEvent { event: string; data: unknown }
@@ -1309,6 +1431,8 @@ export interface ConceptQuery {
   source?: string
   /** one trust status (`TRUST_STATUSES`) */
   status?: string
+  /** yes: confirmed by a person; stale: needing another look */
+  verified?: string
   page?: number
   size?: number
   revision?: number | null
@@ -1478,13 +1602,28 @@ export const api = {
     request<{ removed: string }>(`/review/${encItem(itemId)}/decision`, { method: "DELETE" }),
   concepts: (params: ConceptQuery) => {
     const sp = new URLSearchParams({ page: String(params.page ?? 1), size: String(params.size ?? 30) })
-    for (const k of ["q", "kind", "origin", "source", "status"] as const) {
+    for (const k of ["q", "kind", "origin", "source", "status", "verified"] as const) {
       if (params[k]) sp.set(k, params[k]!)
     }
     if (params.revision) sp.set("revision", String(params.revision))
     return request<ConceptPage>(`/ontology/concepts?${sp}`).then((r) => ({ ...r, items: r.items.map(tidyConceptItem) }))
   },
   trust: () => request<TrustSummary>("/ontology/trust"),
+  confirmations: (kind: SubjectKind, id: string) =>
+    request<ConfirmationHistory>(`/ontology/confirmations?${new URLSearchParams({ kind, id })}`),
+  confirm: (kind: SubjectKind, id: string, revision?: number | null) =>
+    request<{ human_verified: HumanVerified | null }>(
+      "/ontology/confirmations", json("POST", revision ? { kind, id, revision } : { kind, id })),
+  unconfirm: (kind: SubjectKind, id: string) =>
+    request<{ human_verified: HumanVerified | null }>(`/ontology/confirmations?${new URLSearchParams({ kind, id })}`, { method: "DELETE" }),
+  contributors: () => request<Contributors>("/contributors"),
+  setExpert: (area: string, actor: string, expert: boolean) =>
+    request<Contributors>("/contributors/experts", json("PUT", { area, actor, expert })),
+  setExpertThreshold: (value: number) =>
+    request<Contributors>("/contributors/threshold", json("PUT", { value })),
+  answerFeedback: (body: FeedbackRequest) =>
+    request<{ id: string; verdict: string; status: string; review_item: string | null; duplicate?: boolean }>(
+      "/playground/feedback", json("POST", body)),
   concept: (id: string, revision?: number | null) =>
     request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`).then(tidyConcept),
   /** The whole unified graph with the evidence layer; the page filters layers client-side. */
@@ -1589,8 +1728,15 @@ export function errorMessage(err: unknown): string {
   if (refusal) return refusal
   // a write to an archived project: say so in the UI language
   if (err instanceof ApiError && err.code === "project_archived") return t("projects.error.project_archived")
+  // confirmations and answer verdicts: the refusals a person can act on
+  if (err instanceof ApiError && err.code && VERIFIED_ERRORS.has(err.code)) return t(`verified.error.${err.code}` as MessageKey)
   return err instanceof Error ? err.message : String(err)
 }
+
+const VERIFIED_ERRORS = new Set([
+  "changed_since_viewed", "decided_in_review", "already_confirmed", "not_confirmed", "unknown_answer", "not_cited",
+  "rate_limited",
+])
 
 const isGradeCode = (v: string): v is GradeCode => v === "O" || v === "S" || v === "C" || v === "R"
 

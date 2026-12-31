@@ -531,7 +531,7 @@ describe("members page", () => {
     }))
     renderApp("/p/main/members")
     const list = await screen.findByRole("table", { name: "Members" })
-    expect(within(list).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Email", "Name", "Role", "Member since", "Actions"])
+    expect(within(list).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Email", "Name", "Role", "Confirmations", "Member since", "Actions"])
     await within(list).findByText("lee@example.com")
     expect(within(list).getByText("you")).toBeInTheDocument()
 

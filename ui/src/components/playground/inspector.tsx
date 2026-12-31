@@ -4,7 +4,9 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { ConceptBody, OriginBadge } from "@/components/concept-sheet"
+import { ConfirmControl } from "@/components/confirm-control"
 import { ErrorState } from "@/components/empty-state"
+import { VerifiedBadge } from "@/components/verified-badge"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
@@ -20,7 +22,12 @@ function Details({ conceptId, onOpen }: { conceptId: string; onOpen: (id: string
   if (!c) return <div className="grid gap-3 p-4"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-20" /><Skeleton className="h-32" /></div>
   return (
     <div className="p-4" id="inspector-details">
-      <h3 className="text-base font-semibold break-words">{conceptLabel(c.name)}</h3>
+      <h3 className="text-base font-semibold break-words">
+        {conceptLabel(c.name)} <VerifiedBadge mark={c.human_verified} />
+      </h3>
+      {c.subject_kind && (
+        <div className="mt-1"><ConfirmControl kind={c.subject_kind} id={conceptId} mark={c.human_verified} revision={c.revision} /></div>
+      )}
       <div className="mt-1 mb-4 flex flex-wrap items-center gap-1.5">
         <OriginBadge origin={c.origin} />
         <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>

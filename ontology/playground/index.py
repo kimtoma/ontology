@@ -61,22 +61,46 @@ class ElementIndex:
     def __len__(self) -> int:
         return len(self.elements)
 
-    def search(self, vector: list[float], top_k: int = DEFAULT_TOP_K) -> list[Hit]:
+    def search(
+        self,
+        vector: list[float],
+        top_k: int = DEFAULT_TOP_K,
+        *,
+        confirmed: frozenset[str] = frozenset(),
+        boost: float = 0.0,
+    ) -> list[Hit]:
+        """Top-*top_k* by cosine. With *boost* > 0 the elements in *confirmed* (ids a
+        person confirmed) rank as if their cosine were ``(1 + boost)`` times higher; the
+        score a hit reports stays the plain cosine."""
         if not self._rows or not vector:
             return []
         q = np.asarray(vector, dtype=np.float32)
         norm = float(np.linalg.norm(q)) or 1.0
         scores = self._matrix @ (q / norm)
-        order = np.argsort(-scores, kind="stable")[:top_k]
+        ranked = scores
+        if boost > 0 and confirmed:
+            lift = np.asarray(
+                [1.0 + boost if self.elements[i].id in confirmed else 1.0 for i in self._rows],
+                dtype=np.float32,
+            )
+            ranked = np.where(scores > 0, scores * lift, scores)
+        order = np.argsort(-ranked, kind="stable")[:top_k]
         return [Hit(self.elements[self._rows[i]], round(float(scores[i]), 4)) for i in order]
 
     def retrieve(
-        self, vector: list[float], top_k: int = DEFAULT_TOP_K, max_neighbours: int | None = None
+        self,
+        vector: list[float],
+        top_k: int = DEFAULT_TOP_K,
+        max_neighbours: int | None = None,
+        *,
+        confirmed: frozenset[str] = frozenset(),
+        boost: float = 0.0,
     ) -> list[Hit]:
-        """Top-*top_k* by cosine, then the 1-hop neighbours of every retrieved class-like
-        element (relations touching it and the nodes at their other ends), in rank order,
-        at most *max_neighbours* (default *top_k*) of them."""
-        hits = self.search(vector, top_k)
+        """Top-*top_k* by cosine (see :meth:`search` for *confirmed* and *boost*), then the
+        1-hop neighbours of every retrieved class-like element (relations touching it and
+        the nodes at their other ends), in rank order, at most *max_neighbours* (default
+        *top_k*) of them."""
+        hits = self.search(vector, top_k, confirmed=confirmed, boost=boost)
         cap = top_k if max_neighbours is None else max_neighbours
         seen = {h.element.id for h in hits}
         extra: list[Hit] = []

@@ -5,6 +5,8 @@ import { ProjectLink as Link } from "@/components/project-link"
 
 import { ErrorState } from "@/components/empty-state"
 import { TrustBadge } from "@/components/trust-badge"
+import { ConfirmControl, RelationConfirm } from "@/components/confirm-control"
+import { VerifiedBadge } from "@/components/verified-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -238,6 +240,7 @@ export function ConceptBody({ c, omitBasics = false, onOpen, hideDecisions = fal
                 <code className="rounded-sm bg-gray-100 px-1.5 py-0.5 font-mono text-label-12 text-gray-1000">{r.predicate}</code>
                 {other(r.other, r.other_label)}
                 {r.label && r.label !== r.predicate && <span className="text-label-12 text-gray-900">{r.label}</span>}
+                <RelationConfirm id={r.id} mark={r.human_verified} readOnly={hideDecisions} revision={c.revision} />
               </li>
             ))}
           </ul>
@@ -369,6 +372,7 @@ export function ConceptSheet({ conceptId, onClose, onOpen, revision }: {
         <SheetHeader className="border-b border-gray-400 pr-12">
           <SheetTitle className="flex flex-wrap items-baseline gap-2 break-words">
             <span>{parsed?.title ?? t("concept.title")}</span>
+            <VerifiedBadge mark={c?.human_verified} size="lg" className="self-center" />
             {parsed?.tableTag && (
               <code
                 data-concept-table
@@ -385,13 +389,16 @@ export function ConceptSheet({ conceptId, onClose, onOpen, revision }: {
               {c && (
                 <>
                   <OriginBadge origin={c.origin} />
-                  <TrustBadge status={c.status} />
+                  <TrustBadge status={c.status} mark={c.human_verified} />
                   <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>
                   <span className="text-label-12 text-gray-900">{t("concept.evidenceCount", { n: c.evidence_count })}</span>
                 </>
               )}
             </div>
           </SheetDescription>
+          {c && conceptId && c.subject_kind && (
+            <ConfirmControl kind={c.subject_kind} id={conceptId} mark={c.human_verified} readOnly={!!revision} revision={c.revision} />
+          )}
           {conceptId && (
             <div className="grid gap-2 pt-1.5">
               <div className="flex flex-wrap items-center gap-2">

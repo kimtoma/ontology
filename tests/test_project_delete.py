@@ -121,6 +121,12 @@ def _populate(store: Store, slug: str) -> dict[str, str]:
     )
     evals.finish_run(eval_run["id"], "succeeded", metrics={})
     view.acquire_leases(["docs"], "test")
+    from ontology.store.confirmations import Confirmation, Feedback
+
+    conf = view.confirmations()
+    conf.record(Confirmation("concept", "concept-x", actor=f"{slug}@example.com", area="docs"))
+    conf.designate("docs", f"{slug}@example.com", by="local")
+    conf.add_feedback(Feedback("wrong", question="q", answer="a"))
     accounts = Accounts(store)
     user = accounts.by_email(f"{slug}@example.com") or accounts.create_user(f"{slug}@example.com")
     accounts.add_member(view.id, user.id, "editor")

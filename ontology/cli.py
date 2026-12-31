@@ -1038,6 +1038,13 @@ def review_list(
     listing = _inbox(settings, _store(settings)).listing(
         category=category, status=status, page=page, size=size or limit
     )
+    from ontology.web.review import present
+
+    # the server CLI reads as a reviewer; senders by display name, as in the web API
+    listing["items"] = [
+        present(i, reviewer=True, user_id=None, actor="", named=settings.accounts_enabled)
+        for i in listing["items"]
+    ]
     if as_json:
         typer.echo(json.dumps(listing, ensure_ascii=False, indent=2, default=str))
         return

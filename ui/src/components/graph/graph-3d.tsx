@@ -10,13 +10,15 @@ import SpriteText from "three-spritetext"
 import {
   AmbientLight, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, FogExp2,
   GridHelper, Group, Line, type LineBasicMaterial, LineDashedMaterial, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, type Object3D, type PerspectiveCamera, SphereGeometry, TorusGeometry, Vector3,
+  MeshStandardMaterial, type Object3D, type PerspectiveCamera, SphereGeometry, Sprite, SpriteMaterial,
+  SRGBColorSpace, TextureLoader, TorusGeometry, Vector3,
 } from "three"
 
 import { applyForces } from "@/components/graph/forces"
 import { labelOpacity, obliqueView, PITCH, YAW } from "@/components/graph/camera"
 import { escapeHtml, type GraphCanvasProps, whenPlaced } from "@/components/graph/types"
-import { SANS_STACK } from "@/lib/geist-colors"
+import { geist, SANS_STACK } from "@/lib/geist-colors"
+import { sealState, sealUri } from "@/lib/verified-seal"
 import { type GLink, type GNode, graphColors, linkEnds, RELATION_COLORS, RING_COLOR } from "@/lib/graph-data"
 
 type Methods = ForceGraphMethods<GNode, GLink>
@@ -241,6 +243,20 @@ export default function Graph3D({
       ring.onBeforeRender = (_r, _s, camera) => { ring!.quaternion.copy(camera.quaternion) }
       ring.raycast = () => {}  // the sphere takes the clicks
       group.add(ring)
+    }
+    const seal = sealState(node.human_verified)
+    if (seal) {  // a person confirmed it: the seal, always facing the camera, at the top right
+      const theme = document.documentElement.classList.contains("dark") ? "dark" : "light"
+      const texture = new TextureLoader().load(sealUri(seal, {
+        blue: geist(theme, "blue-700"), background: graphColors(theme).background, gray: geist(theme, "gray-700"),
+      }))
+      texture.colorSpace = SRGBColorSpace
+      const sprite = new Sprite(new SpriteMaterial({ map: texture, depthWrite: false, transparent: true, fog: false }))
+      sprite.scale.setScalar(1.1)
+      sprite.center.set(-0.35, -0.35)  // offset from the sphere's centre, in sprite sizes
+      sprite.raycast = () => {}
+      sprite.userData.seal = true
+      mesh.add(sprite)  // scales with the sphere
     }
     objects.current.set(node.id, { group, mesh, holder, label, ring })
     styleNodes([node], objects.current, styleRef.current)  // created when the node enters

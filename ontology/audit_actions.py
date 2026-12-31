@@ -52,6 +52,13 @@ AUDIT_ACTIONS: dict[str, str] = {
     "review.decide": "review",
     "review.undo": "review",
     "claim.verify": "verify",
+    # human confirmations, experts and answer feedback (web/verified_api.py)
+    "confirmation.confirm": "verified",
+    "confirmation.revoke": "verified",
+    "expert.designate": "verified",
+    "expert.remove": "verified",
+    "expert.threshold": "verified",
+    "playground.feedback": "verified",
     # publish approval (ontology/publishing.py)
     "revision.publish": "publishing",
     "revision.restore": "publishing",

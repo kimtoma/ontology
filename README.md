@@ -535,6 +535,63 @@ scheduled run adds no empty revisions:
 30 2 * * * cd /path/to/ontology && uv run onto build --resume && uv run onto apply
 ```
 
+### Confirmed by a person
+
+What a person checked is marked apart from what the model produced, on every surface: a blue
+check next to the name and a second line `Confirmed: <name> · <date>` (list rows, the concept
+sheet, graph nodes, review cards, relation chips, Workbench citations, the claim check, the
+Agent API, MCP and the CLI). The mark is the `human_verified` object
+(`{by, by_name, at, expert, stale, origin, agent_assisted}`, `null` when nobody confirmed; `by`
+is an opaque id of the person and `by_name` their display name, never the sign-in address) on
+concepts, Terms and relations. It is independent of the trust tier: a Term keeps the tier
+`table` and can carry the mark as well.
+
+- **How a mark is made.** A review decision that confirms a concept (once applied), or the
+  explicit **Confirm** on a concept, a Term or a relation (`onto ontology confirm <id>`,
+  `POST /api/ontology/confirmations`; permission `review.decide`). An agent's proposal never
+  carries the mark until a person accepts it; the mark then says `agent_assisted`.
+- **History is append-only.** Every confirmation and every taking-back is one row of
+  `confirmations` (who, when, revision, the content fingerprint). **Take back** adds a row; it
+  deletes nothing. An explicit confirmation and a review decision are kept apart: undoing one
+  never removes the other person's mark. `POST` takes the `revision` you were reading and is
+  refused (`409 changed_since_viewed`) when the subject changed since. `GET /api/ontology/confirmations?kind=&id=` returns the history.
+- **Needs another look.** A confirmation records a fingerprint of what was confirmed (a document
+  concept: its name and evidence quotes; a Term: its tables and columns; a relation: its two
+  ends, kind and quotes). When a later build
+  changes that content the mark turns `stale` (a dashed gray check, no blue) and stops counting
+  as confirmed until someone confirms again.
+- **Weight.** Workbench retrieval ranks a confirmed element as `cosine × (1 +
+  ONTOLOGY_VERIFIED_BOOST)` (the reported score stays the cosine; an element the search did not
+  retrieve is never pulled in), and the claim check lists person-confirmed quotes first and tells
+  the judge which ones they are, to prefer them when quotes disagree. A quote counts as
+  confirmed through the document concept or relation it belongs to, not through a Term that concept was
+  folded into. `0` turns both off: the retrieval, the prompt and the order of the citations are
+  then exactly the unweighted ones, and the marks are only reported. The
+  answer text is always the model's synthesis: the UI marks the evidence, never the sentence,
+  and says `Based on confirmed evidence` only when every citation is confirmed and the answer
+  rests on it (not when the answer says the ontology has no basis, `no_basis` in the chat
+  stream and the stored message, nor when a claim check is not `supported`)
+  (`evidence_basis: {total, confirmed, basis: confirmed|mixed|model}` in the API).
+- **Contributors and experts.** `GET /api/contributors` (`onto ontology contributors`) gives
+  per person and per area (an area is a source) the standing confirmations, and per area the
+  share of its concepts a person confirmed. A member with `20` standing confirmations in one
+  area (a project setting, `PUT /api/contributors/threshold`) is *eligible*; an owner
+  (`members.manage`) then designates the expert in **Governance › Members**
+  (`PUT /api/contributors/experts`). Nobody is promoted automatically. Counts are visible to
+  project members, the number of a person's confirmations others took back to owners only. With
+  accounts off the mark reads `Confirmed by a person`, without a name or an expert.
+- **Answer feedback.** Under a Workbench answer **Right** / **Wrong**: *Right* is stored as a
+  signal only; *Wrong* asks which cited evidence is wrong (or "the evidence is right, the answer
+  is wrong") and creates a review item (`POST /api/playground/feedback`, permission
+  `playground.ask`, so viewers can send it). A reviewer then answers **Evidence is right
+  (confirm)**, which confirms the picked evidence in their name, **Edit evidence**, or
+  **Reject evidence**, which takes back every confirmation of it (an explicit one and a
+  review decision's). The request carries only `conversation_id`, `message_id` and the ids of
+  the cited elements picked: the service reads the question, the answer and the quotes from the
+  stored conversation, so a reviewer never reads text the sender made up. The sender must be
+  able to read that answer; one verdict per person and answer, at most 30 an hour. Reviewers
+  and the sender read the question and the answer; other members see the item without them.
+
 ## Offline (air-gapped) install
 
 For a Linux x86_64 server (glibc 2.28 or newer: RHEL/Rocky 8+, Ubuntu 20.04+) with no
@@ -881,6 +938,8 @@ are installation-wide and list the projects.
 | `onto ontology publish [--expected N]` / `restore <rev>` | Publishes the newest candidate (`--expected` names the candidate you reviewed) or makes an earlier published revision the published one again; both need approval on and an owner (`--as <email>` applies the same rules to that user; plain CLI acts as `cli`). See [Publish approval and restore](#publish-approval-and-restore). |
 | `onto ontology concepts [-q TEXT] [--kind K] [--origin structured\|document\|aligned] [--source S] [--revision R] [--page P] [--size N]` | Lists or searches the concepts, a page at a time (the Ontology page's table). |
 | `onto ontology concept <id> [--revision R]` | One concept: definitions, synonyms, rejected aliases, alignments with their status, evidence quotes and review decisions. |
+| `onto ontology confirm <id> [--relation] [--undo] [--note TEXT]` | Confirms a concept, a Term or (with `--relation`, the id `subject\|kind\|object`) a relation in your name; `--undo` takes it back. The history keeps both. |
+| `onto ontology contributors` | Who confirmed how much per area (source), each area's experts and the expert threshold. |
 | `onto ontology graph [--layer all\|structured\|documents\|aligned] [--evidence] [--revision R] [--out FILE]` | The graph's nodes and edges (`--out` writes the JSON). |
 | `onto review list [--category C] [--status pending\|decided\|all] [--page P] [--size N] [--json]` | Lists the review inbox (proposals, axioms, unaligned, aliases, stale sources), a page at a time. |
 | `onto review accept <id> [--relation same\|related\|narrower\|broader] [--term T] [--note N]` / `reject <id>` / `acknowledge <id>` / `undo <id>` | Records or removes a person's decision on one item. |
@@ -1270,6 +1329,7 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_UPLOAD_MAX_MB` | `200` | Web UI upload limit per request. |
 | `ONTOLOGY_ENV_BACKUP_SECRETS` | off | `1` keeps secret values (keys, passwords, tokens) in the `.env.bak-*` backups that `init`, `provider use` and the Settings page write; by default they read `***`. |
 | `ONTOLOGY_GRAPH_MAX_NODES` | `1500` | Most nodes the graph view receives (the best-connected nodes are kept). |
+| `ONTOLOGY_VERIFIED_BOOST` | `0.05` | Extra weight of what a person confirmed: Workbench retrieval ranks a confirmed element as `cosine × (1 + boost)` and the claim check prefers person-confirmed quotes. `0` turns it off; at most `0.5`. |
 | `ONTOLOGY_DEBUG` | `0` | `1` prints full tracebacks for unexpected CLI errors. |
 | `ONTOLOGY_LOCK_TIMEOUT_S` | `300` | Maximum wait for the Postgres advisory lock around vector-table setup. |
 | `ONTOLOGY_STORE_LOCK_TIMEOUT_S` | `120` | Maximum total wait for a SQLite store lock. |

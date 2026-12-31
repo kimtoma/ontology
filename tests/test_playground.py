@@ -850,6 +850,27 @@ def client(isolated_env, monkeypatch):
     return TestClient(app), settings, app, llm, embed
 
 
+def test_an_answer_that_declines_is_flagged_live_and_in_history(client):
+    c, settings, app, llm, embed = client
+    resp = c.post(f"{API}/chat", json={"question": "계약이란?"})
+    events = dict(_sse(resp.text))
+    assert events["citations"]["no_basis"] is False
+    # the model says the context does not answer, yet still cites what it looked at
+    llm.answer = f"{prompts.NO_BASIS}. 연체 이자율은 컨텍스트에 없습니다 [E1]"
+    resp = c.post(f"{API}/chat", json={"question": "연체 이자율은?"})
+    events = dict(_sse(resp.text))
+    assert events["citations"]["no_basis"] is True and "E1" in events["citations"]["citations"]
+    conv = c.get(f"{API}/conversations/{events['done']['conversation_id']}").json()
+    assert [m["no_basis"] for m in conv["messages"] if m["role"] == "assistant"] == [True]
+    assert all("no_basis" not in m for m in conv["messages"] if m["role"] == "user")
+
+
+def test_declines_reads_the_exact_sentence_whatever_the_spacing():
+    assert prompts.declines("온톨로지에  근거가\n없습니다. 무엇이 부족한지 ...")
+    assert not prompts.declines("계약기간은 3년입니다 [E1]")
+    assert not prompts.declines("")
+
+
 def test_chat_streams_cites_and_persists(client):
     c, settings, app, llm, embed = client
     resp = c.post(f"{API}/chat", json={"question": "계약이란?"})

@@ -27,7 +27,7 @@ const proposal: ReviewItem = {
               revision: 3, created_at: NOW, requested_for: "", stale: false },
   decision: null,
 }
-const COUNTS = { proposals: 0, axioms: 1, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 1, total: 2 }
+const COUNTS = { proposals: 0, axioms: 1, unaligned: 0, aliases: 0, stale_sources: 0, definitions: 0, folds: 0, agent: 1, feedback: 0, total: 2 }
 const listing = (items: ReviewItem[]) => ({
   revision: 3, counts: COUNTS, unapplied: 0, status: "pending", category: null, page: 1, size: 8,
   total: items.length, pages: 1, items,
