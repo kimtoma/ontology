@@ -186,7 +186,7 @@ export default function ReviewPage() {
       <RoleNotice permission="review.decide" message="auth.notice.review" />
       <ApplyBanner className="mb-4" />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="min-w-0 flex-1 overflow-x-auto">
+        <div className="no-scrollbar min-w-0 flex-1 overflow-x-auto">{/* a tab strip scrolls without a bar, like the other strips */}
           <Tabs value={tab} onValueChange={(v) => update({ category: v, page: null })}>
             <TabsList id="review-tabs" aria-label={t("review.tabs")}>
               {visibleTabs.map((c) => {

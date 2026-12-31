@@ -101,6 +101,9 @@ describe("import file parsing", () => {
   })
 })
 
+const SAMPLE = (set: string, registered: boolean, eval_claims: number) =>
+  ({ set, path: `/samples/${set}`, sources: [], registered, eval_claims })
+
 describe("Evaluation page", () => {
   it("explains an empty set, offers the sample and says when nothing is built", async () => {
     const user = userEvent.setup()
@@ -109,6 +112,7 @@ describe("Evaluation page", () => {
       "GET /ontology": noSnapshot,
       "GET /eval/items": () => (loaded ? { items: [ITEM(1)], count: 1 } : { items: [], count: 0 }),
       "GET /eval/runs": { runs: [] },
+      "GET /samples": [SAMPLE("quickstart", false, 20), SAMPLE("hanbit", true, 40)],
       "POST /eval/sample": () => { loaded = true; return { added: 40, skipped: 0, invalid: [], count: 40 } },
     })
     renderPage(<><EvaluationPage /><Toaster /></>)
@@ -119,9 +123,36 @@ describe("Evaluation page", () => {
     const runButton = document.getElementById("btn-eval-run") as HTMLButtonElement
     expect(runButton).toBeDisabled()
     expect(runButton).toHaveAttribute("title", "Build the ontology first.")
-    await user.click(screen.getByRole("button", { name: "Load the hanbit sample (40 claims)" }))
+    // only the sample set this project has loaded is offered, by name, and that set is what is asked for
+    await user.click(await screen.findByRole("button", { name: "Load the hanbit sample claims (40)" }))
+    expect(screen.queryByRole("button", { name: /quickstart/ })).toBeNull()
     await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path === "/eval/sample")).toHaveLength(1))
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.path === "/eval/sample")?.init?.body)))
+      .toEqual({ set: "hanbit" })
     expect(await screen.findByText("Claim number 1")).toBeInTheDocument()
+  })
+
+  it("offers no sample in a project that has no sample set loaded", async () => {
+    mockFetch({
+      "GET /ontology": noSnapshot, "GET /eval/items": { items: [], count: 0 }, "GET /eval/runs": { runs: [] },
+      "GET /samples": [SAMPLE("quickstart", false, 20), SAMPLE("hanbit", false, 40)],
+    })
+    renderPage(<EvaluationPage />)
+    expect(await screen.findByText("No claims in the set yet")).toBeInTheDocument()
+    expect(screen.getByText(/Add claims above or import a file\./)).toBeInTheDocument()
+    await waitFor(() => expect(document.getElementById("eval-add-form")).not.toBeNull())
+    expect(document.getElementById("btn-eval-sample")).toBeNull()
+    expect(screen.queryByText(/hanbit/i)).toBeNull()
+  })
+
+  it("names the quickstart sample where that is the one loaded, and skips a set without claims", async () => {
+    mockFetch({
+      "GET /ontology": noSnapshot, "GET /eval/items": { items: [], count: 0 }, "GET /eval/runs": { runs: [] },
+      "GET /samples": [SAMPLE("quickstart", true, 20), SAMPLE("other", true, 0)],
+    })
+    renderPage(<EvaluationPage />)
+    expect(await screen.findByRole("button", { name: "Load the quickstart sample claims (20)" })).toBeInTheDocument()
+    expect(document.querySelectorAll("[data-eval-sample]")).toHaveLength(1)
   })
 
   it("asks to add claims before running a built project with an empty set", async () => {

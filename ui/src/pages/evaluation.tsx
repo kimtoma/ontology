@@ -23,9 +23,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
-  keys, useEvalItems, useEvalRun, useEvalRuns, useOntology,
+  keys, useEvalItems, useEvalRun, useEvalRuns, useOntology, useSamples,
 } from "@/hooks/queries"
-import { fmtDate, tn, useT, type MessageKey } from "@/i18n"
+import { fmtDate, fmtNumber, tn, useT, type MessageKey } from "@/i18n"
 import {
   api, ApiError, errorMessage, EVAL_EXPECTED, type EvalExpected, type EvalImportResult, type EvalItem,
   type EvalResult, type EvalRun, type EvalRunDetail,
@@ -400,8 +400,11 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
     onSuccess: () => { setConfirm(null); toast.success(t("eval.item.deleted")); refresh() },
     onError: (e) => { setConfirm(null); toastError(e, t("eval.item.deleteFailed"), { description: errorMessage(e) }) },
   })
+  // a sample is offered only for a set this project has loaded: its claims are about that data
+  const samples = useSamples()
+  const offered = (samples.data ?? []).filter((s) => s.registered && (s.eval_claims ?? 0) > 0)
   const sample = useMutation({
-    mutationFn: api.eval.sample,
+    mutationFn: (set: string) => api.eval.sample(set),
     onSuccess: (r) => { toast.success(t("eval.sample.added", { added: r.added, skipped: r.skipped })); refresh() },
     onError: (e) => toastError(e, t("eval.import.failed"), { description: errorMessage(e) }),
   })
@@ -494,13 +497,17 @@ function Items({ items, writable }: { items: EvalItem[]; writable: boolean }) {
       )}
 
       {!items.length ? (
-        <EmptyState icon={ClipboardCheck} title={t("eval.items.empty.title")} hint={t("eval.items.empty.hint")}
-                    action={writable && (
+        <EmptyState icon={ClipboardCheck} title={t("eval.items.empty.title")}
+                    hint={t(writable ? "eval.items.empty.hint" : "eval.items.empty.hint.read")}
+                    action={writable && offered.length > 0 && (
                       <div className="flex flex-col items-center gap-1.5">
-                        <Button id="btn-eval-sample" onClick={() => sample.mutate()} disabled={sample.isPending}>
-                          {sample.isPending && <Loader2 className="animate-spin" aria-hidden />}
-                          {t("eval.sample")}
-                        </Button>
+                        {offered.map((s, i) => (
+                          <Button key={s.set} id={i === 0 ? "btn-eval-sample" : undefined} data-eval-sample={s.set}
+                                  onClick={() => sample.mutate(s.set)} disabled={sample.isPending}>
+                            {sample.isPending && sample.variables === s.set && <Loader2 className="animate-spin" aria-hidden />}
+                            {t("eval.sample", { set: s.set, n: fmtNumber(s.eval_claims ?? 0) })}
+                          </Button>
+                        ))}
                         <span className="text-label-12 text-gray-900">{t("eval.sample.hint")}</span>
                       </div>
                     )} />

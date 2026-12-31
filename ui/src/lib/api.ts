@@ -219,6 +219,8 @@ export interface OntologySummary {
   revision: number
   created_at: string
   run_id: string
+  /** what made the revision: build | apply (null: the run is gone; absent on the agent API) */
+  run_kind?: string | null
   workspace: string
   base_iri: string
   sources: SnapshotSource[]
@@ -963,6 +965,8 @@ export interface SampleSet {
   path: string
   sources: SampleSource[]
   registered: boolean
+  /** labelled evaluation claims the set ships (0 or absent: none) */
+  eval_claims?: number
   /** expected build time per chat provider (`demo` prints the same table) */
   durations?: Record<string, { text: string; measured: boolean }>
 }
@@ -1538,7 +1542,8 @@ export const api = {
       request<EvalImportResult>("/eval/items/import", json("POST", { items })),
     deleteItem: (id: string) => request<{ deleted: string }>(`/eval/items/${enc(id)}`, { method: "DELETE" }),
     /** The 40 labelled claims of the hanbit sample. */
-    sample: () => request<EvalImportResult>("/eval/sample", { method: "POST" }),
+    /** the labelled claims of sample set *set* (the server's own choice when omitted) */
+    sample: (set?: string) => request<EvalImportResult>("/eval/sample", set ? json("POST", { set }) : { method: "POST" }),
     /** No revision: the one consumers read. With publish approval on: the published or the candidate. */
     startRun: (revision?: number) =>
       request<{ run: EvalRun }>("/eval/runs", revision ? json("POST", { revision }) : { method: "POST" }),

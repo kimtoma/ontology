@@ -280,7 +280,9 @@ describe("Connect page", () => {
     setLang("ko", false)
     mockFetch(routes([record({ revision_pin: 3 })]))
     renderPage(<ConnectPage />)
-    expect(await screen.findByRole("heading", { name: "연결" })).toBeInTheDocument()
+    // the page is titled like its menu entry
+    expect(await screen.findByRole("heading", { name: t("nav.connect") })).toBeInTheDocument()
+    expect(t("connect.title")).toBe(t("nav.connect"))
     expect(await screen.findByText("리비전 3 고정")).toBeInTheDocument()
     await user.click(screen.getByRole("tab", { name: "REST (curl)" }))
     expect(document.querySelector("#howto-curl")?.textContent).toContain("/agent/v1/concepts?q=계약&limit=5")

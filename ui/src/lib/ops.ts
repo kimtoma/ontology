@@ -11,8 +11,8 @@ import { isActiveRun, latestExport } from "@/lib/checklist"
 import { RUN_LABEL } from "@/lib/labels"
 
 const DAY_MS = 86_400_000
-/** A build older than this is worth a notice. */
-export const OLD_BUILD_DAYS = 7
+/** A source read longer ago than this, whose changes the check cannot see, is worth a notice. */
+export const OLD_READ_DAYS = 7
 
 /** "just now", "5 min ago", "3 h ago", "9 days ago" ("" for a missing or bad date). */
 export function ago(iso: string | null | undefined, now: number = Date.now()): string {
@@ -51,7 +51,7 @@ export const staleSources = (rows: SourceFreshness[] | undefined) =>
 /** build = a resume build of the changed sources */
 export type NoticeAction = "apply" | "export" | "build" | "open-run"
 export interface Notice {
-  id: "old-build" | "unapplied" | "export" | "stale" | "failed"
+  id: "old-read" | "unapplied" | "export" | "stale" | "failed"
   tone: "info" | "warn" | "error"
   text: string
   action?: NoticeAction
@@ -67,8 +67,18 @@ export interface NoticeInput {
   now?: number
 }
 
+/** The source the freshness check cannot vouch for and that was read longest ago: a database
+    (compared by its schema only, so changed rows go unseen) or one that could not be checked.
+    Files and documents sources are compared by content, so "fresh" there means unchanged. */
+export function oldestUnverified(rows: SourceFreshness[] | undefined): SourceFreshness | undefined {
+  return (rows ?? [])
+    .filter((r) => r.last_built_at && (r.state === "unknown" || (r.kind === "database" && r.state === "fresh")))
+    .sort((a, b) => new Date(a.last_built_at!).getTime() - new Date(b.last_built_at!).getTime())[0]
+}
+
 /** What an operator should look at: a failed last run, unapplied decisions, changed sources,
-    an old build, an export behind the latest revision. Data still loading adds nothing. */
+    a source read long ago that cannot be checked, an export behind the latest revision.
+    Data still loading adds nothing. */
 export function opsNotices(input: NoticeInput): Notice[] {
   const now = input.now ?? Date.now()
   const out: Notice[] = []
@@ -84,15 +94,14 @@ export function opsNotices(input: NoticeInput): Notice[] {
   }
   const stale = staleSources(input.freshness).length
   if (stale > 0) out.push({ id: "stale", tone: "warn", action: "build", text: tn("overview.notice.stale", stale) })
-  const lastBuild = runs.find((r) => r.kind === "build" && r.status === "succeeded")
-  const builtAt = lastBuild?.finished_at ?? lastBuild?.started_at ?? input.ontology?.created_at
-  // the notice's button depends on the freshness (build the changed sources, or none when
-  // nothing changed: a resume build would be a no-op): wait for it, or the button flips once it arrives
-  if (builtAt && input.freshness) {
-    const days = Math.floor((now - new Date(builtAt).getTime()) / DAY_MS)
-    if (days >= OLD_BUILD_DAYS) {
-      out.push({ id: "old-build", tone: "info", action: stale > 0 ? "build" : undefined,
-                 text: tn("overview.notice.oldBuild", days) })
+  // age alone is no news: sources confirmed unchanged stay quiet. The notice names a source by
+  // the same read time its row shows (last_built_at), so the two can be reconciled.
+  const unsure = oldestUnverified(input.freshness)
+  if (unsure) {
+    const days = Math.floor((now - new Date(unsure.last_built_at!).getTime()) / DAY_MS)
+    if (days >= OLD_READ_DAYS) {
+      const why = unsure.state === "unknown" ? "unknown" : "database"
+      out.push({ id: "old-read", tone: "info", text: tn(`overview.notice.oldRead.${why}`, days, { name: unsure.name }) })
     }
   }
   if (input.ontology && input.exports) {

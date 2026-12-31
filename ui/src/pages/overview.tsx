@@ -207,7 +207,7 @@ function SourcesCard({ now, className }: { now: number; className?: string }) {
                   <span className="font-medium break-all">{s.name}</span>
                   <span className="text-muted-foreground">{t(`fresh.state.${s.state}` as MessageKey)}</span>
                   {s.state !== "fresh" && freshnessText(s) && <span className="text-xs" data-reasons>{freshnessText(s)}</span>}
-                  {s.last_built_at && <span className="text-xs text-muted-foreground" title={fmtDate(s.last_built_at)}>· {t("fresh.lastBuilt", { ago: ago(s.last_built_at, now) })}</span>}
+                  {s.last_built_at && <span className="text-xs text-muted-foreground" title={t("fresh.lastBuilt.title", { date: fmtDate(s.last_built_at) })}>· {t("fresh.lastBuilt", { ago: ago(s.last_built_at, now) })}</span>}
                 </li>
               ))}
             </ul>

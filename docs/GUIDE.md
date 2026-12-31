@@ -485,8 +485,11 @@ English and Korean.
 
 A top view strip switches between **Catalog** (the searchable concept list), **Graph**
 (`/ui/graph`), **Changes** (diff between any **From → To** revisions), **Quality** (monochrome
-scorecards for *Connected*, *Defined*, *Evidenced* and *Grounded*, where clicking a failing
-concept opens its sheet) and **Exports** (browse revision folders, preview `.ttl`, `.jsonld`,
+scorecards for *Connected*, *Defined*, *Evidenced* and *Grounded*, each with a line saying
+what it measures, where clicking a failing concept opens its sheet; *Evidenced* and
+*Grounded* count document concepts only, and *Grounded* is the share merged into or aligned
+with a Term from your tables, so it is naturally low when the documents cover more than the
+tables) and **Exports** (browse revision folders, preview `.ttl`, `.jsonld`,
 `.graphml`, `.json` and `.html` files in place, copy, download `.zip` or trigger an export).
 The summary card also shows the base URI with a copy button.
 
@@ -595,9 +598,10 @@ latest revision.
 **Build the list** at the foot of the page: type a claim (at most 500 characters), pick the
 expected answer, add a note if you like, then **Add**. **Import JSON or CSV** takes a JSON
 list of `{"claim": "...", "expected": "supported", "note": "..."}` or a CSV file whose first
-row is `claim,expected,note`; duplicates are skipped and invalid rows are named. For the hanbit
-sample project, **Load the hanbit sample (40 claims)** fills the list in one click (in a project
-that registered the quickstart sample it loads that set's 20 claims instead).
+row is `claim,expected,note`; duplicates are skipped and invalid rows are named. In a
+project that loaded a sample set, the empty list offers that set's own claims (**Load the
+hanbit sample claims (40)**, or the quickstart set's 20) and fills the list in one click; a
+project without a sample set is offered none, because the claims are about that sample's data.
 
 ![Evaluation page](screenshots/eval.png)
 
@@ -731,8 +735,10 @@ Once something is built, the start page (**Overview**, first in the sidebar) ans
   freshness dot and one primary action (**Rebuild changed**, **Build ontology** or **View live
   run**), plus quiet links to **Ontology** and pending candidate publishing.
 - **Operations notices**: decisions not applied yet (with **Apply**), changed
-  sources, a build older than 7 days, an export older than the latest revision, a failed
-  run. When there is no warning it is one line: "No warnings. Builds, sources and exports are
+  sources, a source read more than 7 days ago whose changes cannot be checked (a database is
+  compared by its schema only, so changed rows go unseen; files and documents are compared by
+  content, so an unchanged one raises no notice however old), an export older than the latest
+  revision, a failed run. When there is no warning it is one line: "No warnings. Builds, sources and exports are
   fine." (Items waiting in the review inbox are listed separately, below.)
 - **Needs your confirmation**: how many items wait in each review category (zero-count chips
   hide once anything waits), and the first five items, which you can accept or reject right there.
@@ -740,7 +746,10 @@ Once something is built, the start page (**Overview**, first in the sidebar) ans
   four levels (*Confirmed by a person*, *From a table*, *Model, quotes verified*, *Model,
   unverified*); click any level to filter **Ontology → Catalog**.
 - **Sources**: each source and whether it changed since its last build, in plain words
-  ("3 files added, 1 changed", "the database schema changed"). To rebuild them, use the
+  ("3 files added, 1 changed", "the database schema changed"), with when a build last read
+  its data ("last read 9 days ago"; the **Sources** page shows the same time next to each
+  source's state, while its *Last run* column is the newest run, which may have reused that
+  data). To rebuild them, use the
   release strip's **Rebuild changed**: it rebuilds only those sources and keeps every other
   step (a resume build). The notices and this card explain; the strip holds the one button.
 

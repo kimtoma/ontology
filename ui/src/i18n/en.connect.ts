@@ -1,4 +1,4 @@
-/* English strings of the Connect page: tokens and settings for outside agents (MCP, REST). */
+/* English strings of the Agents page (route /connect): tokens and settings for outside agents (MCP, REST). */
 export const enConnect = {
   "nav.connect": "Agents",
   "nav.connect.hint": "Outside agents read the ontology over MCP and REST",
@@ -13,7 +13,7 @@ export const enConnect = {
   "connect.download.preparing": "Preparing…",
   "connect.download.failed": "Could not prepare the download",
 
-  "connect.title": "Connect",
+  "connect.title": "Agents",
   "connect.description":
     "Let Claude Code, Claude Desktop, Cursor or your own scripts read the ontology: its concepts, definitions and "
     + "evidence. They can check a claim against the evidence, and with a propose token send proposals that a person "

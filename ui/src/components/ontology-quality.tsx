@@ -29,7 +29,7 @@ export function OntologyQuality({ revision, onOpen }: {
       <div className="space-y-6" id="ontology-quality" data-loading aria-busy aria-hidden>
         <Skeleton className="h-4 w-56" />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {ORDER.map((id) => <Skeleton key={id} className="h-[132px] rounded-lg" />)}
+          {ORDER.map((id) => <Skeleton key={id} className="h-[196px] rounded-lg" />)}
         </div>
       </div>
     )
@@ -76,18 +76,19 @@ export function OntologyQuality({ revision, onOpen }: {
                   </span>
                 )}
               </span>
+              {hint(c.id) && <span className="text-copy-13 text-gray-900" data-check-desc>{hint(c.id)}</span>}
             </>
           )
-          const cls = "grid gap-3 rounded-lg bg-background-100 p-6 text-left shadow-border"
+          const cls = "grid content-start gap-3 rounded-lg bg-background-100 p-6 text-left shadow-border"
           return c.missing > 0 ? (
-            <button key={c.id} type="button" data-check={c.id} aria-pressed={on} title={hint(c.id) || undefined}
+            <button key={c.id} type="button" data-check={c.id} aria-pressed={on}
                     onClick={() => setPicked(c.id)}
                     className={cn(cls, "transition-shadow outline-none hover:shadow-border-small focus-visible:focus-ring",
                                   on && "ring-1 ring-gray-1000")}>
               {body}
             </button>
           ) : (
-            <div key={c.id} data-check={c.id} title={hint(c.id) || undefined} className={cls}>{body}</div>
+            <div key={c.id} data-check={c.id} className={cls}>{body}</div>
           )
         })}
       </div>
@@ -95,10 +96,7 @@ export function OntologyQuality({ revision, onOpen }: {
         <EmptyState icon={CircleCheck} title={t("ontology.quality.allPassed")} hint={t("ontology.quality.allPassed.hint")} />
       ) : (
         <section className="space-y-3" id="quality-failing" data-check={active.id}>
-          <div className="space-y-1">
-            <h2 className="text-heading-16 text-gray-1000">{t("ontology.quality.failingTitle", { check: label(active.id) })}</h2>
-            {hint(active.id) && <p className="text-copy-13 text-gray-900">{hint(active.id)}</p>}
-          </div>
+          <h2 className="text-heading-16 text-gray-1000">{t("ontology.quality.failingTitle", { check: label(active.id) })}</h2>
           <ul className="divide-y divide-gray-400 overflow-hidden rounded-lg bg-background-100 shadow-border">
             {active.items.map((c) => {
               const name = parseConceptName(c.label || c.id)

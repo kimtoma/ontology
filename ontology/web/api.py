@@ -1323,7 +1323,10 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     def ontology(
         revision: int | None = Query(None, ge=1), ctx: ProjectContext = Ctx
     ) -> dict[str, Any]:
-        return ontology_summary(api, revision, project=ctx.store)
+        body = ontology_summary(api, revision, project=ctx.store)
+        # what made this revision (build | apply), so the UI does not call every one "built"
+        run = ctx.store.get_run(body["run_id"]) if body.get("run_id") else None
+        return {**body, "run_kind": run.kind if run is not None else None}
 
     @router.get("/ontology/graph")
     def ontology_graph(
@@ -1460,8 +1463,21 @@ def project_routes(api: Api, ctx_dep: Any) -> APIRouter:
     @router.get("/samples")
     def list_samples(ctx: ProjectContext = Ctx) -> list[dict[str, Any]]:
         from ontology import onboarding
+        from ontology.ontology import evaluation
 
-        return onboarding.list_sample_sets(api.settings, ctx.store)
+        def claims(name: str) -> int:
+            """The labelled claims the set ships (0: none), for the Evaluation page's offer."""
+            if name not in evaluation.SAMPLE_EVAL_SETS:
+                return 0
+            try:
+                return len(evaluation.load_claims(evaluation.sample_path(name)))
+            except (OSError, ValueError):
+                return 0
+
+        return [
+            {**s, "eval_claims": claims(s["set"])}
+            for s in onboarding.list_sample_sets(api.settings, ctx.store)
+        ]
 
     @router.post("/samples/load")
     async def load_samples(request: Request, ctx: ProjectContext = Ctx) -> dict[str, Any]:

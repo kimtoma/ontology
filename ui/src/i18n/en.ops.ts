@@ -38,8 +38,10 @@ export const enOps = {
   "overview.sources.manage": "Manage sources",
   "overview.notices": "Operations notices",
   "overview.notices.none": "No warnings. Builds, sources and exports are fine.",
-  "overview.notice.oldBuild.one": "The last build was 1 day ago. Sources may have changed since.",
-  "overview.notice.oldBuild.other": "The last build was {n} days ago. Sources may have changed since.",
+  "overview.notice.oldRead.database.one": "{name} was last read 1 day ago. A database source is checked by its schema only, so its rows may have changed since.",
+  "overview.notice.oldRead.database.other": "{name} was last read {n} days ago. A database source is checked by its schema only, so its rows may have changed since.",
+  "overview.notice.oldRead.unknown.one": "{name} was last read 1 day ago. It could not be checked for changes just now.",
+  "overview.notice.oldRead.unknown.other": "{name} was last read {n} days ago. It could not be checked for changes just now.",
   "overview.notice.unapplied.one": "1 decision is not applied yet.",
   "overview.notice.unapplied.other": "{n} decisions are not applied yet.",
   "overview.notice.export": "The latest export is revision {export}, the ontology is at revision {revision}.",
@@ -70,7 +72,8 @@ export const enOps = {
   "fresh.inputs_changed": "the input files changed",
   "fresh.never_built": "never built",
   "fresh.unknown": "could not check ({error})",
-  "fresh.lastBuilt": "last built {ago}",
+  "fresh.lastBuilt": "last read {ago}",
+  "fresh.lastBuilt.title": "When a build last read this source's data: {date}",
 
   // Review
   "review.title": "Review",

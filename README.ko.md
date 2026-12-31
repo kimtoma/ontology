@@ -893,7 +893,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `PUT /api/settings` | 후보를 `.env`에 기록(백업, 권한 0600): `{written, backup, restart_required}`. 400 `invalid_settings` 또는 `shell_override`, `confirm_reingest: true`가 없으면 409 `embedding_dimension_changed`. `clear_api_key: true`는 키를 삭제합니다. |
 | `POST /api/settings/restart` | 202 `{restart_id, previous_pid}`: 분리된 헬퍼가 서비스와 백엔드를 재시작합니다. 409 `run_active`, `restart_in_progress`, `not_supervised`(`up`으로 시작하지 않은 서비스). |
 | `GET /api/settings/restart/{id}` | 그 재시작의 상태(`running`, `done`, `failed`), 오류와 로그 끝부분. 새 서비스가 응답합니다. |
-| `GET /api/samples` | `samples/`의 샘플 세트(`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, durations}]`. `durations`는 채팅 제공자별 예상 첫 빌드 시간 `{provider: {text, measured}}`입니다. |
+| `GET /api/samples` | `samples/`의 샘플 세트(`quickstart`, `hanbit`): `[{set, path, sources: [{name, kind, path, files, bytes, formats}], registered, eval_claims, durations}]`. `eval_claims`는 세트에 들어 있는 평가 주장 수(없으면 0), `durations`는 채팅 제공자별 예상 첫 빌드 시간 `{provider: {text, measured}}`입니다. |
 | `POST /api/samples/try` | `{"set": "quickstart"}`(웹 UI의 **샘플 데이터로 바로 해 보기**): 세트를 등록하고 평가 세트를 가져온 뒤 빌드 실행을 시작합니다(202 `{run_id, ...}`). 빌드의 모델 호출은 녹화된 답이 있으면 그것으로 처리합니다(없는 호출은 실제 호출). `sources.write`, `runs.start`, `playground.manage` 필요. 400 `unknown_sample_set`, 409 `provider_not_ready`·`project_not_empty`·`run_active`는 모두 아무것도 바꾸기 전에 반환합니다. |
 | `POST /api/samples/load` | `{"set": "quickstart"}`: 그 세트의 소스를 `onto demo`와 똑같이 등록합니다(`action`: `created`, `kept`, `replaced`와 함께 반환). 모르는 세트나 JSON 객체가 아닌 본문은 400, 실행이 진행 중이면 409, 샘플 이름의 소스가 다른 데이터를 가지고 있으면 본문에 `"replace": true`가 없는 한 409 `sample_conflict`(`conflicts`에 서로 다른 위치). |
 | `GET /api/sources` | 소스 목록(`ONTOLOGY_DATA_GRADES=1`이면 소스마다 `grade`가 붙습니다). |
@@ -904,7 +904,7 @@ export ONTOLOGY_PROJECT=contracts                   # 모든 명령에 -p를 준
 | `GET /api/runs`, `GET /api/runs/{id}` | 실행 목록, 그리고 단계가 포함된 실행 하나. |
 | `GET /api/runs/{id}/events` | 서버 전송 이벤트(SSE): 실행의 실시간 로그와 단계 갱신. |
 | `POST /api/runs/{id}/cancel` | 실행 취소. |
-| `GET /api/ontology[?revision=]` | 스냅샷 헤더: 리비전, 워크스페이스, base IRI, 소스, 개수(첫 빌드 전에는 404 `no_snapshot`). |
+| `GET /api/ontology[?revision=]` | 스냅샷 헤더: 리비전, `run_kind`(리비전을 만든 실행: `build` 또는 `apply`), 워크스페이스, base IRI, 소스, 개수(첫 빌드 전에는 404 `no_snapshot`). |
 | `GET /api/ontology/graph?layer=all\|structured\|documents\|aligned&evidence=&revision=` | 통합 그래프. 모든 노드에 `origin`이 있습니다. |
 | `GET /api/ontology/graph/neighborhood?id=&depth=1..3&rel=&limit=&revision=` | 한 노드에서 `rel` 관계(`document,related,isa,fk,same,evidence` 쉼표 목록, 기본은 `evidence` 외 전부)로 `depth` 단계 안에 있는 모든 노드. `/ontology/graph`가 잘려도 온톨로지 전체에서 찾으며, 가까운 순으로 최대 `limit`(기본 1500)개. 그래프와 같은 모양에 노드별 `degree`가 붙습니다. 없는 노드는 404 `unknown_node`. |
 | `GET /api/ontology/graph/tree?group=source\|term\|isa&revision=` | 온톨로지 전체의 마인드맵 계층: 원천 → 종류 → 개념, Term → 연결된 개념 → 근거 문서, 또는 상위 → 하위. 각 노드에 `count`(아래 개념 수)가 있습니다. |

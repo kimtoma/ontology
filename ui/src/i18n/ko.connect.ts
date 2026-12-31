@@ -1,4 +1,4 @@
-/* Korean strings of the Connect page (the same keys as en.connect.ts). */
+/* Korean strings of the Agents page (route /connect) (the same keys as en.connect.ts). */
 import type { enConnect } from "@/i18n/en.connect"
 
 export const koConnect: Record<keyof typeof enConnect, string> = {
@@ -15,7 +15,7 @@ export const koConnect: Record<keyof typeof enConnect, string> = {
   "connect.download.preparing": "준비 중…",
   "connect.download.failed": "내려받기를 준비하지 못했습니다",
 
-  "connect.title": "연결",
+  "connect.title": "에이전트",
   "connect.description":
     "Claude Code, Claude Desktop, Cursor나 직접 만든 스크립트가 온톨로지의 개념, 정의, 근거를 읽게 합니다. "
     + "주장을 근거에 대조해 볼 수 있고, 제안 토큰으로는 사람이 검토할 제안을 보낼 수 있습니다. "

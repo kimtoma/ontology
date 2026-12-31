@@ -252,6 +252,25 @@ executable-ontology layer is removed entirely (see Removed).
 
 ### Fixed
 
+- Labels that say what they measure, from a walkthrough of a live project:
+  - The **Agents** page's heading is "Agents", the name the sidebar uses (it read "Connect").
+  - Three different times were all called the "last build". A source row now says when a build
+    last *read* that source's data ("last read 9 days ago", on the Overview and next to the
+    state on **Sources**, whose *Last run* column stays the newest run), and the **Ontology**
+    header says how the revision was made ("Created … by a build" / "by applying review
+    decisions"; `GET /api/ontology` gains `run_kind`).
+  - The Overview no longer says "sources may have changed" about a build that is merely old
+    while every source is confirmed unchanged. A notice appears only for a source read more
+    than 7 days ago whose changes the check cannot see (a database is compared by its schema
+    only; a source that could not be checked), names it and gives the same read time.
+  - **Quality** tiles print what each check measures instead of hiding it in a tooltip, and
+    *Grounded* says that it counts document concepts only and that a low share is expected
+    when the documents cover more than the tables.
+  - **Evaluation** offers sample claims only for a sample set the project has loaded, by name
+    (`GET /api/samples` gains `eval_claims`); the "hanbit sample" button no longer shows in
+    unrelated projects.
+  - Inner scrollers (tables, code boxes) use a thin scrollbar in the theme's gray, and the
+    review tab strip scrolls without a bar like the other tab strips.
 - Web UI fixes from a cross-model review:
   - The Agents page's download card stops polling when its export fails or once a newer
     revision arrives, and its button no longer stays on "Preparing…".

@@ -504,14 +504,36 @@ describe("Overview fixes", () => {
     expect(await screen.findByText("Another run is active: try again when it ends.")).toBeInTheDocument()
   })
 
-  it("shows an old build with no changed source as a plain notice", () => {
-    const now = new Date(NOW).getTime() + 86_400_000
+  it("says nothing about age when every source is confirmed unchanged", () => {
+    const now = new Date(NOW).getTime() + 30 * 86_400_000
     const run: Run = { id: "b", kind: "build", status: "succeeded", started_at: NOW, finished_at: NOW, error: null,
                        params: {}, managed: true, steps: [], progress: {}, source: null }
-    expect(opsNotices({ runs: [run], freshness: [], now: now + 6 * 86_400_000 })[0]).toMatchObject(
-      { id: "old-build", text: "The last build was 7 days ago. Sources may have changed since." })
-    expect(opsNotices({ runs: [run], freshness: [], now: now + 6 * 86_400_000 })[0].action).toBeUndefined()
-    expect(ago(NOW, now)).toBe("1 day ago")
+    const fresh = [{ name: "quick", kind: "files", state: "fresh", stale: false, reasons: [], last_built_at: NOW },
+                   { name: "docs", kind: "documents", state: "fresh", stale: false, reasons: [], last_built_at: NOW }]
+    expect(opsNotices({ runs: [run], freshness: fresh, now })).toEqual([])
+    expect(opsNotices({ runs: [run], freshness: [], now })).toEqual([])
+    expect(ago(NOW, new Date(NOW).getTime() + 86_400_000)).toBe("1 day ago")
+  })
+
+  it("warns about an old read only where the check cannot vouch for the data", () => {
+    const day = 86_400_000
+    const now = new Date(NOW).getTime() + 9 * day
+    const older = new Date(new Date(NOW).getTime() - 3 * day).toISOString()
+    const db = { name: "crm", kind: "database", state: "fresh", stale: false, reasons: [], last_built_at: NOW }
+    const files = { name: "quick", kind: "files", state: "fresh", stale: false, reasons: [], last_built_at: older }
+    const [n] = opsNotices({ freshness: [files, db], now })
+    // the age is the named source's own read time (the one its row shows), not the last run's
+    expect(n).toMatchObject({ id: "old-read", tone: "info",
+      text: "crm was last read 9 days ago. A database source is checked by its schema only, so its rows may have changed since." })
+    expect(n.action).toBeUndefined()
+    const unknown = { name: "nas", kind: "documents", state: "unknown", stale: null, reasons: [], error: "OSError", last_built_at: older }
+    expect(opsNotices({ freshness: [db, unknown], now })[0].text)
+      .toBe("nas was last read 12 days ago. It could not be checked for changes just now.")
+    // younger than a week: nothing
+    expect(opsNotices({ freshness: [db], now: new Date(NOW).getTime() + 6 * day })).toEqual([])
+    // a database whose schema did change is the stale notice's business
+    expect(opsNotices({ freshness: [{ ...db, state: "stale", stale: true, reasons: [{ kind: "schema_changed", count: 0, examples: [] }] }], now })
+      .map((x) => x.id)).toEqual(["stale"])
   })
 })
 
@@ -609,21 +631,42 @@ describe("Revision changes, paging, labels", () => {
     await waitFor(() => expect(document.querySelector("[data-changes=changed]")).toHaveTextContent("바뀐 항목: 정의, 동의어, odd"))
   })
 
-  it("explains the old build in a notice and leaves the build to the release strip", async () => {
-    const old = new Date(new Date(NOW).getTime() - 9 * 86_400_000).toISOString()
+  it("keeps the age out of the notices when the sources are confirmed unchanged, and says what each time measures", async () => {
+    const old = new Date(Date.now() - 9 * 86_400_000).toISOString()
+    const fresh = { ...FRESH, stale: 0, sources: [
+      { name: "quick", kind: "files", state: "fresh", stale: false, reasons: [], last_built_at: old },
+      { name: "quick-docs", kind: "documents", state: "fresh", stale: false, reasons: [], last_built_at: old }] }
     mockFetch(dashboardRoutes({
+      "GET /sources/freshness": fresh,
       "GET /runs": { runs: [{ id: "b1", kind: "build", status: "succeeded", started_at: old, finished_at: old, error: null,
                               params: {}, managed: true, steps: [], progress: {}, source: null }] },
     }))
     renderPage(<IndexPage />)
-    const row = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>("[data-notice=old-build]")
+    const list = await waitFor(() => {
+      const el = document.getElementById("ops-freshness")
       expect(el).not.toBeNull()
       return el!
     })
-    expect(row).toHaveTextContent(/The last build was \d+ days ago\. Sources may have changed since\./)
-    expect(within(row).queryByRole("button")).toBeNull()
+    await waitFor(() => expect(list).toHaveTextContent("last read 9 days ago"))
+    expect(list).not.toHaveTextContent("last built")
+    expect(document.querySelector("[data-notice=old-read]")).toBeNull()
     expect(document.getElementById("btn-release")).not.toBeNull()
+  })
+
+  it("shows the old-read notice for a database source without a button", async () => {
+    const old = new Date(Date.now() - 9 * 86_400_000).toISOString()
+    mockFetch(dashboardRoutes({
+      "GET /sources/freshness": { ...FRESH, stale: 0, sources: [
+        { name: "crm", kind: "database", state: "fresh", stale: false, reasons: [], last_built_at: old }] },
+    }))
+    renderPage(<IndexPage />)
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-notice=old-read]")
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(row).toHaveTextContent(/crm was last read \d+ days ago\. A database source is checked by its schema only/)
+    expect(within(row).queryByRole("button")).toBeNull()
   })
 
   it("offers the setup guide in the command menu", async () => {
@@ -836,6 +879,12 @@ describe("Ontology page: revisions and changes", () => {
     expect(cards[1]).toHaveTextContent("75%")
     expect(cards[1]).toHaveTextContent("5 need attention")
     expect(cards[3]).toHaveTextContent("–")
+    // each tile says in sight (not in a tooltip) what it measures; a low "Grounded" is not a failure
+    for (const c of cards) expect(c.querySelector("[data-check-desc]")?.textContent?.length).toBeGreaterThan(20)
+    expect(cards[2].querySelector("[data-check-desc]")).toHaveTextContent("Document concepts only")
+    expect(cards[3].querySelector("[data-check-desc]")).toHaveTextContent(
+      "Concepts that exist only in documents stay unlinked, so a low share is expected")
+    expect(cards[3]).not.toHaveAttribute("title")
     // the first failing check is listed; picking another lists its concepts
     expect(document.getElementById("quality-failing")).toHaveAttribute("data-check", "defined")
     expect(document.querySelector("#quality-failing [data-concept=concept-d]")).toHaveTextContent("Orderpublic.orders")
@@ -929,8 +978,7 @@ describe("ops helpers", () => {
                   params: {}, managed: true, steps: [], progress: {}, source: null }
     const notices = opsNotices({ ontology: SUMMARY, runs: [old], exports: [], now,
                                  pending: { pending: 0, counts: COUNTS(0), unapplied: 3 }, freshness: FRESH.sources })
-    expect(notices.map((n) => n.id)).toEqual(["unapplied", "stale", "old-build", "export"])
-    expect(notices[2].text).toBe("The last build was 8 days ago. Sources may have changed since.")
+    expect(notices.map((n) => n.id)).toEqual(["unapplied", "stale", "export"])
     expect(opsNotices({ ontology: SUMMARY, runs: [], exports: [{ revision: 3, dir: "r0003", created_at: NOW, files: [], dirs: [] }],
                         pending: { pending: 0, counts: COUNTS(0), unapplied: 0 }, freshness: [], now: new Date(NOW).getTime() }))
       .toEqual([])

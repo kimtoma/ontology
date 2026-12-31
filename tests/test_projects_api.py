@@ -397,6 +397,13 @@ def test_samples_load_into_the_context_project(web_env, isolated_env, monkeypatc
     assert c.get(f"{API}/sources").json()["sources"] == []
     assert c.get(f"{BETA}/samples").json()[0]["registered"] is True
     assert c.get(f"{API}/samples").json()[0]["registered"] is False
+    # how many labelled claims each set ships: the Evaluation page offers a sample only for
+    # a set the project has loaded and that has claims
+    from ontology.ontology import evaluation
+
+    listed = {s["set"]: s["eval_claims"] for s in c.get(f"{BETA}/samples").json()}
+    assert listed["quickstart"] == len(evaluation.load_claims(evaluation.sample_path("quickstart")))
+    assert listed["quickstart"] > 0
 
 
 def test_slug_rename_moves_exports_and_keeps_tokens_and_decisions(web_env):

@@ -33,10 +33,10 @@ import { isStaleUpward } from "@/hooks/use-confirm-grades"
 import { keys, REVIEW_POLL_MS, useRuns, useSources, useStatus } from "@/hooks/queries"
 import { api, errorMessage, type Run, type RunRequest, type Source, type SourceKind, SOURCE_NAME_RE } from "@/lib/api"
 import { isActiveRun } from "@/lib/checklist"
-import { staleSources } from "@/lib/ops"
+import { ago, staleSources } from "@/lib/ops"
 import { fmtBytes, fmtTime, KIND_LABEL, RUN_LABEL, sourceState } from "@/lib/labels"
 import { cn } from "@/lib/utils"
-import { t, tn, tx, useT, type MessageKey } from "@/i18n"
+import { fmtDate, t, tn, tx, useT, type MessageKey } from "@/i18n"
 import { FilePreview, FolderCheck, type PickedName } from "@/components/file-preview"
 import { Code } from "@/components/provider-card"
 import { useCan } from "@/lib/auth"
@@ -160,6 +160,9 @@ export default function SourcesPage() {
   const fresh = useQuery({ queryKey: keys.freshness, queryFn: () => api.freshness(), retry: false,
                            refetchInterval: REVIEW_POLL_MS })
   const stale = staleSources(fresh.data?.sources).filter((n) => (sources ?? []).some((s) => s.name === n))
+  // when a build last read each source's data (not the same as the last run, which may have reused it)
+  const readAt: Record<string, string> = {}
+  for (const r of fresh.data?.sources ?? []) if (r.last_built_at) readAt[r.name] = r.last_built_at
   // only some changed, and something is built already: resume with just those
   const changedOnly = stale.length > 0 && stale.length < (sources ?? []).length && (sources ?? []).some((s) => s.built)
   const build = useMutation({
@@ -294,7 +297,18 @@ export default function SourcesPage() {
                         <TableCell className="hidden max-w-72 lg:table-cell">
                           <span className="block truncate text-label-12-mono" title={s.locator}>{s.locator}</span>
                         </TableCell>
-                        <TableCell className="hidden md:table-cell">{sourceState(s)}</TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <div className="flex flex-col gap-1">
+                            <span>{sourceState(s)}</span>
+                            {/* the same read time the Overview shows for this source */}
+                            {readAt[s.name] && (
+                              <span className="text-xs text-muted-foreground" data-read
+                                    title={t("fresh.lastBuilt.title", { date: fmtDate(readAt[s.name]) })}>
+                                {t("fresh.lastBuilt", { ago: ago(readAt[s.name]) })}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
                         <TableCell className="hidden sm:table-cell"><LastRun s={s} onOpen={setRunId} /></TableCell>
                         <TableCell className="pr-4 text-right">
                           <Button variant="ghost" size="icon" aria-label={t("sources.delete.aria", { name: s.name })}

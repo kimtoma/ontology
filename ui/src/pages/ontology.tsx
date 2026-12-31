@@ -94,7 +94,10 @@ function Summary({ o }: { o: OntologySummary }) {
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-heading-16 text-gray-1000 tabular-nums">{t("ontology.revision", { n: o.revision })}</span>
         <span className="text-label-13 text-gray-900">{t("ontology.workspace", { name: o.workspace })}</span>
-        <span className="text-label-13 text-gray-900 tabular-nums">{t("ontology.built", { date: fmtDate(o.created_at) })}</span>
+        <span className="text-label-13 text-gray-900 tabular-nums" id="ontology-created" data-run-kind={o.run_kind ?? undefined}>
+          {t(o.run_kind === "build" ? "ontology.created.build" : o.run_kind === "apply" ? "ontology.created.apply" : "ontology.created",
+             { date: fmtDate(o.created_at) })}
+        </span>
       </div>
       <BaseUri iri={o.base_iri?.trim() ?? ""} />
       {/* the catalog lists all four kinds, so its total is their sum (the same number the

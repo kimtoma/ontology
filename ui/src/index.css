@@ -453,7 +453,17 @@
   }
 }
 
+/* Inner scrollers (tables, code boxes, lists): a thin bar in the theme's gray, not the OS default. */
+@utility thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-gray-alpha-500) transparent;
+}
+
 @layer base {
+  /* every scroller inside the page; the page's own scrollbar stays the browser's */
+  :where(body *) {
+    @apply thin-scrollbar;
+  }
   * {
     @apply border-border outline-ring/50;
   }

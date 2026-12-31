@@ -135,6 +135,16 @@ describe("Sources page", () => {
     expect(within(table).getAllByText("5 documents · 85 concepts").length).toBeGreaterThan(0)
   })
 
+  it("shows when each source's data was last read, the time the Overview shows too", async () => {
+    const read = new Date(Date.now() - 9 * 86_400_000).toISOString()
+    mockFetch({ "GET /sources": SOURCES, "GET /sources/freshness": { stale: 0, age_s: 0, cache_s: 60, sources: [
+      { name: "hanbit", kind: "files", state: "fresh", stale: false, reasons: [], last_built_at: read }] } })
+    renderPage(<SourcesPage />)
+    const table = await screen.findByRole("table")
+    await waitFor(() => expect(table.querySelector("[data-source=hanbit] [data-read]")).toHaveTextContent("last read 9 days ago"))
+    expect(table.querySelector("[data-source=hanbit-docs] [data-read]")).toBeNull()
+  })
+
   it("shows the empty state with the next action", async () => {
     mockFetch({ "GET /sources": { sources: [] } })
     renderPage(<SourcesPage />)
@@ -290,6 +300,25 @@ describe("Ontology page", () => {
     expect(within(list).getByText("Aligned")).toBeInTheDocument()
     expect(within(list).getByText("계약상태")).toBeInTheDocument()
     expect(within(list).getByText("Merged: 계약")).toBeInTheDocument()
+  })
+
+  it("says how the revision came to be, not just 'built'", async () => {
+    const concepts = { revision: 2, total: 0, page: 1, size: 30, pages: 1, items: [] }
+    const header = () => document.getElementById("ontology-created")
+    mockFetch({ "GET /ontology": { ...ONTOLOGY, run_kind: "apply" }, "GET /ontology/concepts": concepts })
+    const first = renderPage(<OntologyPage />, "/ontology")
+    await waitFor(() => expect(header()).toHaveTextContent(/^Created .+ by applying review decisions$/))
+    expect(header()).toHaveAttribute("data-run-kind", "apply")
+    first.unmount()
+    mockFetch({ "GET /ontology": { ...ONTOLOGY, run_kind: "build" }, "GET /ontology/concepts": concepts })
+    const second = renderPage(<OntologyPage />, "/ontology")
+    await waitFor(() => expect(header()).toHaveTextContent(/^Created .+ by a build$/))
+    second.unmount()
+    // an older server (no run_kind) or a run that is gone: the date alone
+    mockFetch({ "GET /ontology": ONTOLOGY, "GET /ontology/concepts": concepts })
+    renderPage(<OntologyPage />, "/ontology")
+    await waitFor(() => expect(header()).toHaveTextContent(/^Created /))
+    expect(header()).not.toHaveTextContent(" by ")
   })
 
   it("filters by origin through the URL and follows a ⌘K search", async () => {

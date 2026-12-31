@@ -519,6 +519,27 @@ def test_ontology_summary(env):
     assert c.get(f"{API}/ontology", params={"revision": 2}).json()["error"] == "unknown_revision"
 
 
+def test_ontology_summary_names_the_kind_of_run_that_made_the_revision(env):
+    """``run_kind``: build | apply (the UI says "created by a build / by applying review
+    decisions"); None when the run row is gone."""
+    c, settings, _, _ = env
+    _seed_snapshot(settings)
+    assert c.get(f"{API}/ontology").json()["run_kind"] == "build"
+    store = _store(settings)
+    head = store.latest_snapshot()
+    run = store.create_run(kind="apply", source_id=None)
+    store.update_run(run.id, status="succeeded")
+    from ontology.ontology import model as merged
+
+    model = merged.build(
+        settings.workspace, structured=[_snapshot()], documents=[], base=settings.base_iri
+    )
+    second = store.save_snapshot(run.id, model)
+    assert second == head.revision + 1
+    assert c.get(f"{API}/ontology").json()["run_kind"] == "apply"
+    assert c.get(f"{API}/ontology", params={"revision": 1}).json()["run_kind"] == "build"
+
+
 def test_ontology_concepts_search_and_detail(env):
     c, settings, _, _ = env
     _seed_snapshot(settings)
