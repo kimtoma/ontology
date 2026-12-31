@@ -1039,7 +1039,12 @@ sources whose files or tables changed since that revision was built (the Sources
 freshness, reused for 60 s per revision; on a revision older than the latest, also the
 sources rebuilt after it; if it cannot be had, `stale` and `stale_sources` are `null` and
 `basis_error` says why, and the call still succeeds; an unknown basis is never cached and a
-`supported` verdict is not a statement that the sources are current). `search_concepts`
+`supported` verdict is not a statement that the sources are current). A Term whose name
+another project or source already uses is stored with its table (`Contract
+(ontology_src_....public.contracts)`): `name` stays that stored name (it is what SPARQL
+labels and the exports hold, and `get_concept` takes it back), `display_name` is added with
+the plain name, and `get_concept` also finds a concept by its plain name when only one has
+it. `search_concepts`
 items and `get_concept` also carry a trust `status` and their evidence entries (document
 title and `sha256`, page, quote, `verified`): `confirmed` (a person's accept or
 acknowledge decision was applied to this revision or earlier), `table` (a Term from a

@@ -2,7 +2,7 @@
 """Korean texts of the UI-parity commands (``ontology/cli_ops.py``)."""
 
 MESSAGES: dict[str, str] = {
-    "help.playground.sparql.examples": "플레이그라운드 페이지의 예제 질의를 보여 줍니다.",
+    "help.playground.sparql.examples": "워크벤치 페이지의 예제 질의를 보여 줍니다.",
     "ops.no_such_dir": "디렉터리가 없습니다: {path}",
     "help.opt.json": "결과를 JSON으로 출력합니다 (웹 API 응답 본문).",
     "help.opt.limit": "최대 행 수.",
@@ -100,9 +100,7 @@ MESSAGES: dict[str, str] = {
     "help.exports.out": "저장할 파일 (또는 디렉터리).",
     "help.exports.zip": "내보내기 폴더 전체를 zip 하나로 저장합니다.",
     "help.exports.zip.out": "저장할 .zip 파일 (또는 디렉터리: ontology-r<rev>.zip).",
-    "help.playground": (
-        "실행 중인 서비스의 플레이그라운드: chat (인용이 있는 RAG), sql, sparql, index."
-    ),
+    "help.playground": ("실행 중인 서비스의 워크벤치: chat (인용이 있는 RAG), sql, sparql, index."),
     "help.playground.chat": "온톨로지에 질문합니다: 답변을 스트리밍하고 인용을 보여 줍니다.",
     "help.playground.question": "질문.",
     "help.playground.conversation": "이 대화를 이어 갑니다 (답변 뒤에 ID가 출력됨).",
@@ -256,7 +254,7 @@ MESSAGES: dict[str, str] = {
     "help.opt.project": "작업할 프로젝트 슬러그 (기본: 기본 프로젝트).",
     "project.unknown": "알 수 없는 프로젝트 {project!r}: `uv run onto project list`로 목록을 보세요",
     "project.archived": "프로젝트 {project!r}는 보관됨: 먼저 `uv run onto project unarchive {project}`",
-    "help.project": "프로젝트: 소스, 빌드, 리비전, 검토, 내보내기, 플레이그라운드, 에이전트 토큰을 따로 가집니다.",
+    "help.project": "프로젝트: 소스, 빌드, 리비전, 검토, 내보내기, 워크벤치, 토큰을 따로 가집니다.",
     "help.project.list": "프로젝트 목록 (최신 리비전, 소스 수, 마지막 빌드).",
     "help.project.archived": "보관된 프로젝트도 포함.",
     "help.project.show": "프로젝트 하나를 보여줍니다.",
@@ -276,7 +274,7 @@ MESSAGES: dict[str, str] = {
     "help.project.new_slug": "새 슬러그 (프로젝트 실행 중에는 거부).",
     "help.project.archive": "프로젝트 보관: 읽기 전용, 목록에서 숨김, 데이터는 유지.",
     "help.project.unarchive": "보관된 프로젝트를 다시 쓸 수 있게 합니다.",
-    "help.project.delete": "보관된 프로젝트를 영구 삭제합니다: 소스, 리비전, 검토, 플레이그라운드, 토큰, 파일(관리자).",
+    "help.project.delete": "보관된 프로젝트를 영구 삭제합니다: 소스, 리비전, 검토, 워크벤치, 토큰, 파일(관리자).",
     "help.store": "작업/소스 저장소를 관리합니다.",
     "help.store.migrate": "SQLite 저장소를 빈 Postgres 저장소로 복사합니다(한 트랜잭션, 검증 포함, SQLite 파일은 바뀌지 않음).",
     "help.store.to": "대상 저장소: postgres.",

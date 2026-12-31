@@ -2,7 +2,7 @@
 """English texts of the UI-parity commands (``ontology/cli_ops.py``)."""
 
 MESSAGES: dict[str, str] = {
-    "help.playground.sparql.examples": "List the example queries of the Playground page.",
+    "help.playground.sparql.examples": "List the example queries of the Workbench page.",
     "ops.no_such_dir": "no such directory: {path}",
     "help.opt.json": "Print the answer as JSON (the web API's body).",
     "help.opt.limit": "At most this many rows.",
@@ -111,7 +111,7 @@ MESSAGES: dict[str, str] = {
     "help.exports.zip": "Save the whole export folder as one zip.",
     "help.exports.zip.out": "Target .zip file (or directory: ontology-r<rev>.zip).",
     "help.playground": (
-        "The Playground over the running service: chat (RAG with citations), sql, sparql, index."
+        "The Workbench over the running service: chat (RAG with citations), sql, sparql, index."
     ),
     "help.playground.chat": "Ask the ontology a question: streams the answer, then the citations.",
     "help.playground.question": "The question.",

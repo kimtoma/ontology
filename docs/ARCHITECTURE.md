@@ -1120,7 +1120,7 @@ is the only client of `/api`.
   `/setup`) still work and keep the Governance entry active. The Authority surface
   (`pages/authority.tsx`, `/authority?tab=feed|agents|verify`) has the decision feed, the
   personal-agent pairing cards and the claim-verification card. The earlier pages redirect
-  (`lib/routes.ts::legacyTarget`): `/build` and `/runs` to Sources, `/exports` to Agents,
+  (`lib/routes.ts::legacyTarget`): `/build` and `/runs` to Sources, `/exports` to the Ontology page's exports view,
   `/verify` to Workbench, `/concepts` to Ontology. An entry with a `permission` is shown only
   to callers who have it (with accounts on, Users is admin-only). The Review entry carries the
   pending count (`GET /api/review/pending-count`, polled every 30 s and refreshed after a

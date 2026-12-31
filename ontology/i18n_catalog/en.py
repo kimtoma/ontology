@@ -346,7 +346,7 @@ MESSAGES: dict[str, str] = {
     "demo.resume": "demo stopped: continue with `uv run onto demo --resume`",
     "demo.build_total": "  build total: {seconds:.1f}s",
     "demo.finished": "\ndemo finished in {seconds:.1f}s",
-    "demo.look_next": "What to look at next: Ontology → Graph → Playground",
+    "demo.look_next": "What to look at next: Ontology → Graph → Workbench",
     # --- provider -----------------------------------------------------------------------
     "provider.col.provider": "PROVIDER",
     "provider.col.available": "AVAILABLE",

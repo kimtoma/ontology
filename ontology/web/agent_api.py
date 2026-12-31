@@ -463,6 +463,33 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+def with_display_name(item: dict[str, Any]) -> dict[str, Any]:
+    """*item* with ``display_name`` when its ``name`` carries the table qualifier the engine
+    adds to a Term name another project or source already uses (``Contract
+    (ontology_src_....public.contracts)``). ``name`` stays exact: ``get_concept`` and SPARQL
+    labels take it back."""
+    from ontology.playground.suggest import display_name
+
+    shown = display_name(str(item.get("name") or ""))
+    return {**item, "display_name": shown} if shown and shown != item.get("name") else item
+
+
+def find_by_name(items: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+    """The concept called *name* (any case): its exact name, then a synonym, then its
+    display name when exactly one concept has it."""
+    from ontology.playground.suggest import display_name
+
+    needle = name.strip().casefold()
+    for item in items:
+        if str(item["name"]).casefold() == needle:
+            return item
+    for item in items:
+        if any(str(s).casefold() == needle for s in item.get("synonyms") or []):
+            return item
+    shown = [i for i in items if display_name(str(i["name"])).casefold() == needle]
+    return shown[0] if len(shown) == 1 else None
+
+
 def tools_for_token(token: AgentToken) -> list[dict[str, Any]]:
     """The MCP tools visible to *token*: write tools require the ``propose`` scope."""
     if write_mode(token.scopes) is not None:
@@ -757,6 +784,7 @@ class AgentService:
             evidence=SEARCH_EVIDENCE,
             project=self.project(token),
         )
+        found["items"] = [with_display_name(i) for i in found["items"]]
         return {k: found[k] for k in ("revision", "items", "total")}
 
     def _tool_get_concept(self, token: AgentToken, args: ConceptArgs) -> dict[str, Any]:
@@ -767,22 +795,18 @@ class AgentService:
             raise ToolError(400, "invalid_arguments", "give the concept's id or name")
         revision = self._revision(token, args.revision)
         if args.id:
-            return concept_body(self.api, args.id, revision, project=self.project(token))
+            return with_display_name(
+                concept_body(self.api, args.id, revision, project=self.project(token))
+            )
         if not args.name:
             raise ToolError(400, "invalid_arguments", "give the concept's id or name")
         _, _, index = self.api.concepts(revision, project=self.project(token))
-        needle = args.name.strip().casefold()
-        match = next((i for i in index.items if i["name"].casefold() == needle), None) or next(
-            (
-                i
-                for i in index.items
-                if any(str(s).casefold() == needle for s in i.get("synonyms") or [])
-            ),
-            None,
-        )
+        match = find_by_name(index.items, args.name)
         if match is None:
             raise ToolError(404, "unknown_concept", f"no concept named {args.name[:80]!r}")
-        return concept_body(self.api, match["id"], revision, project=self.project(token))
+        return with_display_name(
+            concept_body(self.api, match["id"], revision, project=self.project(token))
+        )
 
     def _tool_verify_claim(self, token: AgentToken, args: VerifyArgs) -> dict[str, Any]:
         from ontology.ontology.verify import VerifyError
@@ -1407,6 +1431,11 @@ def openapi_schema() -> dict[str, Any]:
             "properties": {
                 "id": {"type": "string"},
                 "name": {"type": "string"},
+                "display_name": {
+                    "type": "string",
+                    "description": "Present when `name` carries a table qualifier: the plain "
+                    "name to show. Pass `name` (or the id) back, not this.",
+                },
                 "kind": {"type": "string"},
                 "origin": {"type": "string", "enum": ["structured", "document", "aligned"]},
                 "source": {"type": ["string", "null"]},
@@ -1439,6 +1468,7 @@ def openapi_schema() -> dict[str, Any]:
                     "properties": {
                         "id": {"type": "string"},
                         "name": {"type": "string"},
+                        "display_name": {"type": "string"},
                         "kind": {"type": "string"},
                         "origin": {"type": "string"},
                         "source": {"type": ["string", "null"]},

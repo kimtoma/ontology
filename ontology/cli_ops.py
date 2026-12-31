@@ -474,6 +474,14 @@ def _service(settings: Any | None = None) -> ServiceClient:
     return ServiceClient(settings or base._settings(), project=base._project())
 
 
+def _shown(name: Any) -> str:
+    """A concept name for a person: without the table qualifier the engine adds to a Term
+    name already in use (``--json`` keeps the stored name)."""
+    from ontology.playground.suggest import display_name
+
+    return display_name(str(name))
+
+
 def _short(value: Any, size: int = 60) -> str:
     text = " ".join(str(value if value is not None else "-").split())
     return text if len(text) <= size else text[: size - 1] + "…"
@@ -703,11 +711,11 @@ def ontology_concepts(
         best = (item.get("alignment") or {}).get("best")
         align = f"{best['relation']} {best['label']}" if best else "-"
         if item.get("folded_into"):
-            align = f"folded into {item['folded_into']['name']}"
+            align = f"folded into {_shown(item['folded_into']['name'])}"
         rows.append(
             (
                 item["id"],
-                _short(item["name"], 40),
+                _short(_shown(item["name"]), 40),
                 item["kind"],
                 item["origin"],
                 item.get("source") or "-",
@@ -747,10 +755,10 @@ def ontology_concept(
         _json(body)
         return
     echo = typer.echo
-    echo(f"{body['name']}  ({body['id']}, r{body['revision']})")
+    echo(f"{_shown(body['name'])}  ({body['id']}, r{body['revision']})")
     echo(f"kind {body['kind']}  origin {body['origin']}  source {body.get('source') or '-'}")
     if body.get("folded_into"):
-        echo(f"folded into: {body['folded_into']['name']} ({body['folded_into']['id']})")
+        echo(f"folded into: {_shown(body['folded_into']['name'])} ({body['folded_into']['id']})")
     if body.get("enriched_by"):
         echo(f"enriched by: {body['enriched_by']}")
     for d in body.get("definitions") or ([body["definition"]] if body.get("definition") else []):
@@ -1542,7 +1550,13 @@ def playground_sparql(
     as_json: bool = typer.Option(False, "--json", help=msg("help.opt.json")),
 ) -> None:
     if examples:
-        listing = _guard(lambda: _service().call("GET", "/playground/sparql/examples"))
+        from ontology.i18n import current_lang
+
+        listing = _guard(
+            lambda: _service().call(
+                "GET", "/playground/sparql/examples", params={"lang": current_lang()}
+            )
+        )
         if as_json:
             _json(listing)
             return

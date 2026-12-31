@@ -1081,3 +1081,50 @@ describe("single sign-on", () => {
     expect(await screen.findByRole("menuitem", { name: /Create sign-in link/ })).toBeInTheDocument()
   })
 })
+
+describe("a sign-in state that cannot be read", () => {
+  it("does not open the app as if accounts were off: it says so and tries again", async () => {
+    let up = false
+    const { calls } = mockFetch(routes("editor", {
+      "GET /auth/me": () => (up ? me(null) : json(503, { error: "unavailable", detail: "starting" })),
+    }))
+    renderApp("/p/main/sources")
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(document.getElementById("auth-unreachable")).toHaveAttribute("role", "alert")
+    expect(calls.some((c) => c.path === "/projects" || c.path === "/sources")).toBe(false)
+    expect(document.getElementById("btn-new-source")).toBeNull()
+    up = true
+    await userEvent.setup().click(retry)
+    await waitFor(() => expect(where()).toBe("/login?next=%2Fp%2Fmain%2Fsources"))
+  })
+
+  it("does the same when the request itself fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch") }))
+    renderApp("/")
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument()
+  })
+})
+
+describe("a session that ended", () => {
+  it("forgets what the user had loaded (401 login_required)", async () => {
+    let ended = false
+    mockFetch(routes("editor", {
+      "GET /sources": () => (ended ? json(401, { error: "login_required", detail: "sign in first" }) : { sources: [SOURCE] }),
+    }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/p/main/sources"]}>
+          <TooltipProvider><App /><Probe /><Toaster /></TooltipProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText("hanbit")).toBeInTheDocument()
+    const cached = () => client.getQueryCache().getAll().filter((q) => q.queryKey[0] !== "auth" && q.state.data !== undefined)
+    expect(cached().length).toBeGreaterThan(0)
+    ended = true
+    await client.invalidateQueries({ predicate: (q) => q.queryKey.includes("sources") })
+    await waitFor(() => expect(where()).toBe("/login?next=%2Fp%2Fmain%2Fsources"))
+    expect(cached()).toEqual([])
+  })
+})

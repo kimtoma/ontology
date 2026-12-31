@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Playground suggestions written from the project's own ontology, and the input router."""
 
+import re
+
 import pytest
 
 from ontology.export import rdf
@@ -177,3 +179,21 @@ def test_examples_name_a_term_without_its_internal_database():
         suggest.display_name("Annual Recurring Revenue (ARR)") == "Annual Recurring Revenue (ARR)"
     )
     assert suggest.display_name("Contract (sales.public.contracts)") == "Contract"
+
+
+def test_builtin_sparql_examples_are_titled_in_the_asked_language():
+    from ontology.playground.sparql import EXAMPLES
+
+    ko = {e["id"]: e for e in suggest.builtin_examples("ko")}
+    en = {e["id"]: e for e in suggest.builtin_examples("en")}
+    assert list(ko) == list(en) == [e["id"] for e in EXAMPLES]
+    hangul = re.compile("[가-힣]")
+    for example in EXAMPLES:
+        key = example["id"]
+        assert hangul.search(ko[key]["title"]) and hangul.search(ko[key]["description"]), key
+        assert en[key]["title"] == example["title"]
+        assert ko[key]["query"] == en[key]["query"] == example["query"]  # never translated
+    assert suggest.builtin_examples("fr") == suggest.builtin_examples("en")
+    assert EXAMPLES[0]["title"] == "Classes"  # the shared list is not edited in place
+    titles = {e["id"]: e["title"] for e in suggest.sparql_examples(_model(structured=True), "ko")}
+    assert titles["classes"] == ko["classes"]["title"]

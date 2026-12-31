@@ -1515,8 +1515,9 @@ export const api = {
   playgroundSparql: (body: PlaygroundSparqlRequest) =>
     request<SparqlResult>("/playground/sparql", json("POST", body)),
   /** Predefined SPARQL examples for the playground workbench. */
-  sparqlExamples: () =>
-    request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
+  sparqlExamples: (lang: string) =>
+    request<{ examples: SparqlExample[] }>(`/playground/sparql/examples?lang=${encodeURIComponent(lang)}`)
+      .then((r) => r.examples),
   agent: {
     tokens: () => request<{ tokens: AgentToken[] }>("/agent/tokens").then((r) => r.tokens),
     create: (body: AgentTokenIn) => request<AgentTokenIssued>("/agent/tokens", json("POST", body)),
@@ -1574,8 +1575,9 @@ export const api = {
       streamSse("/playground/sql", body, onEvent, signal),
     sparql: (body: PlaygroundSparqlRequest) =>
       request<SparqlResult>("/playground/sparql", json("POST", body)),
-    sparqlExamples: () =>
-      request<{ examples: SparqlExample[] }>("/playground/sparql/examples").then((r) => r.examples),
+    sparqlExamples: (lang: string) =>
+      request<{ examples: SparqlExample[] }>(`/playground/sparql/examples?lang=${encodeURIComponent(lang)}`)
+        .then((r) => r.examples),
   },
 }
 

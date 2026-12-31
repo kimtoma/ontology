@@ -979,6 +979,10 @@ stale_sources, stale}`)가 들어 있습니다. `stale_sources`는 그 리비전
 소스도 포함), 얻지 못하면 `stale`과 `stale_sources`는 `null`, `basis_error`가 이유를 알려 주며 호출은
 그대로 성공합니다(알 수 없는 basis는 캐시하지 않으며, `supported` 판정이 소스가 최신이라는 뜻은 아닙니다). `get_concept`에는 에이전트가
 그 개념에 대해 낸 제안의 개수 `pending_proposals`와 `open_conflicts`도 있습니다(개수만이며 제안은 근거가 아님).
+다른 프로젝트나 소스가 이미 쓴 이름의 용어는 테이블을 붙여 저장됩니다(`Contract
+(ontology_src_....public.contracts)`). `name`은 저장된 이름 그대로이고(SPARQL 레이블과 내보내기에
+들어 있는 값이며 `get_concept`에 다시 넘길 수 있음), 꾸밈 없는 이름은 `display_name`으로 함께 옵니다.
+`get_concept`은 그 이름을 가진 개념이 하나뿐이면 꾸밈 없는 이름으로도 찾습니다.
 `search_concepts` 항목과 `get_concept`에는 신뢰 `status`와 근거 항목(문서 제목·`sha256`, 쪽, 인용문,
 `verified`)도 들어 있습니다: `confirmed`(사람의 수락·확인 결정이 이 리비전 이전에 반영됨), `table`(테이블·컬럼에서 온
 Term), `model_verified`(문서에서 추출했고 모든 인용문이 문서에서 그대로 확인됨), `model_unverified`.

@@ -542,7 +542,7 @@ def test_demo_runs_the_steps_in_order(demo_env):
         ("ui", True),
     ]
     assert "quick: created" in res.output and "≈ estimate" in res.output
-    assert "What to look at next: Ontology → Graph → Playground" in res.output
+    assert "What to look at next: Ontology → Graph → Workbench" in res.output
     from ontology.config import Settings
 
     store = Store.for_home(Settings.from_env().home)

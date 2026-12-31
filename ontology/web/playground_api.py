@@ -71,7 +71,6 @@ from ontology.playground.service import (
 )
 from ontology.playground.sparql import (
     DEFAULT_LIMIT,
-    EXAMPLES,
     MAX_LIMIT,
     MAX_QUERY_CHARS,
     SparqlError,
@@ -940,8 +939,10 @@ def _routes(
     # --- SPARQL -------------------------------------------------------------------------
 
     @router.get("/sparql/examples")
-    def sparql_examples() -> dict[str, Any]:
-        return {"examples": EXAMPLES}
+    def sparql_examples(lang: str = "en") -> dict[str, Any]:
+        from ontology.playground import suggest
+
+        return {"examples": suggest.builtin_examples(lang)}
 
     @router.get("/suggestions")
     def playground_suggestions(lang: str = "en", ctx: ProjectContext = Ctx) -> dict[str, Any]:

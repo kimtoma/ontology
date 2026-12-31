@@ -255,6 +255,13 @@ executable-ontology layer is removed entirely (see Removed).
 
 - **Internal database names in a second project**: the engine keeps Term names unique across the installation, so a Term whose name another project or source already uses is stored as `Contract (ontology_src_<project>__<source>.public.contracts)`. The web UI showed that name as it was in graph nodes and link sentences, the mind map, review cards and candidates, relation chips, revision changes, source profile chips, Workbench citations and answers, and the example questions. They now show `Contract` (the graph card keeps `public.contracts` as its table tag). Ids, SPARQL example queries and exports keep the stored name. `cleanTableRef` also strips the default project's `ontology_src_<source>.` prefix.
 
+- **Sign-in state that cannot be read**: when `GET /api/auth/me` answered 5xx or the request failed, the web UI fell back to "accounts off" and drew the app shell for a signed-out visitor. It now shows a notice with **Try again** and nothing else; only a 404 (a service without accounts) means off. A session that ends (401 `login_required`) also drops every cached answer, as signing out does.
+- **Korean SPARQL examples**: the SPARQL console's built-in examples were titled in English in the Korean UI. `GET /api/playground/sparql/examples` takes `lang` (the UI and `onto playground sparql --examples` send it); the query text is never translated.
+- The old `/exports` page link goes to the Ontology page's exports view (it went to Agents).
+- **Qualified Term names outside the web UI**: `search_concepts` and `get_concept` (MCP and `/agent/v1`) add `display_name` beside the stored `name` and `get_concept` also finds a concept by its plain name; `onto ontology concepts` and `onto ontology concept` print the plain name (`--json` keeps the stored one). Exports keep the stored label.
+- The CLI help and `onto demo` call the page **Workbench**, as the UI does.
+- `tests/test_ui_smoke.py` no longer writes `docs/screenshots/`; `scripts/site_media.py` is the one generator.
+
 - Labels that say what they measure, from a walkthrough of a live project:
   - The **Agents** page's heading is "Agents", the name the sidebar uses (it read "Connect").
   - Three different times were all called the "last build". A source row now says when a build

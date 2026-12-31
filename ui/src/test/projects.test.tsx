@@ -231,7 +231,7 @@ describe("routing", () => {
 
   it.each([
     ["/p/main/build", "/p/main/sources"],
-    ["/p/main/exports", "/p/main/connect"], ["/p/main/verify", "/p/main/playground"],
+    ["/p/main/exports", "/p/main/ontology?view=exports"], ["/p/main/verify", "/p/main/playground"],
   ])("sends the removed page %s to %s", async (from, to) => {
     mockFetch(routes([MAIN, OLD]))
     renderApp(from)

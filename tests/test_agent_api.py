@@ -903,3 +903,32 @@ def test_new_tokens_refuse_the_retired_scopes(agent):
     assert c.post("/api/agent/tokens", json={"name": "x", "actions": ["a"]}).status_code == 400
     made = c.post("/api/agent/tokens", json={"name": "p", "scopes": ["propose"]}).json()
     assert made["record"]["scopes"] == ["read", "propose"]
+
+
+def test_a_qualified_name_gets_a_display_name_and_is_found_by_it():
+    """The engine qualifies a Term name another project or source already uses with its
+    table. ``name`` stays exact (``get_concept`` and SPARQL take it back); ``display_name``
+    is the plain name, and ``get_concept`` also finds the concept by it."""
+    from ontology.web.agent_api import find_by_name, with_display_name
+
+    raw = "Contract (ontology_src_guide__quick.public.contracts)"
+    item = with_display_name({"id": "term-1", "name": raw})
+    assert item == {"id": "term-1", "name": raw, "display_name": "Contract"}
+    plain = {
+        "id": "term-2",
+        "name": "Annual Recurring Revenue (ARR)",
+        "synonyms": ["연간 반복 매출"],
+    }
+    assert with_display_name(plain) == plain  # an ordinary parenthesis is not a qualifier
+
+    items = [item, plain, {"id": "term-3", "name": "Customer", "synonyms": ["고객"]}]
+    assert find_by_name(items, raw.upper())["id"] == "term-1"
+    assert find_by_name(items, " contract ")["id"] == "term-1"
+    assert find_by_name(items, "고객")["id"] == "term-3"
+    assert find_by_name(items, "nope") is None
+    # an exact name wins over a display name; two concepts sharing a display name are not guessed
+    assert (
+        find_by_name([*items, {"id": "term-4", "name": "Contract"}], "contract")["id"] == "term-4"
+    )
+    twin = {"id": "term-5", "name": "Contract (ontology_src_other.public.contracts)"}
+    assert find_by_name([item, twin], "contract") is None

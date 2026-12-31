@@ -77,7 +77,8 @@ describe("legacy routes", () => {
     expect(legacyTarget("/runs", "?run=x")).toBe("/sources")
     expect(legacyTarget("/build", "")).toBe("/sources")
     expect(legacyTarget("/status", "")).toBeNull()  // a real page again, reached from Settings and the header badge
-    expect(legacyTarget("/exports", "")).toBe("/connect")
+    expect(legacyTarget("/exports", "")).toBe("/ontology?view=exports")  // exports are an Ontology view
+    expect(legacyTarget("/exports", "?revision=3")).toBe("/ontology?revision=3&view=exports")
     expect(legacyTarget("/verify", "")).toBe("/playground")
     expect(legacyTarget("/settings", "")).toBeNull()  // a real page now
     expect(legacyTarget("/concepts", "?concept=abc")).toBe("/ontology?concept=concept-abc")

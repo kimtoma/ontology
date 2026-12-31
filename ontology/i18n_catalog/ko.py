@@ -325,7 +325,7 @@ MESSAGES: dict[str, str] = {
     "demo.resume": "demo 중단: `uv run onto demo --resume`으로 이어서 실행",
     "demo.build_total": "  빌드 합계: {seconds:.1f}초",
     "demo.finished": "\ndemo 완료: {seconds:.1f}초",
-    "demo.look_next": "다음에 볼 곳: 온톨로지 → 그래프 → 플레이그라운드",
+    "demo.look_next": "다음에 볼 곳: 온톨로지 → 그래프 → 워크벤치",
     # --- provider -----------------------------------------------------------------------
     "provider.col.provider": "제공자",
     "provider.col.available": "사용 가능",

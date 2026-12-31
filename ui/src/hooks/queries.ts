@@ -55,7 +55,7 @@ export const keys = {
   get evalRuns() { return [...scope(), "eval-runs"] as const },
   evalRun: (id: string) => [...scope(), "eval-run", id] as const,
   playgroundSuggestions: (lang: string) => [...scope(), "playground-suggestions", lang] as const,
-  get sparqlExamples() { return [...scope(), "sparql-examples"] as const },
+  sparqlExamples: (lang: string) => [...scope(), "sparql-examples", lang] as const,
 }
 
 /** The review inbox and its badge poll this often (and refresh after decisions and runs). */
@@ -118,9 +118,9 @@ export const useRuns = (limit = 40) =>
 /** `/api/exports`: exported revision bundles. */
 export const useExports = () => useQuery({ queryKey: keys.exports, queryFn: api.exports })
 
-/** `/api/playground/sparql/examples`: built-in read-only SPARQL templates. */
-export const useSparqlExamples = () =>
-  useQuery({ queryKey: keys.sparqlExamples, queryFn: api.sparqlExamples, staleTime: 5 * 60_000 })
+/** `/api/playground/sparql/examples`: built-in read-only SPARQL templates, titled in *lang*. */
+export const useSparqlExamples = (lang: string) =>
+  useQuery({ queryKey: keys.sparqlExamples(lang), queryFn: () => api.sparqlExamples(lang), staleTime: 5 * 60_000 })
 
 /** `/api/review/pending-count`: the nav badge and the apply banner. */
 export const usePendingCount = () => {

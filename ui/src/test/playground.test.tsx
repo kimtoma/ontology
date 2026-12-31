@@ -476,6 +476,8 @@ describe("workbench modes", () => {
     expect(table.getByRole("cell", { name: "계약" })).toBeInTheDocument()
     expect(JSON.parse(String(calls.find((c) => c.path === "/playground/sparql")!.init?.body)))
       .toEqual({ query: "SELECT ?s ?label WHERE { ?s rdfs:label ?label }" })
+    // the example titles are asked for in the page's language
+    expect(calls.find((c) => c.path === "/playground/sparql/examples")!.url).toMatch(/[?&]lang=en$/)
   })
 
   it("SPARQL: a graph result counts its own triples, not the whole ontology's", async () => {

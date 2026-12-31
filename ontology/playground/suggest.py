@@ -69,6 +69,37 @@ def _lang(lang: str | None) -> str:
     return lang if lang in LANGS else "en"
 
 
+#: The built-in examples (:data:`~ontology.playground.sparql.EXAMPLES`) in Korean, by id:
+#: (title, description). The query text is never translated.
+_BUILTIN_KO: dict[str, tuple[str, str]] = {
+    "classes": ("클래스 목록", "모든 owl:Class와 그 출처(정형 용어 / 문서 개념)"),
+    "term-synonyms": ("용어별 동의어", "정형 용어와 그 동의어(문서에서 정렬된 이름 포함)"),
+    "aligned-concepts": ("정렬된 개념", "정렬로 용어에 연결된 문서 개념(하위/관련)과 신뢰도"),
+    "relation-evidence": ("관계와 근거", "문서에서 추출한 관계와 그 인용문, 문서, 쪽"),
+    "business-rules": ("업무 규칙", "업무 규칙(onto:BusinessRule) 개체와 설명"),
+    "concepts-per-document": (
+        "문서별 개념",
+        "근거(prov:wasDerivedFrom)로 연결된 클래스와 개체를 문서별로",
+    ),
+    "property-domain-range": ("속성의 정의역과 치역", "객체 속성과 데이터 속성의 정의역과 치역"),
+    "unaligned-concepts": (
+        "정렬되지 않은 개념",
+        "어떤 정형 용어에도 연결되지 않은 문서 개념 클래스",
+    ),
+}
+
+
+def builtin_examples(lang: str | None = None) -> list[dict[str, str]]:
+    """The built-in SPARQL examples with title and description in *lang* (copies)."""
+    out = [dict(example) for example in EXAMPLES]
+    if _lang(lang) == "ko":
+        for example in out:
+            title, description = _BUILTIN_KO.get(example["id"], (None, None))
+            if title and description:
+                example["title"], example["description"] = title, description
+    return out
+
+
 def _literal_ok(label: str) -> bool:
     """Whether *label* can sit inside a double-quoted SPARQL string as written."""
     return bool(label) and not re.search(r'["\\\n\r]', label) and len(label) <= 80
@@ -197,10 +228,10 @@ ORDER BY ?label""",
             }
         )
     has_structured = any(c.source == "structured" for c in classes)
-    for example in EXAMPLES:
+    for example in builtin_examples(lang):
         needs_structured = '"structured"' in example["query"] or '"alignment"' in example["query"]
         if has_structured or not needs_structured:
-            out.append(dict(example))
+            out.append(example)
     return out
 
 

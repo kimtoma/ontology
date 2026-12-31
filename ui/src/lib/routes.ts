@@ -5,7 +5,10 @@
 export function legacyTarget(pathname: string, search: string): string | null {
   const params = new URLSearchParams(search)
   if (pathname === "/runs" || pathname === "/build") return "/sources"
-  if (pathname === "/exports") return "/connect"
+  if (pathname === "/exports") {  // exports are a view of the Ontology page
+    params.set("view", "exports")
+    return `/ontology?${params.toString()}`
+  }
   if (pathname === "/verify") return "/playground"
   if (pathname === "/concepts") {
     const concept = params.get("concept")

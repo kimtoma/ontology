@@ -7,7 +7,7 @@ import { useCallback } from "react"
 import { keys } from "@/hooks/queries"
 import { authApi, OFF_ME, type Me } from "@/lib/auth"
 
-/** `GET /api/auth/me` (no retry: a 404 means accounts off, an error falls back to off too). */
+/** `GET /api/auth/me` (no retry: a 404 means accounts off; any other error leaves it unknown and the gate asks to try again). */
 export const useMeQuery = () =>
   useQuery({ queryKey: keys.me, queryFn: authApi.me, retry: false, staleTime: Infinity, gcTime: Infinity })
 

@@ -1140,6 +1140,7 @@ def test_playground_sparql_examples(isolated_env, monkeypatch):
     out = _ok(["playground", "sparql", "--examples"]).output
     assert "Classes" in out and "SELECT ?c WHERE" in out
     assert seen[0].url.path == "/api/playground/sparql/examples"
+    assert seen[0].url.params["lang"] in ("en", "ko")  # titles come in the CLI's language
     assert json.loads(_ok(["playground", "sparql", "--examples", "--json"]).stdout) == {
         "examples": examples
     }
@@ -1223,3 +1224,18 @@ def test_executable_ontology_commands_are_gone():
     agent = runner.invoke(app, ["agent", "tokens", "create", "--help"])
     assert "--scope" in agent.output and "--action" not in agent.output
     assert "execute" not in agent.output
+
+
+def test_a_qualified_concept_name_is_printed_plain_and_kept_in_json(isolated_env, monkeypatch):
+    raw = "Contract (ontology_src_guide__quick.public.contracts)"
+    item = {"id": "term-1", "name": raw, "kind": "term", "origin": "structured", "source": "quick"}
+    listing = {"items": [item], "total": 1, "page": 1, "pages": 1, "size": 50, "revision": 1}
+
+    class Local:
+        def call(self, *a, **kw):
+            return listing
+
+    monkeypatch.setattr(cli_ops, "_local", lambda *a, **kw: Local())
+    out = _ok(["ontology", "concepts"]).output
+    assert "Contract" in out and "ontology_src_" not in out
+    assert json.loads(_ok(["ontology", "concepts", "--json"]).stdout)["items"][0]["name"] == raw

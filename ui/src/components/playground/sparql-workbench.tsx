@@ -10,7 +10,7 @@ import { ResultTable } from "@/components/playground/result-table"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { useSparqlExamples } from "@/hooks/queries"
-import { fmtNumber, useT } from "@/i18n"
+import { fmtNumber, useLang, useT } from "@/i18n"
 import { api, errorMessage } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -18,7 +18,8 @@ const SAMPLE_QUERY = "SELECT ?concept ?label WHERE { ?concept rdfs:label ?label 
 
 export function SparqlWorkbench({ initialQuery = "", onQuery }: { initialQuery?: string; onQuery?: (q: string) => void }) {
   const t = useT()
-  const examples = useSparqlExamples()
+  const [lang] = useLang()
+  const examples = useSparqlExamples(lang)
   const [query, setQuery] = useState(initialQuery)
   const [picked, setPicked] = useState<string | null>(null)
   const run = useMutation({ mutationFn: (q: string) => api.playgroundSparql({ query: q }) })
