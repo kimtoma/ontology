@@ -111,6 +111,7 @@ _PARTICLES = (
     "만",
 )
 _WORD_RE = re.compile(r"[0-9A-Za-z가-힣_-]+")
+_NAME_SPLIT_RE = re.compile(r"[\s_\-·/]+")
 
 
 class VerifyError(Exception):
@@ -157,7 +158,7 @@ class Evidence:
     source: str  # the source (name) of the document, for staleness
 
     def citation(self) -> dict[str, Any]:
-        return {
+        out = {
             "id": self.id,
             "concept": self.concept,
             "quote": self.quote,
@@ -167,6 +168,10 @@ class Evidence:
             "verified": self.verified,
             "status": self.status,
         }
+        shown = _display_name(self.concept)
+        if shown != self.concept:
+            out["concept_display_name"] = shown
+        return out
 
     def prompt_entry(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -245,20 +250,52 @@ def _score(item: dict[str, Any], folded: str, words: set[str]) -> int:
             for w in words:
                 if len(w) >= 3 and w in n:
                     best = max(best, len(w) // 2)
+            # every word of a name of several words is in the statement, each possibly with
+            # a particle or an ending ("신규 계약 승인 제한" in "신규 계약의 승인이 제한된다")
+            parts = _NAME_SPLIT_RE.split(n)
+            if len(parts) >= 2 and all(
+                len(t) >= 2 and (t in words or any(w.startswith(t) for w in words)) for t in parts
+            ):
+                best = max(best, sum(len(t) for t in parts))
     return best
+
+
+def _words(statement: str) -> set[str]:
+    """The words of *statement*, each also without its particle."""
+    words: set[str] = set()
+    for w in _WORD_RE.findall(statement.casefold()):
+        words.add(w)
+        words.add(_strip_particle(w))
+    return words
 
 
 def match_concepts(items: Sequence[dict[str, Any]], statement: str) -> list[dict[str, Any]]:
     """The index entries *statement* mentions, strongest first (ties: Terms first, then by
     name, so the order is stable)."""
     folded = statement.casefold()
-    words: set[str] = set()
-    for w in _WORD_RE.findall(folded):
-        words.add(w)
-        words.add(_strip_particle(w))
+    words = _words(statement)
     scored = [(s, i) for i in items if (s := _score(i, folded, words)) > 0]
     scored.sort(key=lambda p: (-p[0], p[1]["kind"] != "term", p[1]["name"], p[1]["id"]))
     return [i for _, i in scored]
+
+
+def _evidence_ranker(model: MergedOntology, statement: str) -> Callable[[list[str]], list[str]]:
+    """Orders a concept's evidence locals for *statement*: the quotes that share the most
+    with it first (so a hub concept's one relevant quote is not cut by the cap), a
+    verbatim-checked quote before an unchecked one, otherwise the stored order."""
+    words = {w for w in (_strip_particle(x) for x in _words(statement)) if len(w) >= 2}
+
+    def closeness(local: str) -> tuple[int, bool]:
+        row = model.evidence.get(local)
+        if row is None:
+            return (0, True)
+        quote = row.quote.casefold()
+        return (-sum(len(w) for w in words if w in quote), not row.verified)
+
+    def rank(locals_: list[str]) -> list[str]:
+        return sorted(locals_, key=closeness)  # stable: ties keep the stored order
+
+    return rank
 
 
 def retrieve(
@@ -277,10 +314,39 @@ def retrieve(
         if item is None:
             raise VerifyError(404, "unknown_concept", f"unknown concept {cid!r}")
         chosen.append(item)
+    given = {c["id"] for c in chosen}
+    # concepts of the same name (one document read from two files) share a slot: the first
+    # keeps it and takes the quotes of the others
+    by_name = {c["name"].casefold().strip(): c["id"] for c in reversed(chosen)}
+    folded_grounds: dict[str, list[str]] = {}
     for item in match_concepts(index.items, statement):
-        if all(item["id"] != c["id"] for c in chosen):
-            chosen.append(item)
+        if item["id"] in given:
+            continue
+        key = item["name"].casefold().strip()
+        if key in by_name:
+            folded_grounds.setdefault(by_name[key], []).extend(trust.grounds(model, item["id"]))
+            continue
+        by_name[key] = item["id"]
+        chosen.append(item)
+    grounds_of = {
+        c["id"]: list(
+            dict.fromkeys([*trust.grounds(model, c["id"]), *folded_grounds.get(c["id"], [])])
+        )
+        for c in chosen
+    }
+    if len(chosen) > MAX_CONCEPTS:
+        # slots are short: a concept all of whose quotes an earlier one already brings (a
+        # Term and the document concept merged into it) leaves its slot to the next one
+        kept, covered = [], set()
+        for c in chosen:
+            own = grounds_of[c["id"]]
+            if c["id"] not in given and own and covered.issuperset(own):
+                continue
+            kept.append(c)
+            covered.update(own)
+        chosen = kept
     chosen = chosen[:MAX_CONCEPTS]
+    ranked = _evidence_ranker(model, statement)
 
     out = Retrieval()
     per_concept: list[tuple[dict[str, Any], str, list[str]]] = []
@@ -304,9 +370,10 @@ def retrieve(
                     "to": other if rel["direction"] == "out" else subject,
                 }
             )
-        per_concept.append((item, status, list(dict.fromkeys(trust.grounds(model, item["id"])))))
+        per_concept.append((item, status, ranked(grounds_of[item["id"]])))
 
     taken: dict[str, Evidence] = {}
+    quotes: set[str] = set()
     depth = 0
     while len(out.evidence) < MAX_EVIDENCE and any(depth < len(g) for _, _, g in per_concept):
         for item, status, grounds in per_concept:
@@ -316,6 +383,10 @@ def retrieve(
             row = model.evidence.get(local)
             if row is None or local in taken:
                 continue
+            text = " ".join(row.quote.split()).casefold()
+            if text in quotes:  # the same sentence from another copy of the document
+                continue
+            quotes.add(text)
             doc = model.documents.get(row.document)
             ev = Evidence(
                 id=f"E{len(out.evidence) + 1}",
@@ -366,6 +437,24 @@ def _ask(judge: Judge, messages: list[dict[str, str]]) -> Judgment:
     raise JudgeError("invalid_answer", retryable=True)
 
 
+def _display_name(label: str) -> str:
+    """*label* without the table qualifier the engine appends to a Term name that is
+    already in use (``Contract (ontology_src_….public.contracts)``); the stored label is
+    what lookups and queries take, this is what a reader is shown."""
+    from ontology.playground.suggest import display_name
+
+    return display_name(label)
+
+
+def _concept_ref(concept: dict[str, Any]) -> dict[str, Any]:
+    out = {"id": concept["id"], "label": concept["label"]}
+    shown = _display_name(concept["label"])
+    if shown != concept["label"]:
+        out["display_name"] = shown
+    out["status"] = concept["status"]
+    return out
+
+
 def _result(
     verdict: str,
     explanation: str,
@@ -383,9 +472,7 @@ def _result(
         "verdict": verdict,
         "explanation": explanation,
         "citations": [e.citation() for e in cited],
-        "concepts": [
-            {"id": c["id"], "label": c["label"], "status": c["status"]} for c in retrieval.concepts
-        ],
+        "concepts": [_concept_ref(c) for c in retrieval.concepts],
         "retrieved": {
             "concepts": len(retrieval.concepts),
             "relations": len(retrieval.relations),

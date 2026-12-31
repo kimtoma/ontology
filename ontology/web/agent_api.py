@@ -1491,6 +1491,11 @@ def openapi_schema() -> dict[str, Any]:
             "properties": {
                 "id": {"type": "string"},
                 "concept": {"type": "string"},
+                "concept_display_name": {
+                    "type": "string",
+                    "description": "Present when `concept` carries a table qualifier: "
+                    "the plain name to show.",
+                },
                 "quote": {"type": "string"},
                 "document": {"type": "string"},
                 "sha256": {"type": "string"},
@@ -1520,6 +1525,11 @@ def openapi_schema() -> dict[str, Any]:
                                 "properties": {
                                     "id": {"type": "string"},
                                     "label": {"type": "string"},
+                                    "display_name": {
+                                        "type": "string",
+                                        "description": "Present when `label` carries a "
+                                        "table qualifier: the plain name to show.",
+                                    },
                                     "status": ref("TrustStatus"),
                                 },
                                 "required": ["id", "label", "status"],

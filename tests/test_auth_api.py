@@ -451,7 +451,7 @@ def test_magic_link_mail_and_single_use_redeem(isolated_env, monkeypatch, caplog
     assert "smtp-secret-value" not in caplog.text and token not in caplog.text
     page = client.get(f"/auth/magic/{token}", follow_redirects=False)
     assert page.status_code == 200 and "set-cookie" not in page.headers  # GET never signs in
-    assert page.headers["referrer-policy"] == "no-referrer"
+    assert page.headers["referrer-policy"] == "strict-origin"
     resp = client.post("/api/auth/magic", json={"token": token})
     assert resp.status_code == 200 and resp.json()["user"]["email"] == "kim@example.com"
     assert "secure" in _set_cookie(resp).lower()  # https public URL
@@ -499,6 +499,45 @@ def test_expired_magic_token_is_refused(env, monkeypatch):
     raw, _ = accounts.issue_token(user.id, "magic", ttl=timedelta(seconds=-1))
     resp = client.get(f"/auth/magic/{raw}", follow_redirects=False)
     assert resp.headers["location"] == "/ui/login?error=link"
+
+
+def test_magic_confirm_button_posts_with_a_real_origin(env):
+    # A page served with `Referrer-Policy: no-referrer` makes the browser send
+    # `Origin: null` on its own form POST, which the cross-origin guard refuses: the
+    # confirm page must use a policy that keeps the Origin header (and still never puts
+    # the token, which is in the page's path, into a Referer).
+    client, _, accounts, user = env
+    raw, _ = accounts.issue_token(user.id, "magic")
+    page = client.get(f"/auth/magic/{raw}", follow_redirects=False)
+    assert page.status_code == 200
+    assert page.headers["referrer-policy"] == "strict-origin"
+    csp = page.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "form-action 'self'" in csp  # no subresources
+    form = {"content-type": "application/x-www-form-urlencoded"}
+    # the guard itself is not loosened: an opaque or foreign origin is still refused
+    for extra in (
+        {"origin": "null"},
+        {"origin": "null", "sec-fetch-site": "same-origin"},
+        {"origin": "https://evil.example"},
+        {"origin": "http://testserver", "sec-fetch-site": "cross-site"},
+    ):
+        refused = client.post(
+            "/api/auth/magic",
+            content=f"token={raw}",
+            headers={**form, **extra},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 403 and refused.json()["error"] == "cross_origin", extra
+    assert accounts.peek_token(raw, ("magic",)) is not None  # nothing was redeemed
+    # what a browser sends from the page under `strict-origin`
+    ok = client.post(
+        "/api/auth/magic",
+        content=f"token={raw}",
+        headers={**form, "origin": "http://testserver", "sec-fetch-site": "same-origin"},
+        follow_redirects=False,
+    )
+    assert ok.status_code == 303 and "set-cookie" in ok.headers
+    assert ok.headers["referrer-policy"] == "no-referrer"
 
 
 def test_an_invite_token_does_not_work_as_a_magic_link(env):

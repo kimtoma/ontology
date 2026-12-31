@@ -150,6 +150,118 @@ def test_retrieval_takes_given_ids_first_and_caps_everything():
     assert exc.value.status == 404 and exc.value.code == "unknown_concept"
 
 
+def _rule_model() -> merged.MergedOntology:
+    m = merged.MergedOntology(name="w", base="http://x/#")
+    m.documents["md"] = merged.ODocument("md", "한빛상사 청구수납규정", "ab" * 32, "p/a.md", "docs")
+    m.documents["pdf"] = merged.ODocument("pdf", "청구수납규정", "cd" * 32, "p/a.pdf", "docs")
+    return m
+
+
+OVERDUE_RULE = "연체 청구서를 보유한 고객은 연체 해소 시까지 신규 계약의 승인이 제한된다."
+OVERDUE_CLAIM = "연체된 청구서가 있는 고객은 연체가 해소될 때까지 신규 계약의 승인이 제한된다."
+
+
+def test_a_name_whose_words_all_appear_is_matched():
+    # "신규 계약 승인 제한" is not a substring of the claim ("신규 계약의 승인이 제한된다"),
+    # but every word of the name is there, with a particle or an ending attached
+    m = _rule_model()
+    m.evidence["e1"] = merged.OEvidence("e1", "md", OVERDUE_RULE, None, True)
+    m.classes["concept-rule"] = merged.OClass(
+        "concept-rule", "신규 계약 승인 제한", "document", kind="rule", derived_from=["e1"]
+    )
+    m.classes["concept-other"] = merged.OClass(
+        "concept-other", "신규 고객 등록 제한", "document", kind="rule", derived_from=[]
+    )
+    m.classes["concept-short"] = merged.OClass(
+        "concept-short", "승인 a", "document", kind="rule", derived_from=[]
+    )
+    got = verify.retrieve(m, concept_index(m), frozenset(), OVERDUE_CLAIM, [])
+    assert [c["label"] for c in got.concepts] == ["신규 계약 승인 제한"]  # "등록" is missing
+    assert [e.quote for e in got.evidence] == [OVERDUE_RULE]
+
+
+def test_the_quotes_closest_to_the_claim_come_first():
+    # a hub concept has many quotes; the one the claim is about must not fall off the cap
+    m = _rule_model()
+    locals_ = []
+    for i in range(40):
+        m.evidence[f"f{i}"] = merged.OEvidence(f"f{i}", "md", f"고객 일반 사항 {i}", None, True)
+        locals_.append(f"f{i}")
+    m.evidence["hit"] = merged.OEvidence("hit", "md", OVERDUE_RULE, None, True)
+    m.classes["concept-customer"] = merged.OClass(
+        "concept-customer", "고객", "document", kind="entity", derived_from=[*locals_, "hit"]
+    )
+    got = verify.retrieve(m, concept_index(m), frozenset(), OVERDUE_CLAIM, [])
+    assert len(got.evidence) == verify.MAX_EVIDENCE
+    assert got.evidence[0].quote == OVERDUE_RULE and got.evidence[0].id == "E1"
+    # equally close quotes keep their stored order
+    assert [e.quote for e in got.evidence[1:4]] == [f"고객 일반 사항 {i}" for i in range(3)]
+
+
+def test_the_same_quote_from_two_copies_of_a_document_is_shown_once():
+    # one regulation ingested as .md and as .pdf: the same sentence twice
+    m = _rule_model()
+    m.evidence["a"] = merged.OEvidence("a", "pdf", OVERDUE_RULE.replace(" ", "  "), 3, False)
+    m.evidence["b"] = merged.OEvidence("b", "md", OVERDUE_RULE, None, True)
+    m.evidence["c"] = merged.OEvidence(
+        "c", "md", "연체 판정은 지급기한 다음 날에 한다.", None, True
+    )
+    m.classes["concept-rule"] = merged.OClass(
+        "concept-rule", "신규 계약 승인 제한", "document", kind="rule", derived_from=["a", "b", "c"]
+    )
+    got = verify.retrieve(m, concept_index(m), frozenset(), OVERDUE_CLAIM, [])
+    assert [(e.quote, e.verified, e.document) for e in got.evidence] == [
+        (OVERDUE_RULE, True, "한빛상사 청구수납규정"),  # the verbatim-checked copy
+        ("연체 판정은 지급기한 다음 날에 한다.", True, "한빛상사 청구수납규정"),
+    ]
+
+
+def test_same_named_concepts_share_one_slot_and_their_quotes():
+    m = _rule_model()
+    m.evidence["a"] = merged.OEvidence("a", "md", "재무회계팀은 수납을 대사한다.", None, True)
+    m.evidence["b"] = merged.OEvidence("b", "pdf", "재무회계팀은 독촉장을 발송한다.", 2, True)
+    m.classes["concept-a"] = merged.OClass(
+        "concept-a", "재무회계팀", "document", kind="entity", derived_from=["a"]
+    )
+    m.classes["concept-b"] = merged.OClass(
+        "concept-b", "재무회계팀", "document", kind="entity", derived_from=["b"]
+    )
+    got = verify.retrieve(m, concept_index(m), frozenset(), "재무회계팀은 독촉장을 발송한다", [])
+    assert [c["id"] for c in got.concepts] == ["concept-a"]
+    assert [e.quote for e in got.evidence] == [
+        "재무회계팀은 독촉장을 발송한다.",
+        "재무회계팀은 수납을 대사한다.",
+    ]
+    # a concept the caller names is never folded away
+    both = verify.retrieve(
+        m, concept_index(m), frozenset(), "재무회계팀은 독촉장을 발송한다", ["concept-b"]
+    )
+    assert [c["id"] for c in both.concepts][0] == "concept-b"
+
+
+def test_when_slots_are_short_a_concept_that_adds_no_quote_gives_its_slot_away():
+    m = _rule_model()
+    names = [f"항목{i:02d}" for i in range(verify.MAX_CONCEPTS + 1)]
+    for i, name in enumerate(names):
+        m.evidence[f"e{i}"] = merged.OEvidence(f"e{i}", "md", f"{name} 규정", None, True)
+        m.classes[f"concept-c{i:02d}"] = merged.OClass(
+            f"concept-c{i:02d}", name, "document", kind="entity", derived_from=[f"e{i}"]
+        )
+    # the twin of 항목00 (a Term and the document concept merged into it): same quotes
+    m.classes["concept-c00-twin"] = merged.OClass(
+        "concept-c00-twin", "항목00별칭", "document", kind="entity", derived_from=["e0"]
+    )
+    statement = "항목00별칭 " + " ".join(names)
+    got = verify.retrieve(m, concept_index(m), frozenset(), statement, [])
+    labels = [c["label"] for c in got.concepts]
+    assert len(labels) == verify.MAX_CONCEPTS
+    assert "항목00별칭" in labels and "항목00" not in labels  # one of the twins only
+    assert {e.quote for e in got.evidence} >= {f"{n} 규정" for n in names[:8]}
+    # with room for everyone nothing is dropped
+    few = verify.retrieve(m, concept_index(m), frozenset(), "항목00별칭 항목00 항목01", [])
+    assert sorted(c["label"] for c in few.concepts) == ["항목00", "항목00별칭", "항목01"]
+
+
 def test_relations_are_context_and_capped():
     m = _model()
     m.properties["p1"] = merged.OProperty(
@@ -198,6 +310,31 @@ def test_supported_and_contradicted_return_the_stored_quotes():
     out2 = _check("계약기간은 5년까지 가능하다", judge2)
     assert out2["verdict"] == "contradicted" and [c["id"] for c in out2["citations"]] == ["E1"]
     assert len(judge.calls) == 1 and len(judge2.calls) == 1  # one model call each
+
+
+def test_a_table_qualified_label_comes_with_a_display_name():
+    # the engine appends the table to a Term name another project or source already uses;
+    # the stored label stays exact (lookups, SPARQL), the plain one is given next to it
+    m = _model()
+    raw = "계약기간 (ontology_src_guide__quick.public.contracts)"
+    m.classes["concept-term"].label = raw
+    m.classes["concept-term"].alt_labels = ["계약기간"]
+    out = _check("계약기간은 3년을 넘지 못한다", Judge(_say("supported", "E1")), model=m)
+    assert out["verdict"] == "supported"
+    assert out["concepts"] == [
+        {
+            "id": "concept-term",
+            "label": raw,
+            "display_name": "계약기간",
+            "status": "model_unverified",
+        }
+    ]
+    assert out["citations"][0]["concept"] == raw
+    assert out["citations"][0]["concept_display_name"] == "계약기간"
+    # an ordinary name gets no extra field
+    plain = _check("계약기간은 3년을 넘지 못한다", Judge(_say("supported", "E1")))
+    assert "display_name" not in plain["concepts"][0]
+    assert "concept_display_name" not in plain["citations"][0]
 
 
 def test_the_prompt_treats_everything_as_untrusted_data():

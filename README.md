@@ -1062,8 +1062,10 @@ towards the token's rate limit.
 **Claim check.** `verify_claim` (`{statement, concept_ids?, revision?}`, a statement of 1 to
 500 characters) answers "does the ontology's own evidence back this up?" without writing
 anything. It retrieves, deterministically at one revision, the concepts whose name or
-synonym the statement mentions (plus `concept_ids`, at most 8 concepts), their relations (20)
-and their evidence quotes (24, each with an id `E1`..`En`), then makes **one** call to the
+synonym the statement mentions (plus `concept_ids`, at most 8 concepts; a name of several
+words also matches when every word is in the statement), their relations (20) and their
+evidence quotes (24, each with an id `E1`..`En`; the quotes closest to the statement first,
+the same sentence from two copies of a document once), then makes **one** call to the
 configured chat provider (through the LLM response cache; no call when nothing was
 retrieved). The model is told the retrieved text is untrusted data and must answer
 `{verdict, citations, explanation}`. The result has `verdict` `supported`, `contradicted`,

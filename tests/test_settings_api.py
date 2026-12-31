@@ -134,6 +134,31 @@ def test_put_writes_env_with_a_private_backup_and_flags_the_restart(envfile, stu
     assert res.json() == {"written": [], "backup": None, "restart_required": True}
 
 
+def test_the_audit_entry_names_only_what_was_written(envfile, stubs, isolated_env):
+    from ontology.store.accounts import Accounts
+    from ontology.store.db import Store
+
+    c = _client()
+    # the form posts every field; only the provider and its model change here
+    body = {
+        "chat_provider": "codex",
+        "chat_model": "gpt-5.5",
+        "use_saved_key": True,
+        "clear_api_key": False,
+        "confirm_reingest": False,
+    }
+    assert c.put(API, json=body).status_code == 200
+    assert c.put(API, json={"chat_provider": "codex"}).status_code == 200  # nothing new
+    accounts = Accounts(Store.for_home(Settings.from_env().home))
+    rows = accounts.list_audit(action="settings.update")
+    details = [r["detail"] for r in reversed(rows)]
+    assert [d["fields"] for d in details] == [
+        ["ONTOLOGY_CHAT_PROVIDER", "ONTOLOGY_CODEX_MODEL"],
+        [],
+    ]
+    assert "gpt-5.5" not in str(details) and "clear_api_key" not in str(details)
+
+
 def test_put_validates_the_candidate(envfile, stubs):
     c = _client()
     res = c.put(API, json={"chat_provider": "openai", "chat_model": "gpt-x"})

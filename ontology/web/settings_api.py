@@ -826,9 +826,9 @@ def build_router(state: SettingsApi) -> APIRouter:
     def put_settings(body: SettingsIn, request: Request) -> dict[str, Any]:
         manage(request)
         result = state.put(body)
-        # what changed, never a value that could be a key
-        changed = sorted(k for k, v in body.model_dump().items() if v is not None)
-        record(request, "settings.update", {"fields": changed})
+        # what was written (the .env variable names), never a value: the form posts every
+        # field, so the submitted ones say nothing about what changed
+        record(request, "settings.update", {"fields": sorted(result["written"])})
         return result
 
     @router.post("/restart", status_code=202)

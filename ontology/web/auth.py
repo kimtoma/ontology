@@ -962,7 +962,12 @@ def build_router(api: Api) -> APIRouter:
             magic_confirm_page(token, _lang(request)),
             headers={
                 "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
+                # `no-referrer` would make the browser send `Origin: null` on the page's
+                # own form POST, which the cross-origin guard refuses. `strict-origin`
+                # keeps the real Origin and sends at most the bare origin as Referer, so
+                # the token in this page's path never leaves it; the page loads nothing
+                # (CSP) and its form can only post to this host.
+                "Referrer-Policy": "strict-origin",
                 "X-Frame-Options": "DENY",
                 "Content-Security-Policy": (
                     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
