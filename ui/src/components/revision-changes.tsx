@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys, retryServerErrors } from "@/hooks/queries"
 import { t, useT, type MessageKey } from "@/i18n"
-import { api, type DiffNode } from "@/lib/api"
+import { api, conceptLabel, type DiffNode } from "@/lib/api"
 import { CKIND_LABEL } from "@/lib/labels"
 
 const isConcept = (id: string) => /^(term|concept)-/.test(id)
@@ -52,13 +52,13 @@ export function RevisionChanges({ from, to, onOpen }: {
       {clickable && isConcept(n.id) ? (
         <button type="button" onClick={() => onOpen(n.id)} data-concept={n.id}
                 className="flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-lg border bg-card px-3 py-2 text-left text-sm hover:bg-accent/50">
-          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{n.name}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{conceptLabel(n.name)}</span>
           {n.kind && <Badge variant="outline" className="font-normal">{CKIND_LABEL[n.kind] ?? n.kind}</Badge>}
           {extra}
         </button>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          <span className="min-w-0 font-medium [overflow-wrap:anywhere] line-through">{n.name}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere] line-through">{conceptLabel(n.name)}</span>
           {n.kind && <Badge variant="outline" className="font-normal">{CKIND_LABEL[n.kind] ?? n.kind}</Badge>}
         </div>
       )}
@@ -93,7 +93,7 @@ export function RevisionChanges({ from, to, onOpen }: {
       <Group id="merges" title={t("ontology.changed.merges")} total={d.merges.totals.added} shown={merges.length}>
         {merges.map((m) => (
           <li key={`${m.concept}-${m.term}`} className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
-            <span className="font-medium">{m.concept_name}</span>
+            <span className="font-medium">{conceptLabel(m.concept_name)}</span>
             <RelationChip relation="same" term={m.term_name || m.term} />
           </li>
         ))}
@@ -102,9 +102,9 @@ export function RevisionChanges({ from, to, onOpen }: {
         {splits.map((m) => (
           <li key={`${m.concept}-${m.term}`} className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
             <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => onOpen(m.concept)}>
-              {m.concept_name}
+              {conceptLabel(m.concept_name)}
             </button>
-            <span className="text-xs text-muted-foreground">{t("ontology.changed.splitFrom", { term: m.term_name || m.term })}</span>
+            <span className="text-xs text-muted-foreground">{t("ontology.changed.splitFrom", { term: conceptLabel(m.term_name || m.term) })}</span>
           </li>
         ))}
       </Group>
@@ -115,8 +115,8 @@ export function RevisionChanges({ from, to, onOpen }: {
             <span aria-hidden className="w-3 text-center font-mono text-muted-foreground">{a.how}</span>
             <span className="sr-only">{a.word}: </span>
             {isConcept(a.subject)
-              ? <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => onOpen(a.subject)}>{a.subject_name || a.subject}</button>
-              : <span className="font-medium">{a.subject_name || a.subject}</span>}
+              ? <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => onOpen(a.subject)}>{conceptLabel(a.subject_name || a.subject)}</button>
+              : <span className="font-medium">{conceptLabel(a.subject_name || a.subject)}</span>}
             <RelationChip relation={a.kind} term={a.object_name || a.object} />
             {a.accepted && <Badge variant="outline" className="border-green-400 bg-green-100 font-normal text-green-900">{t("ontology.changed.accepted")}</Badge>}
           </li>

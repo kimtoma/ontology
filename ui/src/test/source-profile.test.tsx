@@ -122,8 +122,9 @@ describe("Source profile panel", () => {
   })
 
   it("truncates a long concept chip and keeps the full label in its title", async () => {
-    const label = "Contracts (ontology_src_profiles__hanbit.public.contracts)"
-    const long: ProfileTable = { ...SHEETS, name: "contracts", columns: [col("담당자id", { concepts: [{ id: "t-1", label, kind: "term" }] })] }
+    const raw = "Contracts and Their Renewal Terms (ontology_src_profiles__hanbit.public.contracts)"
+    const label = "Contracts and Their Renewal Terms"
+    const long: ProfileTable = { ...SHEETS, name: "contracts", columns: [col("담당자id", { concepts: [{ id: "t-1", label: raw, kind: "term" }] })] }
     mockFetch({ "GET /sources": { sources: [SRC("a", "files", grade())] }, "GET /sources/a/profile": profile({ tables: [long] }) })
     const { panel } = await openPanel()
     const link = await within(panel).findByRole("link", { name: label })

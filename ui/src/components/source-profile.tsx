@@ -4,7 +4,7 @@ import { useRuleText } from "@/hooks/use-rule-text"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { tn, useT, type MessageKey } from "@/i18n"
-import type { ProfileColumn, ProfileTable, SourceKind, SourceProfile } from "@/lib/api"
+import { conceptLabel, type ProfileColumn, type ProfileTable, type SourceKind, type SourceProfile } from "@/lib/api"
 import { fmtNumber } from "@/i18n/core"
 
 const MAX_CONCEPTS = 3
@@ -54,7 +54,7 @@ function Concepts({ col }: { col: ProfileColumn }) {
     <span className="flex flex-wrap gap-1">
       {shown.map((c) => (
         <Badge key={c.id} asChild variant="outline" className="max-w-48 font-normal">
-          <ProjectLink to={`/ontology?concept=${encodeURIComponent(c.id)}`} title={c.label}><span className="truncate">{c.label}</span></ProjectLink>
+          <ProjectLink to={`/ontology?concept=${encodeURIComponent(c.id)}`} title={conceptLabel(c.label)}><span className="truncate">{conceptLabel(c.label)}</span></ProjectLink>
         </Badge>
       ))}
       {more > 0 && <span className="text-xs text-muted-foreground">{t("sourceProfile.moreConcepts", { n: more })}</span>}

@@ -7,7 +7,7 @@ import { ProjectLink as Link } from "@/components/project-link"
 
 import { ConceptOpener } from "@/components/playground/concept-opener"
 import { Button } from "@/components/ui/button"
-import { conceptIdOfChip, type ElementChip } from "@/lib/api"
+import { cleanDbRefs, conceptIdOfChip, conceptLabel, type ElementChip } from "@/lib/api"
 import { t } from "@/i18n"
 import { ELEMENT_LABEL } from "@/lib/playground"
 import { cn } from "@/lib/utils"
@@ -24,11 +24,12 @@ export function ChipLink({ chip, refName, className, compact = false }: {
 }) {
   const open = useContext(ConceptOpener)
   const conceptId = conceptIdOfChip(chip)
-  const title = `${ELEMENT_LABEL[chip.type] ?? chip.type}: ${chip.label}`
+  const label = conceptLabel(chip.label)
+  const title = `${ELEMENT_LABEL[chip.type] ?? chip.type}: ${label}`
   const body = compact ? (refName ?? "").replace(/^E/, "") || "•" : (
     <>
       {refName && <span className="text-muted-foreground tabular-nums">{refName}</span>}
-      <span className="truncate">{chip.label}</span>
+      <span className="truncate">{label}</span>
     </>
   )
   const look = compact ? PILL_CLASS : CHIP_CLASS
@@ -88,9 +89,11 @@ function inline(text: string, citations: Record<string, ElementChip>, key: strin
 /** Answer text laid out by what it holds: paragraphs, bullet or numbered lines as a list,
     `#` lines as small headings, with citation chips in place. Model output is never HTML:
     every piece is rendered as text. */
-export function CitedText({ text, citations }: {
+export function CitedText({ text: raw, citations }: {
   text: string; citations: Record<string, ElementChip>
 }) {
+  // the model repeats a Term's stored name; its internal database is not for the reader
+  const text = cleanDbRefs(raw)
   const blocks: React.ReactNode[] = []
   let items: React.ReactNode[] = []
   let para: string[] = []

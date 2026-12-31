@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { keys } from "@/hooks/queries"
 import { useT } from "@/i18n"
-import { api } from "@/lib/api"
+import { api, conceptLabel } from "@/lib/api"
 import { CKIND_LABEL } from "@/lib/labels"
 
 function Details({ conceptId, onOpen }: { conceptId: string; onOpen: (id: string) => void }) {
@@ -20,7 +20,7 @@ function Details({ conceptId, onOpen }: { conceptId: string; onOpen: (id: string
   if (!c) return <div className="grid gap-3 p-4"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-20" /><Skeleton className="h-32" /></div>
   return (
     <div className="p-4" id="inspector-details">
-      <h3 className="text-base font-semibold break-words">{c.name}</h3>
+      <h3 className="text-base font-semibold break-words">{conceptLabel(c.name)}</h3>
       <div className="mt-1 mb-4 flex flex-wrap items-center gap-1.5">
         <OriginBadge origin={c.origin} />
         <Badge variant="outline" className="font-normal">{CKIND_LABEL[c.kind] ?? c.kind}</Badge>

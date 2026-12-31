@@ -717,6 +717,9 @@ export interface GraphNodeJson {
   path?: string
   /** neighbourhood responses: concept links in the whole graph */
   degree?: number
+  /** client side: the table a qualified name carried (`Contract (….public.contracts)`),
+      taken out of `label` when the response is read */
+  table_tag?: string
 }
 export interface GraphEdgeJson {
   id: string
@@ -1462,12 +1465,13 @@ export const api = {
     const sp = new URLSearchParams({ status: params.status ?? "pending", page: String(params.page ?? 1),
                                      size: String(params.size ?? 20) })
     if (params.category) sp.set("category", params.category)
-    return request<ReviewListing>(`/review?${sp}`)
+    return request<ReviewListing>(`/review?${sp}`).then((r) => ({ ...r, items: r.items.map(tidyReviewItem) }))
   },
   pendingCount: () => request<PendingCount>("/review/pending-count"),
   /** Item ids keep their ":" and "|" (the route takes a path); each part is encoded. */
   decide: (itemId: string, body: DecisionRequest) =>
-    request<{ item: ReviewItem; decision: Decision }>(`/review/${encItem(itemId)}/decision`, json("POST", body)),
+    request<{ item: ReviewItem; decision: Decision }>(`/review/${encItem(itemId)}/decision`, json("POST", body))
+      .then((r) => ({ ...r, item: r.item && tidyReviewItem(r.item) })),
   draftDefinition: (itemId: string) =>
     request<DefinitionDraft>(`/review/${encItem(itemId)}/draft`, { method: "POST" }),
   undoDecision: (itemId: string) =>
@@ -1478,19 +1482,20 @@ export const api = {
       if (params[k]) sp.set(k, params[k]!)
     }
     if (params.revision) sp.set("revision", String(params.revision))
-    return request<ConceptPage>(`/ontology/concepts?${sp}`)
+    return request<ConceptPage>(`/ontology/concepts?${sp}`).then((r) => ({ ...r, items: r.items.map(tidyConceptItem) }))
   },
   trust: () => request<TrustSummary>("/ontology/trust"),
   concept: (id: string, revision?: number | null) =>
-    request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`),
+    request<ConceptDetail>(`/ontology/concepts/${enc(id)}${revision ? `?revision=${revision}` : ""}`).then(tidyConcept),
   /** The whole unified graph with the evidence layer; the page filters layers client-side. */
-  graph: () => request<GraphJson>("/ontology/graph?layer=all&evidence=true"),
+  graph: () => request<GraphJson>("/ontology/graph?layer=all&evidence=true").then(tidyGraph),
   /** Explore when the whole graph was truncated: every node near *id*, uncapped. */
   graphNeighborhood: (id: string, depth: number, rels: readonly string[]) =>
     request<GraphNeighborhoodJson>(`/ontology/graph/neighborhood?${new URLSearchParams({
       id, depth: String(depth), rel: rels.join(","),
-    })}`),
-  graphTree: (group: MindGroup) => request<MindTreeJson>(`/ontology/graph/tree?group=${group}`),
+    })}`).then(tidyGraph),
+  graphTree: (group: MindGroup) => request<MindTreeJson>(`/ontology/graph/tree?group=${group}`)
+    .then((r) => ({ ...r, tree: tidyTreeNode(r.tree) })),
   exports: () => request<{ exports: ExportEntry[] }>("/exports").then((r) => r.exports),
   /** The whole revision folder as one zip (exactly the listed files). */
   exportZipUrl: (dir: string) => `${projectApiBase()}/exports/${enc(dir)}.zip`,
@@ -1648,10 +1653,30 @@ export function graphNodeOfChip(chip: ElementChip): string | null {
   return new URLSearchParams(chip.graph_link.split("?")[1] ?? "").get("focus")
 }
 
-/** Strip internal `ontology_src_<project>__<source>.` database prefixes from a table identifier. */
+/** A local source database: `ontology_src_<source>` in the default project,
+    `ontology_src_<project>__<source>` in another. Never shown. */
+const SRC_DB = "ontology_src_[a-z0-9_]+"
+
+/** Strip the internal `ontology_src_….` database prefix from a table identifier. */
 export function cleanTableRef(raw: string): string {
-  const m = raw.trim().match(/^ontology_src_[a-z0-9_]+__[a-z0-9_]+\.(.+)$/i)
+  const m = raw.trim().match(new RegExp(`^${SRC_DB}\\.(.+)$`, "i"))
   return m ? m[1] : raw.trim()
+}
+
+/** A sentence without internal database names: `Contract (ontology_src_….public.contracts)`
+    reads `Contract`, a bare `ontology_src_….public.contracts` reads `public.contracts`.
+    For prose only (link sentences, rationales); query text keeps the stored names. */
+export function cleanDbRefs(text: string): string {
+  return text
+    .replace(new RegExp(`\\s*\\(${SRC_DB}\\.[^()\\s]+\\)`, "gi"), "")
+    .replace(new RegExp(`\\b${SRC_DB}\\.`, "gi"), "")
+}
+
+/** The name a concept is shown by. The engine keeps Term names unique across the whole
+    installation by appending the table (`Contract (ontology_src_….public.contracts)`) to a
+    name another project or source already uses; the stored name stays in ids and queries. */
+export function conceptLabel(raw: string): string {
+  return parseConceptName(raw).title
 }
 
 /** Parse a concept display name such as `Contract (ontology_src_guide__quick.public.contracts)`
@@ -1663,10 +1688,66 @@ export function parseConceptName(raw: string): { title: string; tableTag: string
   const base = m[1].trim()
   const inner = m[2].trim()
   if (!base) return { title: raw, tableTag: null }
-  const srcMatch = inner.match(/^ontology_src_[a-z0-9_]+__[a-z0-9_]+\.(.+)$/i)
-  if (srcMatch) return { title: base, tableTag: srcMatch[1] }
+  const table = cleanTableRef(inner)
+  if (table !== inner) return { title: base, tableTag: table }
   if (/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_.]*$/i.test(inner)) {
     return { title: base, tableTag: inner }
   }
   return { title: raw, tableTag: null }
+}
+
+/* --- responses without internal database names ------------------------------------------ */
+
+function tidyNode<T extends GraphNodeJson>(n: T): T {
+  if (n.type === "document") return n
+  const name = parseConceptName(n.label)
+  return name.tableTag ? { ...n, label: name.title, table_tag: name.tableTag } : n
+}
+
+function tidyGraph<T extends GraphJson>(g: T): T {
+  return {
+    ...g,
+    nodes: g.nodes.map(tidyNode),
+    edges: g.edges.map((e) => ({
+      ...e, label: cleanDbRefs(e.label), ...(e.title === undefined ? {} : { title: cleanDbRefs(e.title) }),
+    })),
+  }
+}
+
+function tidyTreeNode(n: MindTreeNode): MindTreeNode {
+  return {
+    ...n,
+    label: n.type === "document" ? n.label : conceptLabel(n.label),
+    ...(n.children ? { children: n.children.map(tidyTreeNode) } : {}),
+  }
+}
+
+const tidyLink = <T extends { label: string }>(a: T): T => ({ ...a, label: conceptLabel(a.label) })
+
+function tidyConceptItem<T extends ConceptItem>(c: T): T {
+  return {
+    ...c,
+    folded_into: c.folded_into && { ...c.folded_into, name: conceptLabel(c.folded_into.name) },
+    alignment: c.alignment && { ...c.alignment, best: c.alignment.best && tidyLink(c.alignment.best) },
+  }
+}
+
+function tidyConcept(c: ConceptDetail): ConceptDetail {
+  return {
+    ...tidyConceptItem(c),
+    alignments: (c.alignments ?? []).map(tidyLink),
+    relations: (c.relations ?? []).map((r) => ({
+      ...r, other_label: conceptLabel(r.other_label ?? ""), label: cleanDbRefs(r.label ?? ""),
+    })),
+  }
+}
+
+function tidyReviewItem(item: ReviewItem): ReviewItem {
+  return {
+    ...item,
+    concept: item.concept && { ...item.concept, name: conceptLabel(item.concept.name) },
+    term: item.term && { ...item.term, name: conceptLabel(item.term.name) },
+    ...(item.candidates ? { candidates: item.candidates.map((c) => ({ ...c, name: conceptLabel(c.name) })) } : {}),
+    ...(item.rationale === undefined ? {} : { rationale: cleanDbRefs(item.rationale) }),
+  }
 }

@@ -136,3 +136,44 @@ def test_a_label_that_cannot_be_quoted_is_not_put_in_a_query():
 )
 def test_route(text, structured, mode, reason):
     assert suggest.route(text, has_structured=structured) == {"mode": mode, "reason": reason}
+
+
+def test_examples_name_a_term_without_its_internal_database():
+    """The engine keeps Term names unique across projects by appending the table; the
+    questions and titles show the plain name, the query keeps the stored label."""
+    raw = "Contract (ontology_src_guide__quick.public.contracts)"
+    model = _model()
+    model.classes["term-1"] = OClass(
+        "term-1", raw, "structured", tables=["public.contracts"], term_id="1"
+    )
+    model.classes["term-2"] = OClass(
+        "term-2",
+        "Customer (ontology_src_quick2.public.customers)",
+        "structured",
+        tables=["public.customers"],
+        term_id="2",
+    )
+    for i, other in enumerate(("c-bid", "c-grain", "c-rule", "term-2", "c-id")):
+        model.properties[f"t{i}"] = OProperty(
+            f"t{i}", "object", "x", "term-1", other, "structured",
+            subject_node="term-1", object_node=other,
+        )  # fmt: skip
+    out = suggest.suggestions(model, ["quick"], "en")
+    shown = [
+        *out["chat"]["examples"],
+        out["chat"]["placeholder"],
+        *out["sql"]["examples"],
+        out["sql"]["placeholder"],
+        *(e["title"] + e["description"] for e in out["sparql"]["examples"]),
+    ]
+    assert "What attributes does Contract have?" in shown
+    assert "How many rows of Contract are there?" in shown
+    assert "How many rows of Customer are there?" in shown
+    assert not any("ontology_src_" in text for text in shown)
+    by_id = {e["id"]: e for e in out["sparql"]["examples"]}
+    assert by_id["project-properties"]["title"] == "Properties of Contract"
+    assert f'FILTER(STR(?name) = "{raw}")' in by_id["project-properties"]["query"]
+    assert (
+        suggest.display_name("Annual Recurring Revenue (ARR)") == "Annual Recurring Revenue (ARR)"
+    )
+    assert suggest.display_name("Contract (sales.public.contracts)") == "Contract"

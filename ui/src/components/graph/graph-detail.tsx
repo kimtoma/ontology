@@ -53,7 +53,8 @@ export function GraphDetail({ node, neighbours, neighboursPending = false, onSel
   const settled = (!conceptId || !!q.data || !!q.error) && !neighboursPending
   // the same reading as the concept sheet: the name is the heading, the table it comes from a
   // quiet mono tag, and LITERAL placeholders are not attributes
-  const name = node.type === "document" ? { title: node.label, tableTag: null } : parseConceptName(node.label)
+  const name = node.type === "document" ? { title: node.label, tableTag: null }
+    : node.table_tag ? { title: node.label, tableTag: node.table_tag } : parseConceptName(node.label)
   const attributes = (node.attributes ?? []).filter((a) => !isLiteralText(a))
   return (
     <div className="grid min-w-0 gap-5" id="graph-detail" data-node={node.id} data-origin={node.origin}>

@@ -97,6 +97,19 @@ def _is_metric(cls: Any) -> bool:
     return "Metric" in (cls.extra_types or []) or cls.kind == "metric"
 
 
+_QUALIFIED = re.compile(r"^(.*\S)\s*\(([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_.]*)\)\s*$")
+
+
+def display_name(label: str) -> str:
+    """The name a Term is shown by. The engine keeps Term names unique across the whole
+    installation by appending the table to a name another project or source already uses
+    (``Contract (ontology_src_guide__quick.public.contracts)``); that qualifier, which
+    names an internal database, is left out of everything a person reads. A query keeps
+    the stored label. An ordinary parenthesis (``Annual Recurring Revenue (ARR)``) stays."""
+    match = _QUALIFIED.match(label)
+    return match.group(1) if match else label
+
+
 def _is_attribute(cls: Any) -> bool:
     return cls.kind == "attribute"
 
@@ -117,12 +130,13 @@ def sparql_examples(model: Any, lang: str | None = None) -> list[dict[str, str]]
         None,
     )
     if hub is not None:
-        name = hub.label
+        name = hub.label  # in the query: the stored label
+        shown = display_name(name)
         out.append(
             {
                 "id": "project-properties",
-                "title": text["sparql.properties.title"].format(name=name),
-                "description": text["sparql.properties.description"].format(name=name),
+                "title": text["sparql.properties.title"].format(name=shown),
+                "description": text["sparql.properties.description"].format(name=shown),
                 "query": f"""SELECT ?property ?label ?range WHERE {{
   ?class rdfs:label ?name .
   FILTER(STR(?name) = "{name}")
@@ -136,8 +150,8 @@ ORDER BY ?label""",
         out.append(
             {
                 "id": "project-linked",
-                "title": text["sparql.linked.title"].format(name=name),
-                "description": text["sparql.linked.description"].format(name=name),
+                "title": text["sparql.linked.title"].format(name=shown),
+                "description": text["sparql.linked.description"].format(name=shown),
                 "query": f"""SELECT DISTINCT ?relation ?other WHERE {{
   ?class rdfs:label ?name .
   FILTER(STR(?name) = "{name}")
@@ -151,8 +165,8 @@ ORDER BY ?label""",
 ORDER BY ?other""",
             }
         )
-        word = next((w for w in re.split(r"[\s_\-·]+", name) if len(w) >= 2), "")
-        if word and _literal_ok(word) and word != name:
+        word = next((w for w in re.split(r"[\s_\-·]+", shown) if len(w) >= 2), "")
+        if word and _literal_ok(word) and word != shown:
             out.append(
                 {
                     "id": "project-search",
@@ -201,24 +215,28 @@ def suggestions(model: Any, structured: list[str], lang: str | None = None) -> d
     hubs = [c for c in entities if degree[c.local]] or entities
     chat: list[str] = []
     if metrics:
-        chat.append(text["chat.define"].format(name=metrics[0].label))
+        chat.append(text["chat.define"].format(name=display_name(metrics[0].label)))
     if hubs:
-        chat.append(text["chat.attributes"].format(name=hubs[0].label))
+        chat.append(text["chat.attributes"].format(name=display_name(hubs[0].label)))
     pair = next(((a, b) for a, b in linked if not _is_attribute(a) and not _is_attribute(b)), None)
     if pair:
-        chat.append(text["chat.relation"].format(a=pair[0].label, b=pair[1].label))
+        chat.append(
+            text["chat.relation"].format(
+                a=display_name(pair[0].label), b=display_name(pair[1].label)
+            )
+        )
     if len(hubs) > 1:
-        chat.append(text["chat.linked"].format(name=hubs[1].label))
+        chat.append(text["chat.linked"].format(name=display_name(hubs[1].label)))
     if not chat and classes:
-        chat.append(text["chat.define"].format(name=classes[0].label))
+        chat.append(text["chat.define"].format(name=display_name(classes[0].label)))
     chat = _unique(chat)
     tables = [c for c in classes if c.source == "structured" and c.tables]
     sql: list[str] = []
     if structured:
         for cls in tables[:2]:
-            sql.append(text["sql.count"].format(name=cls.label))
+            sql.append(text["sql.count"].format(name=display_name(cls.label)))
         if tables:
-            sql.append(text["sql.latest"].format(name=tables[0].label))
+            sql.append(text["sql.latest"].format(name=display_name(tables[0].label)))
     sql = _unique(sql)
     return {
         "lang": lang,

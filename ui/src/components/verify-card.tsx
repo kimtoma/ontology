@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { keys } from "@/hooks/queries"
 import { fmtDate, fmtNumber, useT, type MessageKey } from "@/i18n"
-import { api, ApiError, errorMessage, isForbidden, type EvalExpected, type VerifyCitation, type VerifyResult } from "@/lib/api"
+import { api, ApiError, conceptLabel, errorMessage, isForbidden, type EvalExpected, type VerifyCitation, type VerifyResult } from "@/lib/api"
 import { useCan } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
@@ -197,7 +197,7 @@ export function VerifyCard({ initialStatement = "", autoRun = false, onStatement
                 <span>{t("verify.concepts")}</span>
                 {r.concepts.map((c) => (
                   <Link key={c.id} to={`/ontology?concept=${encodeURIComponent(c.id)}`}
-                        className="text-gray-1000 underline-offset-2 hover:underline">{c.label}</Link>
+                        className="text-gray-1000 underline-offset-2 hover:underline">{conceptLabel(c.label)}</Link>
                 ))}
               </p>
             )}

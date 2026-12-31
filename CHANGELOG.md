@@ -253,6 +253,8 @@ executable-ontology layer is removed entirely (see Removed).
 
 ### Fixed
 
+- **Internal database names in a second project**: the engine keeps Term names unique across the installation, so a Term whose name another project or source already uses is stored as `Contract (ontology_src_<project>__<source>.public.contracts)`. The web UI showed that name as it was in graph nodes and link sentences, the mind map, review cards and candidates, relation chips, revision changes, source profile chips, Workbench citations and answers, and the example questions. They now show `Contract` (the graph card keeps `public.contracts` as its table tag). Ids, SPARQL example queries and exports keep the stored name. `cleanTableRef` also strips the default project's `ontology_src_<source>.` prefix.
+
 - Labels that say what they measure, from a walkthrough of a live project:
   - The **Agents** page's heading is "Agents", the name the sidebar uses (it read "Connect").
   - Three different times were all called the "last build". A source row now says when a build

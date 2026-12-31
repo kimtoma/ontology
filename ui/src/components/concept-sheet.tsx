@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table"
 import { keys, retryServerErrors, useOntology } from "@/hooks/queries"
 import {
-  api, cleanTableRef, DECISION_WORD, parseConceptName,
+  api, cleanTableRef, conceptLabel, DECISION_WORD, parseConceptName,
   type ConceptAttribute, type ConceptDecision, type ConceptDetail, type Origin,
 } from "@/lib/api"
 import { fmtDate, type MessageKey, t, tn, tx, useT } from "@/i18n"
@@ -62,7 +62,7 @@ export function OriginBadge({ origin }: { origin: Origin | string }) {
 export function RelationChip({ relation, term }: { relation: string; term?: string | null }) {
   return (
     <Badge variant="outline" className={cn("max-w-full font-normal", REL_TONE[relation])}>
-      <span className="truncate">{REL_LABEL[relation] ?? relation}{term ? ` → ${term}` : ""}</span>
+      <span className="truncate">{REL_LABEL[relation] ?? relation}{term ? ` → ${conceptLabel(term)}` : ""}</span>
     </Badge>
   )
 }
