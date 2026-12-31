@@ -52,7 +52,7 @@ status** (`/ui/governance?tab=status`).
 2. On the empty project click **Try with sample data** (a card on the first-run page; the New
    project dialog has the same as **Start with sample data**). It registers the quickstart
    sample, loads 20 labelled claims and builds with recorded model answers (a real build).
-3. When it says *Your sample ontology is ready*: **Ask a question** in the Playground,
+3. When it says *Your sample ontology is ready*: **Ask a question** in the Workbench,
    **Run evaluation** to see how well the ontology backs the 20 claims, or **Explore** the
    ontology. Terminal: `uv run onto samples try` or `uv run onto demo --fast`.
 
@@ -128,7 +128,7 @@ The [guide](docs/GUIDE.md#3-before-you-start) has a checklist with "how to check
   time per provider, builds with the time of every step, exports and opens the web UI.
   `--resume` continues an interrupted build, `--replace` replaces sources of the same name
   that hold other data, and `--no-open` keeps the browser closed. Then look at
-  **Ontology → Graph → Playground**.
+  **Ontology → Graph → Workbench**.
 - **Try with sample data** (about 2 minutes): on an empty project the setup page has one
   card, **Try with sample data**, and the New project dialog has a **Start with sample data**
   checkbox. It registers the quickstart sample, loads its 20 labelled claims and builds with
@@ -456,7 +456,7 @@ re-reads the images already stored so they get a description.
                                              |
                                    merge -> snapshot (revision N)
                                              |
-                  web UI: Ontology, Graph, Playground     export -> exports/rNNNN/
+                  web UI: Ontology, Graph, Workbench      export -> exports/rNNNN/
                                                            (TTL, JSON-LD, GraphML, Ossie, OKF)
 ```
 
@@ -690,7 +690,7 @@ then the others. A node on older code refuses to start against a newer schema.
 
 **Limits.**
 - The Settings page is read-only (`409 managed_settings`): change each node's `.env` and restart.
-- The agent and claim-check rate limits and the Playground's busy slot are per node. The
+- The agent and claim-check rate limits and the Workbench's busy slot are per node. The
   failed-sign-in limiter is shared, but counting is not atomic across nodes, so a few extra
   attempts can slip through.
 - A worker that is paused (not killed) finishes the engine step it is in before the fence stops
@@ -797,13 +797,13 @@ From a terminal: `onto source profile <name> [--json]` prints the same answer (`
 
 With `ONTOLOGY_EXTERNAL_MAX_GRADE` set to `O`, `S`, `C` or `R` (an invalid value counts as `O`), data graded above that limit never goes to the external chat model: it goes to an internal model instead (`ONTOLOGY_INTERNAL_CHAT_MODEL`, at `ONTOLOGY_INTERNAL_BASE_URL`: Ollama, or any OpenAI-compatible address such as vLLM; empty means the Ollama address). A source with no confirmed grade counts as Restricted. With no internal model, the request is refused (403 `model_not_allowed`), never sent anywhere else. Leave the limit unset and nothing changes. Also turn on `ONTOLOGY_DATA_GRADES=1`: without it no grade can be confirmed, so every source counts as Restricted.
 
-A build, a Playground chat question, a definition draft, a claim check and an evaluation run use the project's grade, the highest among its sources. A Playground SQL question uses the grade of the source it asks. Embeddings do not go through the router: Ollama counts as on-premises, and an external embedding address (`ONTOLOGY_EMBED_PROVIDER=openai` with an external base URL) is refused for data above the limit (403 `embedding_not_allowed`; a build is refused before it starts). An embedding address equal to the internal address is allowed. `onto apply` and the Playground SQL question embed through the backend too and are refused the same way. A question reads the latest build, so the data of a source removed since then still counts, with the grade it had at that build (Restricted when it had none). A build whose model calls would all be refused (above the limit, no internal model) is refused before it starts (403 `model_not_allowed`, `onto build` exits non-zero) instead of finishing with degraded output. An internal address that is the same as the external chat address counts as no internal model (Settings refuses to save it). With routing on and no internal model, the sample quick-try and `onto demo --fast` are refused until the sample sources' grades are confirmed at or below the limit. A build uses the grade computed when it starts, so a grade changed mid-build applies from the next build.
+A build, a Workbench chat question, a definition draft, a claim check and an evaluation run use the project's grade, the highest among its sources. A Workbench SQL question uses the grade of the source it asks. Embeddings do not go through the router: Ollama counts as on-premises, and an external embedding address (`ONTOLOGY_EMBED_PROVIDER=openai` with an external base URL) is refused for data above the limit (403 `embedding_not_allowed`; a build is refused before it starts). An embedding address equal to the internal address is allowed. `onto apply` and the Workbench SQL question embed through the backend too and are refused the same way. A question reads the latest build, so the data of a source removed since then still counts, with the grade it had at that build (Restricted when it had none). A build whose model calls would all be refused (above the limit, no internal model) is refused before it starts (403 `model_not_allowed`, `onto build` exits non-zero) instead of finishing with degraded output. An internal address that is the same as the external chat address counts as no internal model (Settings refuses to save it). With routing on and no internal model, the sample quick-try and `onto demo --fast` are refused until the sample sources' grades are confirmed at or below the limit. A build uses the grade computed when it starts, so a grade changed mid-build applies from the next build.
 
 Known limit: A model call that carries no grade is judged by the highest grade among the builds and SQL questions in progress on that machine, or as Restricted when none is in progress. A late retry of a finished build can therefore be judged by another job's grade. (A build's own in-process model clients send the grade as a header, so they do not depend on this.) Every refusal is written to the audit log as `model.refused` (grade, limit, reason and what was refused). Settings has a "Data-grade routing" group, and Status, `onto status` and `onto doctor` show the limit, the internal model and warnings (data grades off, no internal model, internal address equal to the external one, external embeddings, invalid limit).
 
 ### Publish approval and restore
 
-By default every new revision is read by agents, exports and the Playground as soon as a build or apply writes it. Turn on **publish approval** on a project (edit dialog, or `onto project approval <slug> on`) and a new revision stays a **candidate** until an owner publishes it: agent tokens, the Playground, exports and the default Ontology page keep reading the **published** revision, while project members can still open a candidate by revision (`?revision=N`, the revision menu) and the review inbox works on the latest. Turning it on needs accounts (`ONTOLOGY_AUTH=accounts`) and at least two owners (admins count as owners); the current latest revision becomes the published one. Turning it off makes the latest revision live at once.
+By default every new revision is read by agents, exports and the Workbench as soon as a build or apply writes it. Turn on **publish approval** on a project (edit dialog, or `onto project approval <slug> on`) and a new revision stays a **candidate** until an owner publishes it: agent tokens, the Workbench, exports and the default Ontology page keep reading the **published** revision, while project members can still open a candidate by revision (`?revision=N`, the revision menu) and the review inbox works on the latest. Turning it on needs accounts (`ONTOLOGY_AUTH=accounts`) and at least two owners (admins count as owners); the current latest revision becomes the published one. Turning it off makes the latest revision live at once.
 
 An owner publishes the newest candidate (`onto ontology publish`, `POST /api/ontology/publish` with `expected_published` and `expected_candidate`, so only what was reviewed goes live), unless they started the run of any revision that was never published up to that candidate (403 `own_candidate`): another owner has to. If two owners each made a revision that is waiting (r2 by A, r3 by B), neither may publish: another owner who made none of them can, or the machine administrator from the terminal (`onto ontology publish` without `--as`); `GET /api/ontology/publish` warns `no_eligible_publisher` when no owner can. The creator of a revision is the person who started the build or apply run that wrote it (resuming a run counts as starting it); review decisions inside an apply are not attributed to their authors. The same rule keeps that creator from switching approval off while it waits (403 `own_candidate`, `can_disable` in the state), since that would serve it unapproved; the machine administrator (`onto project approval <slug> off`) may. Refusals: `approval_off`, `no_candidate`, `base_changed` (the candidate was made before a restore: apply or build again), `conflict` (the published revision or the candidate changed meanwhile: reload and retry).
 
@@ -891,7 +891,7 @@ are installation-wide and list the projects.
 | `onto source freshness [--refresh] [--json]` | Which sources changed since their last build, and why (`--refresh` bypasses the 60 s cache; also `sources freshness`). |
 | `onto samples list` / `load <set> [--replace]` / `try [<set>] [--wait/--no-wait]` | Lists the sample sets; registers one set's sources without building (a source of the same name with other data is replaced only with `--replace`); `try` is the web UI's **Try with sample data** on the running service: registers the set (default `quickstart`), loads its evaluation set and builds on an empty project with recorded model answers, then follows the run. |
 | `onto exports list` / `show <rev> [PATH]` / `get <rev> <PATH> --out FILE` / `zip <rev> --out FILE` | Lists the export folders; lists one revision's files or prints a text file (e.g. `ossie/validation.json`, `okf/validation.json`); saves a file; saves the whole revision folder as one zip (`--out` a directory: `ontology-r0003.zip`). |
-| `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | The Playground through the running service: the RAG answer streamed with its citations, the NL-to-SQL agent, a SPARQL query over the latest snapshot, the chat index. |
+| `onto playground chat "<question>" [--conversation ID] [--top-k N]` / `sql "<question>" [--source S]` / `sparql <QUERY>\|--file F\|--examples [--limit N]` / `index [--rebuild]` | The Workbench through the running service: the RAG answer streamed with its citations, the NL-to-SQL agent, a SPARQL query over the latest snapshot, the chat index. |
 | `onto eval items` / `add "<claim>" --expect supported\|contradicted\|not_found [--note T]` / `import <file.json\|file.csv>` / `remove <id>` / `sample [--set S]` / `run [--wait] [--revision N] [--min-accuracy FLOAT] [--max-fabricated INT]` / `runs` / `show <run-id>` | The Evaluation page: the evaluation set of labelled claims (JSON list of `{claim, expected, note}` or CSV with the header `claim,expected,note`), a sample set's claims (default: every registered sample set's, else the 40 hanbit ones), a batch run through the running service (`--wait` prints progress, metrics and diff against the previous run; `--min-accuracy` and `--max-fabricated` fail with exit code 1 when thresholds are missed, for CI gates) and its results. |
 | `onto settings show` / `test [...]` / `set [...]` / `restart [--wait]` | The Settings page: the selection and where each value comes from (never the key), a candidate test (chat pong and embedding dimension), saving to `.env` (`--chat-provider`, `--chat-model`, `--embed-provider`, `--embed-model`, `--base-url`, `--api-key-stdin`, `--clear-api-key`, `--confirm-reingest`; the key only from stdin), and the service's self-restart. |
 | `onto agent tokens list` / `create <name> [--revision R] [--expires-days 30\|90] [--scope read\|propose]` / `rotate <id>` / `revoke <id>` | Bearer tokens for outside agents (see [Connect outside agents](#connect-outside-agents)): `create` and `rotate` print the token once (only its SHA-256 is stored; rotating stops the old token at once), `revoke` keeps the token's call history. `--revision` pins the token to one snapshot. `--scope propose` lets the agent propose synonyms, definitions and conflicts (see *Agent proposals* below). |
@@ -1031,7 +1031,7 @@ For clients configured with JSON (`mcpServers`), the same server is:
 Replace `http://127.0.0.1:7800` with the origin the agent reaches the service on (for
 example your Tailscale hostname). The tools, the same over MCP and REST, are
 `list_revisions`, `get_ontology_summary`, `search_concepts`, `get_concept` (by id, name or
-synonym), `verify_claim` (check one statement against the evidence; see below), `sparql_query` (the Playground's read-only SPARQL checks, timeout and row cap)
+synonym), `verify_claim` (check one statement against the evidence; see below), `sparql_query` (the Workbench's read-only SPARQL checks, timeout and row cap)
 `list_exports`, and the write tools `propose_claim` and `report_conflict` (they only
 propose: see *Agent proposals* below). Every result carries the `revision` it was answered from and a `basis`:
 `{revision, revision_created_at, stale_sources, stale}`, where `stale_sources` names the
@@ -1308,9 +1308,9 @@ read when the `ONTOLOGY_*` name is unset, with a deprecation warning: rename the
 | `ONTOLOGY_INTERNAL_BASE_URL` | empty (Ollama address + `/v1`) | OpenAI-compatible base URL of the internal model (vLLM, LM Studio, Ollama), including `/v1`. |
 | `ONTOLOGY_INTERNAL_API_KEY` | empty | Its API key, if it needs one. Type it into `.env` yourself. |
 | `ONTOLOGY_DOC_MAX_BYTES` | `52428800` (50 MB) | Largest CSV/TSV, text, Markdown, HTML or `.doc` document the native readers accept; larger files fail with `FILE_TOO_LARGE`. |
-| `ONTOLOGY_SQL_TRANSLATE` | `1` | Playground SQL: an English answer to a Korean question is translated into Korean by the chat provider (one call, 30 s limit; the original is kept; answers over 1500 characters or a translation cut at its token budget stay in English). `0` turns it off. |
+| `ONTOLOGY_SQL_TRANSLATE` | `1` | Workbench SQL: an English answer to a Korean question is translated into Korean by the chat provider (one call, 30 s limit; the original is kept; answers over 1500 characters or a translation cut at its token budget stay in English). `0` turns it off. |
 | `ONTOLOGY_SQL_MAX_TOOL_CALLS` | `12` | Tool calls the engine's ReAct SQL agent may make per question (each one a chat call that resends the whole transcript); exported as the engine's `TEXT_TO_SQL_REACT_MAX_TOOL_CALLS` (engine default 24) unless you set that yourself. |
-| `ONTOLOGY_SQL_CONCURRENCY` | `2` | Playground SQL questions running at once in the service; one more answers 429 `sql_busy`. |
+| `ONTOLOGY_SQL_CONCURRENCY` | `2` | Workbench SQL questions running at once in the service; one more answers 429 `sql_busy`. |
 | `ONTOLOGY_SAMPLES_DIR` | `<repo>/samples` | Folder holding the sample sets that `demo` and `/api/samples` use. |
 | `ONTOLOGY_LANG` | `ko` for a Korean locale, else `en` | Language of the CLI messages (`en` or `ko`). The web UI has its own switch. |
 | `ONTOLOGY_SERVER` | unset | Remote Ontology server URL for the `onto` CLI (overridden by `--server`; falls back to `~/.config/ontology/cli.json`). |
@@ -1546,7 +1546,7 @@ creator -- made before accounts or by the CLI -- keep working after anyone is re
 revoke them explicitly (`onto -p <p> agent tokens revoke <id>`) when the person who holds
 one leaves.
 
-Playground conversations belong to the project, not to a user: every member who may use
+Workbench conversations belong to the project, not to a user: every member who may use
 the playground can read every conversation in the project (there is no per-user ownership
 yet), so do not paste anything into it that other members must not see.
 

@@ -162,7 +162,7 @@ def build_llms_txt() -> str:
 ## Built-in Enterprise Capabilities
 
 - **Data Grades (`O/S/C/R`) & Korean PII Detection**: Public, Internal, Confidential, and Restricted tiers with automatic detection for resident IDs, financial accounts, phone numbers, email, names, and addresses. Unconfirmed sources stay Restricted (fail-closed).
-- **Grade-Based Model Routing**: Routes builds, Playground queries, definition drafts, claim checks, and evaluations above `ONTOLOGY_EXTERNAL_MAX_GRADE` strictly to an in-house model (Ollama or OpenAI-compatible). Refuses requests when no allowed model is configured.
+- **Grade-Based Model Routing**: Routes builds, Workbench questions, definition drafts, claim checks, and evaluations above `ONTOLOGY_EXTERNAL_MAX_GRADE` strictly to an in-house model (Ollama or OpenAI-compatible). Refuses requests when no allowed model is configured.
 - **HWP / HWPX (`kordoc`) & Korean OCR**: Reads Hancom HWP/HWPX/HWPML, PDF, DOCX, PPTX, Excel, CSV/Parquet/JSON/SQLite, and scanned images via built-in PP-OCRv5 Korean OCR while keeping verbatim sentence-level evidence.
 - **Two-Person Publish Approval & Instant Restore**: New builds wait as candidate revisions until a second owner compares evaluation scores and publishes. Earlier published revisions can be restored immediately by moving the publish pointer.
 - **SSO (OIDC / SAML 2.0), 4-Tier Roles & Air-Gapped Bundle**: Supports OIDC and SAML 2.0 sign-in, four roles (`viewer`, `reviewer`, `editor`, `owner`), per-user grade clearance, PostgreSQL scale-out workers, and offline Linux x86_64 install bundles.

@@ -39,13 +39,18 @@ cd ui && pnpm install && pnpm lint && pnpm test && pnpm build
   (147 of 150 at the time of writing). An outdated recording is not wrong, only slower.
   Evaluation sets live in `ontology/samples_data/verify_eval_<set>.json`.
 - Documentation screenshots (`docs/screenshots/*.png` and `*.ko.png`, 1280x800, light theme,
-  `?lang=ko` for Korean, at most 300 KB each) come from a running instance with the hanbit
-  sample built and an evaluation run. `tests/test_ui_smoke.py` (`ONTOLOGY_INTEGRATION=1
-  ONTOLOGY_SCREENSHOTS=1 uv run pytest -m integration -k screenshot`) takes `home`,
-  `overview`, `review`, `ontology`, `graph`, `home-building` and `home-start`; `eval` and the
-  "Try with sample data" version of `home-building` are taken the same way by hand (one
-  fresh empty project per language). Wait for the real content (no skeletons or loading
-  states in frame) and look at every image before you commit it.
+  at most 300 KB each) and the product page's media (`site/media/`: the hero and tour
+  recordings in the light theme, their posters and caption times, the four hero stills in
+  both themes) come from one script, run against an instance that holds only the quickstart
+  sample (built with kordoc installed, review items pending, one evaluation run finished):
+  `uv run python scripts/site_media.py --base http://127.0.0.1:7800`. `--only
+  videos|stills|docs|first-run|<recording>` and `--lang ko|en` redo a part; `--only first-run
+  --fresh-project <slug>` takes `home-start` and `home-building` in a project with no source
+  yet. Then run `uv run python site/og.py` (link-preview cards) and `python3 site/build.py`.
+  What is on screen becomes public: never record an instance with real data, and look at
+  every image and clip before you commit it (no skeletons or loading states in frame). When
+  the sample or a recording changes, bring the numbers in the product page's captions
+  (`site/src/index.html`, `site/src/en.json`) in line.
 - Never edit `vendor/auto-ontology`. It is the unmodified NVIDIA Auto Ontology submodule;
   work around engine behaviour in `ontology/` and pin the behaviour with a test.
 - New Python files start with `# SPDX-License-Identifier: MIT`.

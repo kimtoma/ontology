@@ -44,7 +44,7 @@ See [Data grades](../README.md#data-grades).
 
 - `ONTOLOGY_EXTERNAL_MAX_GRADE` sets the highest grade the external chat model may see; what is
   above it goes to an in-house model (Ollama or any OpenAI-compatible address).
-- Builds, Playground questions, definition drafts, claim checks and evaluation runs are covered.
+- Builds, Workbench questions, definition drafts, claim checks and evaluation runs are covered.
 - With no in-house model the request is refused (403 `model_not_allowed`), and an external
   embedding address is refused for data above the limit. Refusals are audited as `model.refused`.
 - Settings, Status and `onto doctor` show the limit and what to fix.
@@ -53,7 +53,7 @@ See [Model routing by data grade](../README.md#model-routing-by-data-grade).
 
 ### Phase 3: publish approval and restore
 
-- Per project. With approval on, agents, exports and the Playground read the published
+- Per project. With approval on, agents, exports and the Workbench read the published
   revision while a new build waits as a candidate.
 - An owner publishes exactly the candidate that was reviewed; the person who started a run
   cannot publish its revision, so a second owner is needed.

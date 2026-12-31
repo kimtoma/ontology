@@ -1105,6 +1105,14 @@ def test_up_without_recorded_containers_never_calls_docker(compose_fakes):
     assert events == ["supervisor up"]
 
 
+def test_up_called_as_a_function_starts_every_role(compose_fakes):
+    """`init` and `demo` call `up()` directly: the Typer default of --role is then an
+    OptionInfo, not "all"."""
+    events, _state = compose_fakes
+    cli.up()
+    assert events == ["supervisor up"]
+
+
 def test_up_fails_clearly_when_docker_is_down(compose_fakes, monkeypatch):
     events, state = compose_fakes
     state["docker"] = "daemon_down"

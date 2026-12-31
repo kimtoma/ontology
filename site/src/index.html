@@ -27,13 +27,17 @@
 <meta name="twitter:description" content="DB 표와 문서를 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.">
 <meta name="twitter:image" content="https://ontology.kimtoma.com/_site/og.{{L}}.jpg">
 <script type="application/ld+json">{{jsonld}}</script>
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem("site.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-/* layout: sticky step nav; dark centered hero with a tilted product window playing a real recording and four floating detail crops; three prep cards; seven full-width stops (headline, framed 16:10 screen recording of the real UI, three step captions synced to the clip); dark closing section */
+/* themes: the system setting decides, the header button stores a choice in localStorage and sets data-theme on <html>; the recordings are always the light UI (framed and slightly dimmed in the dark theme), the four hero stills come in both.
+   layout: sticky step nav; centered hero with a tilted product window playing a real recording and four floating detail crops; three prep cards; seven full-width stops (headline, framed 16:10 screen recording of the real UI, three step captions synced to the clip); closing section */
 
 :root{--bg:#fff;--bg2:#f5f5f7;--ink:#1d1d1f;--muted:#6e6e73;--line:#d2d2d7;--accent:#0071e3;--accent-ink:#fff;--card:#fff;--navbg:rgba(255,255,255,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.25),0 8px 20px -8px rgba(0,0,0,.12);
+ --hero-bg:radial-gradient(120% 80% at 50% 0%,#dfe9fb 0%,#f3f6fc 55%,#fff 100%);--hero-ink:#1d1d1f;--hero-eyebrow:#0058b0;--hero-sub:#515154;--hero-dim:#5c5c61;--hero-pri:#1d1d1f;--hero-pri-ink:#fff;--glow:.5;--win-line:rgba(0,0,0,.12);--win-shadow:0 60px 120px -30px rgba(30,50,100,.38),0 0 0 1px rgba(0,0,0,.04);--chrome:#ececee;--chrome-dot:#c9c9ce;--chrome-ink:#6e6e73;--crop-bg:#fff;--crop-shadow:0 30px 60px -15px rgba(30,50,100,.32),0 0 0 1px rgba(0,0,0,.1);--crop-shadow-s:0 18px 36px -12px rgba(30,50,100,.3),0 0 0 1px rgba(0,0,0,.1);--pill:rgba(255,255,255,.95);--pill-line:rgba(0,0,0,.14);--pill-ink:#1d1d1f;--pill-shadow:0 8px 24px -6px rgba(30,50,100,.3);--end-bg:#fff;--end-ink:#1d1d1f;--end-sub:#6e6e73;--end-card:#f5f5f7;--end-card-h:#e8e8ed;--end-line:var(--line);--video-dim:none;--frame:0 0 0 0 transparent;
  --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);color-scheme:dark}}
-:root[data-theme=dark]{--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);--hero-bg:radial-gradient(120% 80% at 50% 0%,#16203a 0%,#07080d 55%,#000 100%);--hero-ink:#f5f5f7;--hero-eyebrow:#6cb4ff;--hero-sub:#a1a1a6;--hero-dim:#86868b;--hero-pri:#f5f5f7;--hero-pri-ink:#1d1d1f;--glow:1;--win-line:rgba(255,255,255,.18);--win-shadow:0 60px 120px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06);--chrome:#1c1c1e;--chrome-dot:#48484a;--chrome-ink:#a1a1a6;--crop-bg:#0a0a0a;--crop-shadow:0 30px 60px -15px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.14);--crop-shadow-s:0 18px 36px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.14);--pill:rgba(16,16,20,.92);--pill-line:rgba(255,255,255,.28);--pill-ink:#fff;--pill-shadow:0 8px 24px -6px rgba(0,0,0,.7);--end-bg:#000;--end-ink:#f5f5f7;--end-sub:#a1a1a6;--end-card:#1c1c1e;--end-card-h:#2c2c2e;--end-line:transparent;--video-dim:brightness(.94);--frame:0 0 0 5px rgba(255,255,255,.07);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--bg2:#101012;--ink:#f5f5f7;--muted:#a1a1a6;--line:#38383d;--accent:#2997ff;--accent-ink:#000;--card:#1c1c1e;--navbg:rgba(22,22,23,.78);--shadow:0 30px 60px -20px rgba(0,0,0,.8);--hero-bg:radial-gradient(120% 80% at 50% 0%,#16203a 0%,#07080d 55%,#000 100%);--hero-ink:#f5f5f7;--hero-eyebrow:#6cb4ff;--hero-sub:#a1a1a6;--hero-dim:#86868b;--hero-pri:#f5f5f7;--hero-pri-ink:#1d1d1f;--glow:1;--win-line:rgba(255,255,255,.18);--win-shadow:0 60px 120px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06);--chrome:#1c1c1e;--chrome-dot:#48484a;--chrome-ink:#a1a1a6;--crop-bg:#0a0a0a;--crop-shadow:0 30px 60px -15px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.14);--crop-shadow-s:0 18px 36px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.14);--pill:rgba(16,16,20,.92);--pill-line:rgba(255,255,255,.28);--pill-ink:#fff;--pill-shadow:0 8px 24px -6px rgba(0,0,0,.7);--end-bg:#000;--end-ink:#f5f5f7;--end-sub:#a1a1a6;--end-card:#1c1c1e;--end-card-h:#2c2c2e;--end-line:transparent;--video-dim:brightness(.94);--frame:0 0 0 5px rgba(255,255,255,.07);color-scheme:dark}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
 .skip{position:fixed;left:12px;top:12px;z-index:20;padding:10px 16px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:600;text-decoration:none;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
@@ -43,10 +47,11 @@ nav{position:fixed;top:0;left:0;right:0;z-index:10;transform:translateY(-100%);o
 nav.show{transform:none;opacity:1;visibility:visible;transition:transform .35s ease,opacity .35s ease}
 .lg{flex:none;display:inline-flex;padding:3px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);background:transparent;font:inherit;font-size:12.5px;font-weight:500;color:var(--muted);cursor:pointer;transition:border-color .2s}
 .lg:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}.lg span{padding:4px 10px;border-radius:999px}:root[lang=ko] .lg [data-l=ko],:root[lang=en] .lg [data-l=en]{background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink)}.lg{text-decoration:none}.lg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.hero .lgrow{display:flex;justify-content:flex-end;margin:-40px 0 28px}.hero .lg{border-color:rgba(255,255,255,.14);color:#86868b}.hero .lg:hover{border-color:rgba(255,255,255,.3)}:root[lang=ko] .hero .lg [data-l=ko],:root[lang=en] .hero .lg [data-l=en]{background:rgba(255,255,255,.1);color:#f5f5f7}
+.hero .lgrow{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:-40px 0 28px}.hero .lg,.hero .tg{border-color:color-mix(in srgb,var(--hero-ink) 14%,transparent);color:var(--hero-dim)}.hero .lg:hover,.hero .tg:hover{border-color:color-mix(in srgb,var(--hero-ink) 30%,transparent)}.hero .tg:hover{color:var(--hero-ink)}:root[lang=ko] .hero .lg [data-l=ko],:root[lang=en] .hero .lg [data-l=en]{background:color-mix(in srgb,var(--hero-ink) 10%,transparent);color:var(--hero-ink)}
+.tg{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border-radius:50%;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent);background:transparent;color:var(--muted);cursor:pointer;transition:border-color .2s,color .2s}.tg:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent);color:var(--ink)}.tg:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.tg svg{width:16px;height:16px;display:block}
 :root[lang=en] nav .steps a{padding:6px 6px}:root[lang=en] nav .steps{gap:2px}:root[lang=en] h1,:root[lang=en] h2{word-break:normal}
 @media (max-width:480px){:root[lang=en] .hero h1{font-size:8vw}}
-@media (max-width:560px){nav .lg span{padding:3px 7px;font-size:11.5px}nav .brand{display:none}nav .steps{margin-left:0}nav .lg{margin-left:auto}}
+@media (max-width:560px){nav .lg span{padding:3px 7px;font-size:11.5px}nav .brand{display:none}nav .steps{margin-left:0}nav .lg{margin-left:auto}nav .tg{width:28px;height:28px}}
 nav .wrap{display:flex;align-items:center;gap:18px;height:52px}
 nav .brand{font-weight:600;font-size:15px;white-space:nowrap}
 nav .steps{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
@@ -88,11 +93,11 @@ code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.86em;backgrou
 .stop h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
 .stop .sub{font-size:clamp(18px,2vw,22px);color:var(--muted);max-width:32em;margin:0 auto 48px;text-wrap:balance}
 .shot{margin:0}
-.win{border-radius:14px;overflow:hidden;background:#fff;box-shadow:var(--shadow);border:1px solid var(--line)}
-.chrome{height:30px;background:#ececee;display:flex;align-items:center;gap:7px;padding:0 12px}
-.chrome i{width:11px;height:11px;border-radius:50%;background:#c9c9ce}
+.win{border-radius:14px;overflow:hidden;background:#fff;box-shadow:var(--frame),var(--shadow);border:1px solid var(--line)}
+.chrome{height:30px;background:var(--chrome);display:flex;align-items:center;gap:7px;padding:0 12px}
+.chrome i{width:11px;height:11px;border-radius:50%;background:var(--chrome-dot)}
 .canvas{position:relative;line-height:0}
-.canvas{aspect-ratio:16/10;background:#fff}.canvas video{width:100%;height:100%;display:block;object-fit:cover}
+.canvas{aspect-ratio:16/10;background:#fff}.canvas video{width:100%;height:100%;display:block;object-fit:cover;filter:var(--video-dim)}
 .pp{position:absolute;right:12px;bottom:16px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:13px;line-height:36px;cursor:pointer;opacity:0;transition:opacity .2s}.canvas:hover .pp,.pp:focus-visible,.canvas.paused .pp{opacity:1}
 .bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.08)}.bar i{display:block;height:100%;width:0;background:#0071e3}
 .dot{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-size:14px;font-weight:700;line-height:30px;text-align:center;box-shadow:0 0 0 4px rgba(0,113,227,.25),0 4px 10px rgba(0,0,0,.25);transition:transform .2s,box-shadow .2s}
@@ -122,29 +127,29 @@ code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.86em;backgrou
 .ways a{display:block;padding:20px 22px;border-radius:18px;background:var(--bg);color:inherit;text-decoration:none;border:1px solid transparent;transition:border-color .2s}
 .ways a:hover{border-color:var(--accent)}.ways b{display:block;font-size:16px;margin-bottom:4px}.ways span{font-size:14px;color:var(--muted)}
 .card a{color:var(--accent);text-decoration:none}
-.next a{display:block;background:#1c1c1e;border-radius:18px;padding:20px;color:inherit;text-decoration:none}.next a:hover{background:#2c2c2e}
-.end{background:#000;color:#f5f5f7;padding:112px 0;text-align:center}
+.next a{display:block;background:var(--end-card);border-radius:18px;padding:20px;color:inherit;text-decoration:none}.next a:hover{background:var(--end-card-h)}
+.end{background:var(--end-bg);color:var(--end-ink);border-top:1px solid var(--end-line);padding:112px 0;text-align:center}
 .end h2{font-size:clamp(34px,5.4vw,60px);line-height:1.08;letter-spacing:-.025em;margin:0 0 16px;text-wrap:balance}
-.end .sub{color:#a1a1a6;font-size:clamp(18px,2vw,22px);max-width:30em;margin:0 auto 48px;text-wrap:balance}
+.end .sub{color:var(--end-sub);font-size:clamp(18px,2vw,22px);max-width:30em;margin:0 auto 48px;text-wrap:balance}
 .next{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;text-align:left}
-.next div{background:#1c1c1e;border-radius:18px;padding:20px}
-.next b{display:block;font-size:16px;margin-bottom:4px}.next span{font-size:14px;color:#a1a1a6}
+.next div{background:var(--end-card);border-radius:18px;padding:20px}
+.next b{display:block;font-size:16px;margin-bottom:4px}.next span{font-size:14px;color:var(--end-sub)}
 .role{margin:28px auto 0;max-width:44em;font-size:14.5px;color:var(--muted);text-align:center}
 footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 .rv{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}.rv.in{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
 
-.hero{background:radial-gradient(120% 80% at 50% 0%,#16203a 0%,#07080d 55%,#000 100%);color:#f5f5f7;padding:96px 0 72px;overflow:hidden}
-.hero .eyebrow{color:#6cb4ff}.hero .sub{color:#a1a1a6}
-.hero h1{max-width:none;font-size:clamp(34px,5.6vw,68px);line-height:1.12;word-break:keep-all}.hero .url{margin:26px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.hero .url a.pri{background:#f5f5f7;color:#1d1d1f;border-color:#f5f5f7;font-weight:600}.hero .note{margin:16px 0 0;font-size:14px;color:#86868b;display:flex;gap:10px;justify-content:center}.hero .note a{color:#a1a1a6;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.25)}.hero .note a:hover{color:#f5f5f7}.hero .url a{display:inline-block;padding:8px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.22);color:#f5f5f7;text-decoration:none;font-size:15px;font-weight:500}
-.hero .flow li span{background:rgba(255,255,255,.08);color:#f5f5f7}.hero .flow{margin-top:56px}
+.hero{background:var(--hero-bg);color:var(--hero-ink);padding:96px 0 72px;overflow:hidden}
+.hero .eyebrow{color:var(--hero-eyebrow)}.hero .sub{color:var(--hero-sub)}
+.hero h1{max-width:none;font-size:clamp(34px,5.6vw,68px);line-height:1.12;word-break:keep-all}.hero .url{margin:26px 0 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.hero .url a.pri{background:var(--hero-pri);color:var(--hero-pri-ink);border-color:var(--hero-pri);font-weight:600}.hero .note{margin:16px 0 0;font-size:14px;color:var(--hero-dim);display:flex;gap:10px;justify-content:center}.hero .note a{color:var(--hero-sub);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--hero-ink) 25%,transparent)}.hero .note a:hover{color:var(--hero-ink)}.hero .url a{display:inline-block;padding:8px 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--hero-ink) 22%,transparent);color:var(--hero-ink);text-decoration:none;font-size:15px;font-weight:500}
+.hero .flow li span{background:color-mix(in srgb,var(--hero-ink) 8%,transparent);color:var(--hero-ink)}.hero .flow{margin-top:56px}
 .stage{position:relative;margin:64px auto 0;max-width:900px;perspective:1800px}
-.glow{position:absolute;inset:-12% -18% -8%;background:radial-gradient(45% 50% at 30% 40%,rgba(0,113,227,.55),transparent 70%),radial-gradient(40% 50% at 72% 55%,rgba(144,86,255,.5),transparent 70%),radial-gradient(30% 40% at 55% 90%,rgba(255,159,10,.28),transparent 70%);filter:blur(40px)}
-.win.main{position:relative;transform:rotateX(7deg);transform-origin:50% 100%;border-color:rgba(255,255,255,.18);box-shadow:0 60px 120px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06)}
-.chrome span{margin-left:10px;font-size:12px;color:#6e6e73;line-height:1}
+.glow{position:absolute;inset:-12% -18% -8%;background:radial-gradient(45% 50% at 30% 40%,rgba(0,113,227,.55),transparent 70%),radial-gradient(40% 50% at 72% 55%,rgba(144,86,255,.5),transparent 70%),radial-gradient(30% 40% at 55% 90%,rgba(255,159,10,.28),transparent 70%);filter:blur(40px);opacity:var(--glow)}
+.win.main{position:relative;transform:rotateX(7deg);transform-origin:50% 100%;border-color:var(--win-line);box-shadow:var(--win-shadow)}
+.chrome span{margin-left:10px;font-size:12px;color:var(--chrome-ink);line-height:1}
 .fl{position:absolute;margin:0;animation:fl 7s ease-in-out infinite}
-.fl img{display:block;width:100%;height:auto;border-radius:14px;background:#fff;box-shadow:0 30px 60px -15px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.14)}
-.fl figcaption{position:absolute;left:0;bottom:calc(100% + 10px);display:flex;align-items:center;padding:8px 15px 8px 13px;border-radius:999px;background:rgba(16,16,20,.92);border:1px solid rgba(255,255,255,.28);box-shadow:0 8px 24px -6px rgba(0,0,0,.7);color:#fff;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+.fl picture{display:block}.fl img{display:block;width:100%;height:auto;border-radius:14px;background:var(--crop-bg);box-shadow:var(--crop-shadow)}
+.fl figcaption{position:absolute;left:0;bottom:calc(100% + 10px);display:flex;align-items:center;padding:8px 15px 8px 13px;border-radius:999px;background:var(--pill);border:1px solid var(--pill-line);box-shadow:var(--pill-shadow);color:var(--pill-ink);font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
 .fl figcaption::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#2997ff;margin-right:8px;flex:none}
 .f1{width:25%;left:-13%;top:16%;animation-delay:-1s}
 .f2{width:33%;right:-15%;top:6%;animation-delay:-3s}
@@ -156,12 +161,12 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 .crops{display:contents}
 .fs{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .2s}.canvas:hover .fs,.fs:focus-visible{opacity:1}
 @media (hover:none){.fs{opacity:1;width:32px;height:32px;right:8px;top:8px;background:rgba(0,0,0,.45)}}
-.canvas video:fullscreen{object-fit:contain;background:#000}.canvas video:-webkit-full-screen{object-fit:contain;background:#000}
+.canvas video:fullscreen{object-fit:contain;background:#000;filter:none}.canvas video:-webkit-full-screen{object-fit:contain;background:#000;filter:none}
 /* phones: the product window runs edge to edge, detail crops and step captions become swipe rows */
 @media (max-width:760px){.stage{max-width:100%;perspective:none;margin-top:44px}.win.main{transform:none}.glow{inset:0}
  .crops{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:22px;scrollbar-width:none;margin:0 -22px;padding:58px 22px 18px;-webkit-overflow-scrolling:touch}.crops::-webkit-scrollbar{display:none}
  .fl,.f1,.f2,.f3,.f4{position:relative;inset:auto;left:auto;right:auto;top:auto;bottom:auto;animation:none;flex:0 0 78%;width:auto;scroll-snap-align:start}.f1{flex-basis:68%}
- .fl img{box-shadow:0 18px 36px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.14)}
+ .fl img{box-shadow:var(--crop-shadow-s)}
  .fl figcaption{font-size:13.5px;padding:6px 12px 6px 10px}}
 @media (max-width:640px){
  .hero{padding:76px 0 48px}.hero .sub{font-size:17.5px}.hero .flow{margin-top:36px;flex-wrap:nowrap;gap:2px;font-size:12px}.hero .flow li{gap:2px;white-space:nowrap}.hero .flow li span{padding:5px 8px}.hero .flow li:not(:last-child)::after{font-size:10px}:root[lang=en] .hero .flow{font-size:11px}:root[lang=en] .hero .flow li span{padding:5px 6px}
@@ -179,10 +184,10 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 </head>
 <body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
-<nav aria-label="둘러보기 단계"><div class="wrap"><span class="brand">Ontology</span><div class="steps"><a href="#stop-overview" data-k="stop-overview"><b>1</b><span>개요</span></a><a href="#stop-sources" data-k="stop-sources"><b>2</b><span>소스</span></a><a href="#stop-ontology" data-k="stop-ontology"><b>3</b><span>온톨로지</span></a><a href="#stop-graph" data-k="stop-graph"><b>4</b><span>그래프</span></a><a href="#stop-playground" data-k="stop-playground"><b>5</b><span>플레이그라운드</span></a><a href="#stop-review" data-k="stop-review"><b>6</b><span>검토와 적용</span></a><a href="#stop-eval" data-k="stop-eval"><b>7</b><span>평가</span></a></div><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a></div></nav>
+<nav aria-label="둘러보기 단계"><div class="wrap"><span class="brand">Ontology</span><div class="steps"><a href="#stop-overview" data-k="stop-overview"><b>1</b><span>개요</span></a><a href="#stop-sources" data-k="stop-sources"><b>2</b><span>소스</span></a><a href="#stop-ontology" data-k="stop-ontology"><b>3</b><span>온톨로지</span></a><a href="#stop-graph" data-k="stop-graph"><b>4</b><span>그래프</span></a><a href="#stop-playground" data-k="stop-playground"><b>5</b><span>워크벤치</span></a><a href="#stop-review" data-k="stop-review"><b>6</b><span>검토와 적용</span></a><a href="#stop-eval" data-k="stop-eval"><b>7</b><span>평가</span></a></div><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a><button type="button" class="tg" aria-label="어두운 테마" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button></div></nav>
 
 <header class="hero"><div class="wrap">
-  <div class="lgrow"><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a></div>
+  <div class="lgrow"><a class="lg" href="{{other}}" hreflang="{{otherL}}" aria-label="언어"><span data-l="ko">한국어</span><span data-l="en">English</span></a><button type="button" class="tg" aria-label="어두운 테마" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button></div>
   <p class="eyebrow">Ontology · 조직 지식 플랫폼</p>
   <h1>흩어진 회사 데이터를,<br>AI가 믿고 쓰는 지식으로.</h1>
   <p class="sub">DB 표와 문서를 넣으면 용어와 관계를 뽑아 하나의 온톨로지로 엮습니다. 사람이 검토해 확정하고, 모든 답에는 출처가 붙으며, 정확도는 숫자로 확인합니다.</p>
@@ -193,11 +198,12 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
     <div class="win main"><div class="chrome"><i></i><i></i><i></i><span>Ontology · 그래프</span></div>
       <div class="canvas"><video id="herov" autoplay muted loop playsinline preload="auto" poster="/_site/hero.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 개념을 탐색하고 3D 맵으로 바꾸는 영상"><source src="/_site/hero.{{L}}.mp4" type="video/mp4"></video></div></div>
     <div class="crops">
-    <figure class="fl f1"><img src="/_site/hero-answer.{{L}}.png" width="352" height="470" alt="근거 번호가 붙은 플레이그라운드 답변"><figcaption>근거와 함께 답합니다</figcaption></figure>
-    <figure class="fl f2"><img src="/_site/hero-concept.{{L}}.png" width="512" height="345" alt="정의와 동의어가 보이는 개념 상세"><figcaption>개념마다 출처까지</figcaption></figure>
-    <figure class="fl f3"><img src="/_site/hero-review.{{L}}.png" width="640" height="292" alt="수락과 거절 버튼이 있는 검토 카드"><figcaption>결정은 사람이</figcaption></figure>
-    <figure class="fl f4"><img src="/_site/hero-eval.{{L}}.png" width="560" height="204" alt="정확도 95퍼센트가 보이는 평가 결과"><figcaption>믿을 수 있는지, 숫자로</figcaption></figure>
+    <figure class="fl f1"><picture><source srcset="/_site/hero-answer.{{L}}.dark.png" media="(prefers-color-scheme: dark)"><img loading="lazy" decoding="async" src="/_site/hero-answer.{{L}}.light.png" width="352" height="470" alt="근거 번호가 붙은 워크벤치 답변"></picture><figcaption>근거와 함께 답합니다</figcaption></figure>
+    <figure class="fl f2"><picture><source srcset="/_site/hero-concept.{{L}}.dark.png" media="(prefers-color-scheme: dark)"><img loading="lazy" decoding="async" src="/_site/hero-concept.{{L}}.light.png" width="512" height="345" alt="정의와 동의어가 보이는 개념 상세"></picture><figcaption>개념마다 출처까지</figcaption></figure>
+    <figure class="fl f3"><picture><source srcset="/_site/hero-review.{{L}}.dark.png" media="(prefers-color-scheme: dark)"><img loading="lazy" decoding="async" src="/_site/hero-review.{{L}}.light.png" width="640" height="292" alt="수락과 거절 버튼이 있는 검토 카드"></picture><figcaption>결정은 사람이</figcaption></figure>
+    <figure class="fl f4"><picture><source srcset="/_site/hero-eval.{{L}}.dark.png" media="(prefers-color-scheme: dark)"><img loading="lazy" decoding="async" src="/_site/hero-eval.{{L}}.light.png" width="560" height="204" alt="정확도와 정밀도, 재현율이 보이는 평가 결과"></picture><figcaption>믿을 수 있는지, 숫자로</figcaption></figure>
     </div>
+    <script>{const t=document.documentElement.dataset.theme;if(t)document.querySelectorAll('.fl source').forEach(s=>{s.media=t==='dark'?'all':'not all'})}</script>
   </div>
   <ol class="flow" aria-label="전체 흐름"><li><span>소스 추가</span></li><li><span>빌드</span></li><li><span>검토</span></li><li><span>적용</span></li><li><span>질문·내보내기</span></li></ol>
 </div></header>
@@ -222,7 +228,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
         <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-overview.{{L}}.jpg" width="1280" height="800" aria-label="개요 화면에서 직접 해 보는 영상" data-marks="{{marks.overview}}"><source src="/_site/tour-overview.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
-    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>운영 알림부터</b><p>오래된 빌드나 아직 내보내지 않은 리비전처럼 챙길 일이 맨 위에 뜹니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>신뢰도 막대</b><p>개념 중 얼마가 표 데이터에서 왔고 얼마를 모델이 뽑았는지 한 줄로 봅니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>아래로 내리기</b><p>확인이 필요한 항목이 이어집니다. 그 자리에서 수락하거나 거절할 수 있습니다.</p></div></li></ol>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>운영 알림부터</b><p>오래된 빌드나 아직 내보내지 않은 리비전처럼 챙길 일이 리비전 카드 바로 아래에 뜹니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>신뢰도 막대</b><p>개념 중 얼마가 표 데이터에서 왔고 얼마를 모델이 뽑았는지 한 줄로 봅니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>아래로 내리기</b><p>확인이 필요한 항목이 이어집니다. 그 자리에서 수락하거나 거절할 수 있습니다.</p></div></li></ol>
   </div>
 </section>
 <section class="stop alt" id="stop-sources">
@@ -234,7 +240,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
         <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-sources.{{L}}.jpg" width="1280" height="800" aria-label="소스 화면에서 직접 해 보는 영상" data-marks="{{marks.sources}}"><source src="/_site/tour-sources.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
-    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>표 소스</b><p>고객·계약·청구 표가 든 quick입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>문서 소스</b><p>규정 문서 5개가 든 quick-docs입니다. 개념 122개를 찾았습니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘소스 추가’ 누르기</b><p>정형인지 문서인지 고르고 업로드, 폴더, DB URL 중 하나로 내 데이터를 등록합니다.</p></div></li></ol>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>표 소스</b><p>고객·계약·청구 표가 든 quick입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>문서 소스</b><p>규정 문서 5개가 든 quick-docs입니다. 개념 109개를 찾았습니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘소스 추가’ 누르기</b><p>정형인지 문서인지 고르고 업로드, 폴더, DB URL 중 하나로 내 데이터를 등록합니다.</p></div></li></ol>
   </div>
 </section>
 <section class="stop" id="stop-ontology">
@@ -258,17 +264,17 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
         <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-graph.{{L}}.jpg" width="1280" height="800" aria-label="그래프 화면에서 직접 해 보는 영상" data-marks="{{marks.graph}}"><source src="/_site/tour-graph.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
-    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>가운데 개념</b><p>지금 보고 있는 개념과 그 이웃이 보입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이웃을 두 번 누르기</b><p>누른 개념이 가운데로 오고 그 이웃이 다시 펼쳐집니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>마인드맵으로 전환</b><p>전체를 트리로 한눈에 봅니다. 왼쪽 트리에서 가지를 펼칩니다.</p></div></li></ol>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>가운데 개념</b><p>지금 보고 있는 개념과 그 이웃이 보입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>이웃을 두 번 누르기</b><p>누른 개념이 가운데로 오고 그 이웃이 다시 펼쳐집니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>마인드맵으로 전환</b><p>전체를 트리로 한눈에 봅니다. 가지를 누르면 펼쳐집니다.</p></div></li></ol>
   </div>
 </section>
 <section class="stop" id="stop-playground">
   <div class="wrap">
-    <p class="eyebrow">5 · 플레이그라운드 <span>1분</span></p>
+    <p class="eyebrow">5 · 워크벤치 <span>1분</span></p>
     <h2>묻고, 근거로 확인하고.</h2>
     <p class="sub">‘연체는 언제 되나요?’라고 써 보세요. 화면의 예시 질문을 눌러도 됩니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
-        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-playground.{{L}}.jpg" width="1280" height="800" aria-label="플레이그라운드 화면에서 직접 해 보는 영상" data-marks="{{marks.playground}}"><source src="/_site/tour-playground.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
+        <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-playground.{{L}}.jpg" width="1280" height="800" aria-label="워크벤치 화면에서 직접 해 보는 영상" data-marks="{{marks.playground}}"><source src="/_site/tour-playground.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
     <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>질문 쓰고 Enter</b><p>평소 말로 묻습니다. 온톨로지에서 찾아 문장으로 답합니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>인용 번호 누르기</b><p>문장마다 붙은 번호가 그 문장의 출처입니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>근거 확인</b><p>그 개념의 정의와, 답이 나온 문서의 원문 문장이 옆에 열립니다.</p></div></li></ol>
   </div>
@@ -289,12 +295,12 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
   <div class="wrap">
     <p class="eyebrow">7 · 평가 <span>30초</span></p>
     <h2>얼마나 믿을 수 있는지, 숫자로.</h2>
-    <p class="sub">정답을 붙여 둔 주장 40건으로 온톨로지를 채점합니다.</p>
+    <p class="sub">정답을 붙여 둔 주장 20건으로 온톨로지를 채점합니다.</p>
     <figure class="shot">
       <div class="win"><div class="chrome"><i></i><i></i><i></i></div>
         <div class="canvas"><video muted loop playsinline preload="metadata" poster="/_site/tour-eval.{{L}}.jpg" width="1280" height="800" aria-label="평가 화면에서 직접 해 보는 영상" data-marks="{{marks.eval}}"><source src="/_site/tour-eval.{{L}}.mp4" type="video/mp4"></video><button class="pp" type="button" aria-label="재생 또는 일시정지">▶</button><button class="fs" type="button" aria-label="전체 화면으로 보기"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 6V1.5H6M10 1.5h4.5V6M14.5 10v4.5H10M6 14.5H1.5V10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="bar"><i></i></div></div></div>
     </figure>
-    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 40건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
+    <ol class="caps"><li data-n="1" tabindex="0" role="button"><span class="num">1</span><div><b>점수 보기</b><p>정답을 붙여 둔 주장 20건 중 검증이 맞힌 비율입니다.</p></div></li><li data-n="2" tabindex="0" role="button"><span class="num">2</span><div><b>주장 하나 펼치기</b><p>판정의 근거가 된 문구와 문서가 나옵니다.</p></div></li><li data-n="3" tabindex="0" role="button"><span class="num">3</span><div><b>‘틀림’만 보기</b><p>틀린 주장만 추려 어디가 약한지 봅니다.</p></div></li></ol>
   </div>
 </section>
 
@@ -342,6 +348,7 @@ footer{padding:28px 0 48px;font-size:13px;color:var(--muted);text-align:center}
 <footer><div class="wrap">영상은 샘플 프로젝트를 띄운 실제 제품 화면을 녹화한 것이고 소리는 없습니다. 설명 카드를 누르면 그 장면으로 갑니다. Ontology는 MIT 라이선스의 오픈 소스입니다.</div></footer>
 <script>
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+{const root=document.documentElement,mq=matchMedia('(prefers-color-scheme: dark)'),btns=[...document.querySelectorAll('.tg')],srcs=[...document.querySelectorAll('.fl source')];const now=()=>root.dataset.theme||(mq.matches?'dark':'light');const paint=()=>{const dark=now()==='dark',set=root.dataset.theme;btns.forEach(b=>b.setAttribute('aria-pressed',String(dark)));srcs.forEach(s=>{s.media=set?(dark?'all':'not all'):'(prefers-color-scheme: dark)';});};btns.forEach(b=>b.addEventListener('click',()=>{const next=now()==='dark'?'light':'dark';root.dataset.theme=next;try{localStorage.setItem('site.theme',next);}catch(e){}paint();}));mq.addEventListener('change',paint);paint();}
 {const hv=document.getElementById('herov');if(reduce){hv.pause();hv.controls=true;}else{new IntersectionObserver(es=>es.forEach(e=>{e.isIntersecting?hv.play().catch(()=>{}):hv.pause();}),{threshold:.2}).observe(hv);}}
 document.querySelectorAll('.stop').forEach(s=>{
   const v=s.querySelector('video'),c=s.querySelector('.canvas'),bar=s.querySelector('.bar i'),pp=s.querySelector('.pp'),lis=[...s.querySelectorAll('.caps li')];

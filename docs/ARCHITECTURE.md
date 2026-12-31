@@ -715,7 +715,7 @@ nothing else, so revisions stay `1..n`.
 
 | Reads the published revision (approval on) | Reads the latest (always) |
 |---|---|
-| `Api.snapshot()` default and everything built on it: summary, concepts, concept detail, graph, tree, quality, trust, SPARQL, claim check, the Playground scope (`latest_model`) | the review inbox and pending count, `apply`, `build`, `save_snapshot` |
+| `Api.snapshot()` default and everything built on it: summary, concepts, concept detail, graph, tree, quality, trust, SPARQL, claim check, the Workbench scope (`latest_model`) | the review inbox and pending count, `apply`, `build`, `save_snapshot` |
 | agent tokens (MCP and REST): default revision, MCP instructions (`compute_basis` judges source staleness as before, against the newest build, and names only the revision asked for); an explicit request or a pin must name a revision with `published_at`, else `404 unknown_revision`; `list_revisions` and `list_exports` hide never-published ones | the revision list and `diff` default, for people (rows gain `published` / `candidate` / `was_published` only while approval is on) |
 | the export default (`export_job.run_export`) and the export zip route for agents | an explicit `?revision=N` by a person with `project.read` (previewing a candidate), their export downloads |
 | a manual evaluation run (a body `{"revision": N}` may name the published or the newest candidate) and the data grade of every consumer read | samples-try emptiness check, the apply preflight |
@@ -1110,17 +1110,22 @@ and served under `/ui/`; every non-asset `/ui/*` path gets `index.html`. `ui/src
 is the only client of `/api`.
 
 - **Navigation** (`components/nav.ts`): the project switcher
-  (`components/project-switcher.tsx`), then nine flat entries: Overview (`/`), Sources,
-  Ontology (`/ontology`), Graph (`/graph`), Review, Playground (`/playground`), Evaluation (`/eval`), Connect, Settings; every project page
-  lives under `/ui/p/<slug>/...`. The earlier pages redirect (`lib/routes.ts::legacyTarget`):
-  `/build` to Sources, `/exports` to Connect, `/verify` to Playground; `/status` is a page
-  of its own, outside the sidebar (the header status badge and Settings → Service status link it);
-  An entry with a `permission` is shown only to callers who
-  have it (with accounts on, Settings and Users are admin-only); Members and Audit log are
-  reached from the project switcher and the projects page. The Review entry carries the
+  (`components/project-switcher.tsx`), the **Workspace ↔ Authority** surface switcher, then
+  eight Workspace entries: Overview (`/`), Sources, Ontology (`/ontology`, also active on
+  `/graph`), Review, Workbench (`/playground`), Evaluation (`/eval`), Agents (`/connect`) and
+  Governance (`/governance`); every project page lives under `/ui/p/<slug>/...`. The
+  Governance hub (`pages/governance.tsx`) shows Members, Audit log, Settings, System status
+  and Setup guide as `?tab=members|audit|settings|status|setup`, each tab only to callers
+  with its permission; the direct routes (`/members`, `/audit`, `/settings`, `/status`,
+  `/setup`) still work and keep the Governance entry active. The Authority surface
+  (`pages/authority.tsx`, `/authority?tab=feed|agents|verify`) has the decision feed, the
+  personal-agent pairing cards and the claim-verification card. The earlier pages redirect
+  (`lib/routes.ts::legacyTarget`): `/build` and `/runs` to Sources, `/exports` to Agents,
+  `/verify` to Workbench, `/concepts` to Ontology. An entry with a `permission` is shown only
+  to callers who have it (with accounts on, Users is admin-only). The Review entry carries the
   pending count (`GET /api/review/pending-count`, polled every 30 s and refreshed after a
-  decision or a run). The first-run checklist (`pages/home.tsx`) is `/setup`, reachable from
-  Settings and the command menu; `/` (`pages/overview.tsx::IndexPage`) renders it while
+  decision or a run). The first-run checklist (`pages/home.tsx`) is `/setup`, the Governance
+  hub's Setup guide tab, also in the command menu; `/` (`pages/overview.tsx::IndexPage`) renders it while
   `/api/ontology` answers 404 `no_snapshot` and the dashboard once a snapshot exists. The
   last settled answer decides while the snapshot refetches, so the page does not flicker.
 - **Overview** (`pages/overview.tsx`): four blocks over `/api/ontology`, `/api/review?size=5`,
@@ -1128,17 +1133,20 @@ is the only client of `/api`.
   `/api/exports`, polled every 30 s; the end of an active run (SSE) invalidates them
   (`hooks/queries.ts::invalidateAfterRun`). The notices (what needs doing, with the apply
   banner) are computed in `lib/ops.ts::opsNotices` (pure, unit-tested).
-- **Sources** (`pages/sources.tsx`) also starts a full build and opens the run sheet
-  (`components/run-sheet.tsx`); **Connect** (`pages/connect.tsx`) has the tokens, the
-  endpoints with copy-ready client settings, the usage and one download button: the zip of
-  the latest export (`/api/exports/<dir>.zip`; an export run first when the latest revision
-  has none). **Playground** (`pages/playground.tsx`, `components/playground/`) is the chat thread
-  with its sources, the conversation history and sharing; SQL, SPARQL and the index stay
-  behind the API and CLI. **Graph** (`pages/graph.tsx`, `components/graph/`) is lazy-loaded
+- **Sources** (`pages/sources.tsx`) has the source list and the run history as two tabs,
+  starts a full build and opens the run sheet (`components/run-sheet.tsx`); **Agents**
+  (`pages/connect.tsx`, `components/connect-tools.tsx`) has the tokens, the endpoints with
+  copy-ready client settings, the MCP tool catalog with its sandbox, the usage and one
+  download button: the zip of the latest export (`/api/exports/<dir>.zip`; an export run
+  first when the latest revision has none). **Workbench** (`pages/playground.tsx`,
+  `components/playground/`) has four modes in the URL (`?mode=ask|sql|sparql|verify`): the
+  chat thread with its sources, conversation history and sharing, the NL-to-SQL question
+  with its result table, the read-only SPARQL editor and the single-claim check; the index
+  stays behind the API and CLI. **Graph** (`pages/graph.tsx`, `components/graph/`) is lazy-loaded
   with three.js, force-graph, cytoscape and d3-force (Explore, Mind map and the 3D map over
   `/api/ontology/graph`, `/graph/neighborhood` and `/graph/tree`). **Status**
-  (`pages/status.tsx`, route `/status`, not in the sidebar) shows `GET /api/status`; the header
-  status badge links it for everyone and Settings has a **Service status** entry.
+  (`pages/status.tsx`, route `/status`, the Governance hub's System status tab) shows
+  `GET /api/status`; the header status badge links it for everyone.
 - **Evaluation** (`pages/evaluation.tsx`, `lib/evaluation.ts`, client `api.eval`): the claim
   list (add, import JSON or CSV in batches, load the sample set), the run card with progress
   and the scores, the per-claim table with its filters and citations, and the run history; it
@@ -1158,9 +1166,11 @@ is the only client of `/api`.
   filter or page change. The apply banner (`components/apply-banner.tsx`) starts
   `POST /api/runs {kind: "apply"}`, polls the run every second and invalidates every view
   when it ends.
-- **Ontology** (`pages/ontology.tsx`, `components/revision-changes.tsx`): `?revision=`
-  reads an older snapshot (summary, concepts and the concept sheet); `?changed=1` shows the
-  diff of the shown revision against the one before it instead of the concept list.
+- **Ontology** (`pages/ontology.tsx`, `components/revision-changes.tsx`,
+  `components/ontology-exports.tsx`): one view strip (Catalog, Graph, Changes, Quality,
+  Exports; Graph is the `/graph` route). `?revision=` reads an older snapshot (summary,
+  concepts and the concept sheet); `?changed=1` shows the diff of the shown revision against
+  the one before it instead of the concept list.
 
 - **Accounts** (accounts mode only): `pages/login.tsx` (`/ui/login`, back to the page
   asked for), `pages/invite.tsx` (`/ui/invite`, reads the token from the fragment and drops
@@ -1186,7 +1196,7 @@ Two languages, English and Korean, with no extra dependency on either side.
   (`i18n.remedy`), and `source rm` translates the known notices of `structured/remove.py`
   in the CLI (`i18n.notice`). Tables pad by display width (Hangul is double-width).
 - **Web UI** (`ui/src/i18n/`): `en.ts` is the key set (it spreads `en.explore.ts`, the
-  Ontology, Graph, Status and Playground strings, `en.ops.ts`, the Overview, Review
+  Ontology, Graph, Status and Workbench strings, `en.ops.ts`, the Overview, Review
   and apply strings, `en.eval.ts`, the Evaluation strings, and `en.onboard.ts`, the
   "Try with sample data" strings) and `ko.ts` is typed as
   `Record<keyof typeof en, string>`, so a missing key fails `tsc`. The current language lives

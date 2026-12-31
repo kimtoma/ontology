@@ -8,7 +8,7 @@ thing on each page and move on. The [guide](GUIDE.md) has the details.
 
 The sample is a fictional trading company, "한빛상사" (its content is Korean): three tables of
 customers, contracts and invoices (source `quick`) and five policy documents (source
-`quick-docs`).
+`quick-docs`; without the kordoc document engine only the two Markdown ones are read).
 
 ## Before you start (open a project with the sample built)
 
@@ -26,15 +26,20 @@ use is dimmed.
 
 ## The tour
 
-Follow the sidebar from top to bottom.
+Every stop is a page in the sidebar; Graph is a view of the Ontology page. The screenshots
+show the sample right after its build.
 
 ### 1. Overview (30 seconds): what needs me now
 
 ![Overview](screenshots/tour-overview.png)
 
-- Look at the **Operations notices** at the top for warnings.
-- Look at the count under **Needs your confirmation** and at the **Trust** bar: how many
-  concepts a person confirmed or came from table data, and how many a model extracted.
+- The strip at the top names the live revision. The line under it lists what needs doing (a
+  changed source, decisions not applied yet, an export that is behind) or says there are no
+  warnings.
+- Look at the **Trust** bar: how many concepts a person confirmed or came from table data,
+  and how many a model extracted.
+- Scroll to **Needs your confirmation**: the count per category and the first items, which
+  you can accept or reject right there.
 
 ### 2. Sources (30 seconds): what was read
 
@@ -59,16 +64,19 @@ Follow the sidebar from top to bottom.
 
 ![Graph, Explore view](screenshots/tour-graph.png)
 
+- On the Ontology page, open **Graph** in the view strip (Catalog, Graph, Changes, Quality,
+  Exports).
 - In the **Explore** view, double-click a neighbour of the concept in the middle to move
   there.
-- Switch to **Mind map** at the top left to see the whole ontology at once.
+- Switch to **Mind map** with the view buttons on the left to see the whole ontology at once.
 
-### 5. Playground (1 minute): ask
+### 5. Workbench (1 minute): ask
 
-![A Playground answer with its evidence panel](screenshots/tour-playground.png)
+![A Workbench answer with its evidence panel](screenshots/tour-playground.png)
 
-- Type `연체는 언제 되나요?` ("When is an invoice overdue?") in the input box and press Enter,
-  or click one of the example questions.
+- In the **Ask** mode (the other tabs are SQL, SPARQL and Verify), type `연체는 언제 되나요?`
+  ("When is an invoice overdue?") in the input box and press Enter, or click one of the
+  example questions.
 - Click a citation number in the answer. The concept's definition and evidence sentences open
   in the panel on the right, so you can check which sentence of which document the answer
   came from.
@@ -84,7 +92,7 @@ Follow the sidebar from top to bottom.
   the time.
 - Press **Apply** in the banner. A new revision is written from the decisions (under a second
   on the sample).
-- On the **Ontology** page, **Changed in r{n}** shows what just changed.
+- On the **Ontology** page, the **Changes** view shows what just changed.
 
 If no tab has anything waiting, read the **Merged** tab instead: what the model merged by itself.
 
@@ -94,8 +102,9 @@ If no tab has anything waiting, read the **Merged** tab instead: what the model 
 
 - The **Evaluation** page holds a list of labelled claims (20 for the sample; if it is empty,
   the load-sample button fills it).
-- If an earlier run is listed, open it for the accuracy and the result per claim. If not,
-  press **Run evaluation**; you do not have to wait for it.
+- The **Latest run** card has the accuracy, and the table under it the result per claim:
+  expand a row for the quoted evidence, or show only the **Wrong** ones. If there is no run
+  yet, press **Run evaluation**; you do not have to wait for it.
 
 ## What you just saw
 

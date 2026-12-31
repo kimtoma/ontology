@@ -484,6 +484,8 @@ def up(
     the containers `onto init` started, from ONTOLOGY_COMPOSE_SERVICES)."""
     from ontology.engine.supervisor import ROLES, Supervisor, SupervisorError
 
+    if not isinstance(role, str):  # called as a function (init, demo): the Typer default
+        role = "all"
     settings = _settings()
     if role not in ROLES:
         _fail(f"--role must be one of {', '.join(ROLES)}, got {role!r}", code=2)

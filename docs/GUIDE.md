@@ -334,7 +334,7 @@ one-click way in:
 While a build runs, step 3 shows how long it has been running and its progress. A build
 started with **Try with sample data** shows a card with seven stages (loading tables,
 understanding tables, reading documents, picking out concepts, merging, linking to tables,
-saving the version) and the time so far, as here 42 seconds in. On the first normal build of
+saving the version) and the time so far, as here right after the start. On the first normal build of
 a sample set the checklist shows the expected time for your provider instead:
 
 ![Get started during the build](screenshots/home-building.png)
@@ -625,7 +625,7 @@ the quickest way to see what a new build or a model change did.
 | Made-up citations | Citations whose quote or document is not in the revision. It must be 0. |
 | Model calls | Claims that reached the model; claims with no matching evidence do not, and a repeated run is served from the cache. |
 
-Reading and running are open to everyone who may use the Playground for reading; adding,
+Reading and running are open to everyone who may use the Workbench for reading; adding,
 importing, deleting and running need the **Editor** role. From a terminal:
 `uv run onto eval add "..." --expect supported`, `eval import set.csv`, `eval sample [--set S]`,
 `eval run --wait [--revision N] [--min-accuracy 0.9] [--max-fabricated 0]`, `eval runs`, `eval show <run-id>`.
@@ -816,7 +816,7 @@ Once sources have confirmed grades you can decide which chat model may see which
 
 **Set it up.** Open **Settings** and find the group **Data-grade routing**. Under **Highest grade allowed to the external model** choose a grade (for example **Internal**): data graded above it never goes to the external model. Under **Internal model** enter the name of an on-premises model, and under **Internal model address** an OpenAI-compatible address (vLLM, LM Studio or Ollama, ending in `/v1`); leave the address empty to use the Ollama address. Add **Internal model key** only if that server asks for one. Press **Save and restart**. In `.env` these are `ONTOLOGY_EXTERNAL_MAX_GRADE`, `ONTOLOGY_INTERNAL_CHAT_MODEL`, `ONTOLOGY_INTERNAL_BASE_URL` and `ONTOLOGY_INTERNAL_API_KEY`; choose **Off** (or leave the first one empty) to switch routing off again.
 
-**What it covers.** A build, a Playground chat question, a definition draft, a claim check and an evaluation run use the project's grade, which is the highest grade among its sources. A source nobody has confirmed counts as Restricted, so one unconfirmed source sends the whole project to the internal model. A Playground data (SQL) question uses the grade of the source it asks. Embeddings: Ollama counts as on-premises; an external embedding address is refused for data above the limit. Applying decisions and Playground data questions are refused the same way. Questions read the latest build, so a source you removed since then still counts, with the grade it had at that build (Restricted when it had none). A build whose model calls would all be refused is stopped before it starts instead of finishing with poor results. An internal model address equal to the external one counts as no internal model, and Settings will not save it. Changing the embedding setting to Ollama or to the internal address fixes the embedding refusal. With routing on and no internal model, the sample quick-try and `demo --fast` are refused until the sample sources' grades are confirmed at or below the limit. A build uses the grade computed when it starts, so a grade changed mid-build applies from the next build.
+**What it covers.** A build, a Workbench chat question, a definition draft, a claim check and an evaluation run use the project's grade, which is the highest grade among its sources. A source nobody has confirmed counts as Restricted, so one unconfirmed source sends the whole project to the internal model. A Workbench data (SQL) question uses the grade of the source it asks. Embeddings: Ollama counts as on-premises; an external embedding address is refused for data above the limit. Applying decisions and Workbench data questions are refused the same way. Questions read the latest build, so a source you removed since then still counts, with the grade it had at that build (Restricted when it had none). A build whose model calls would all be refused is stopped before it starts instead of finishing with poor results. An internal model address equal to the external one counts as no internal model, and Settings will not save it. Changing the embedding setting to Ollama or to the internal address fixes the embedding refusal. With routing on and no internal model, the sample quick-try and `demo --fast` are refused until the sample sources' grades are confirmed at or below the limit. A build uses the grade computed when it starts, so a grade changed mid-build applies from the next build.
 
 **Read the Status page.** The **Data-grade routing** card on **Status** shows the external model limit and whether an internal model is configured (nothing is probed there: use **Test** in Settings to check the connection). Warnings tell you what to fix: *Data grades are off* (every source counts as Restricted), *No internal model is set* (requests above the limit are refused), *The internal model address is the external model's address* (the same),  *Embeddings go to an external address* (content above the limit cannot be embedded) and *The configured limit is not a grade*. `uv run onto status` and `uv run onto doctor` say the same.
 
@@ -834,7 +834,7 @@ unconfirmed source counts as Restricted (a project without sources is Public). D
 **A locked project.** If your clearance is below the project's grade, the project is *locked*
 for you. It still appears in the project list and the switcher, marked *Clearance required:
 Confidential* (for example), and you can open it, but its content pages (Overview, Ontology,
-Graph, Review, Playground, Evaluation, Connect and the other content pages) show **Your
+Graph, Review, Workbench, Evaluation, Agents and the other content pages) show **Your
 clearance is too low** with the grade the project needs and your own. Administrators are
 treated the same way.
 
@@ -871,7 +871,7 @@ whether a person accepted or rejected it, who and when, or that it is still a pr
 
 ### Publish approval and restore
 
-Normally a revision is live the moment it is written: agents, exports and the Playground read the latest one. When a second pair of eyes should decide what goes live, turn on **publish approval**. A new revision then waits as a **candidate**, and everyone who consumes the ontology (agent tokens, the Playground, exports, the default Ontology page) keeps reading the **published** revision until an owner publishes the candidate. People in the project can still look at the candidate; the review inbox and **Apply** keep working on the latest revision.
+Normally a revision is live the moment it is written: agents, exports and the Workbench read the latest one. When a second pair of eyes should decide what goes live, turn on **publish approval**. A new revision then waits as a **candidate**, and everyone who consumes the ontology (agent tokens, the Workbench, exports, the default Ontology page) keeps reading the **published** revision until an owner publishes the candidate. People in the project can still look at the candidate; the review inbox and **Apply** keep working on the latest revision.
 
 **Turn it on.** An owner opens **Projects**, presses **Edit** on the project and switches on **Publish approval**. It needs sign-in accounts (chapter 9) and at least two owners; admins count as owners. The switch says what is missing. The revision that is the latest now becomes the published one. Turning it off asks for confirmation: from then on every new revision is read right away, and a waiting candidate goes live at once.
 

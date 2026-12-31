@@ -2,7 +2,7 @@
 """Render the product page's link-preview cards: `uv run python site/og.py`.
 
 Writes site/media/og.ko.jpg and og.en.jpg (1200x630): the mark and wordmark, the page headline
-and the Playground recording's poster in a window frame. Run it again when the headline or that
+and the Workbench recording's poster in a window frame. Run it again when the headline or that
 poster changes. Fonts come from ui/node_modules (run `pnpm install` in ui/ first); Chromium from
 Playwright, as in scripts/brand_assets.py.
 """
