@@ -98,10 +98,24 @@ def chat_messages(
     return msgs
 
 
+def _before_decline(answer: str) -> str | None:
+    """What the answer says before rule 3's exact sentence; None when it never says it."""
+    head, found, _ = " ".join(answer.split()).partition(NO_BASIS)
+    return head if found else None
+
+
 def declines(answer: str) -> bool:
     """The answer says the context does not answer the question (rule 3's exact sentence),
-    whatever it cites besides: such an answer does not rest on its evidence."""
-    return NO_BASIS in " ".join(answer.split())
+    whatever it cites after that: such an answer does not rest on its evidence."""
+    head = _before_decline(answer)
+    return head is not None and not _CITE_GROUP.search(head)
+
+
+def declines_in_part(answer: str) -> bool:
+    """The answer first answers from cited evidence, then says the context does not cover
+    another part of the question."""
+    head = _before_decline(answer)
+    return head is not None and bool(_CITE_GROUP.search(head))
 
 
 def parse_citations(

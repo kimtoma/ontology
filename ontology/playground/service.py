@@ -474,6 +474,7 @@ class Playground:
                 "citations": cited,
                 "unknown": unknown,
                 "no_basis": prompts.declines(answer),
+                "partial_basis": prompts.declines_in_part(answer),
             },
         }
         yield {

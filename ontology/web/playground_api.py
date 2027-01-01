@@ -543,6 +543,7 @@ def _routes(
             if m["role"] == "assistant" and (m.get("mode") or "chat") == "chat":
                 # read from the stored text: an answer that declines is not "based on" its evidence
                 m["no_basis"] = prompts.declines(m["content"] or "")
+                m["partial_basis"] = prompts.declines_in_part(m["content"] or "")
         return mask({**shown(conv, ctx), "messages": messages})
 
     @router.patch("/conversations/{conversation_id}")

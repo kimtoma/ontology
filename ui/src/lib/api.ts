@@ -1182,6 +1182,8 @@ export interface StoredMessage {
   incomplete: boolean
   /** the answer says the ontology does not cover the question */
   no_basis?: boolean
+  /** it answers from evidence, then says another part is not covered */
+  partial_basis?: boolean
   created_at: string
 }
 export interface SseEvent { event: string; data: unknown }

@@ -20,6 +20,7 @@ export const enVerified = {
   "evidence.basis.confirmed": "Based on confirmed evidence",
   "evidence.basis.model": "Includes model inference",
   "evidence.basis.declined": "The answer says the evidence does not cover this",
+  "evidence.basis.partial": "Part of the answer has no evidence",
   "evidence.basis.against": "Checked against confirmed evidence",
   "evidence.basis.unsupported": "The evidence does not back this",
   "evidence.count.all": "All {n} pieces of evidence confirmed",

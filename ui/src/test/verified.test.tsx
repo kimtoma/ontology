@@ -173,6 +173,18 @@ describe("the evidence of an answer", () => {
     expect(rests.container.querySelector("[data-evidence-basis]")).toHaveAttribute("data-evidence-basis", "confirmed")
   })
 
+  it("says so when only part of the answer has no evidence", () => {
+    mockFetch({})
+    const citations = { E1: chip("concept-a", "승인 제한", mark()) }
+    const { container } = renderPage(
+      <ChatAnswer state={{ content: "승인할 수 없습니다 [E1]. 승인권자는 근거가 없습니다.", citations, partialBasis: true }} pending={false} question="?" />,
+    )
+    const strip = container.querySelector("[data-evidence-basis]")!
+    expect(strip).toHaveAttribute("data-evidence-basis", "partial")
+    expect(strip).toHaveTextContent("Part of the answer has no evidence")
+    expect(strip.querySelector(".text-blue-900")).toBeNull()
+  })
+
   it("splits the citations: confirmed first, then the model's, and never marks the answer text", () => {
     mockFetch({})
     const citations = {

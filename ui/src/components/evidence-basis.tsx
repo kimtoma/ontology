@@ -18,11 +18,12 @@ function Seal({ className }: { className?: string }) {
 }
 
 /** How the answer stands to the evidence it cites: it rests on it, it says the evidence does
-    not cover the question, the evidence speaks against the claim, or does not back it. */
-export type EvidenceStance = "rests" | "declined" | "against" | "unsupported"
+    not cover the question or part of it, the evidence speaks against the claim, or does not back it. */
+export type EvidenceStance = "rests" | "declined" | "partial" | "against" | "unsupported"
 
 const STANCE_LABEL = {
   declined: "evidence.basis.declined",
+  partial: "evidence.basis.partial",
   against: "evidence.basis.against",
   unsupported: "evidence.basis.unsupported",
 } as const
@@ -37,9 +38,9 @@ export function EvidenceStrip({ total, confirmed, stance = "rests", className }:
   if (total <= 0) return null
   const all = confirmed === total
   const blue = all && stance === "rests"
-  // an answer that declines never rests on what it cites; the other stances only matter
+  // an answer that declines, even in part, does not wholly rest on what it cites; the other stances only matter
   // when everything cited is confirmed (else "includes model inference" already says it)
-  const aside = stance === "declined" || (all && stance !== "rests") ? stance : null
+  const aside = stance === "declined" || stance === "partial" || (all && stance !== "rests") ? stance : null
   return (
     <div data-evidence-basis={aside ?? (all ? "confirmed" : confirmed ? "mixed" : "model")}
          className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b pb-2 text-xs", className)}>

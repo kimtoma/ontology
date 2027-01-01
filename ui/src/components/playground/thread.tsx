@@ -125,7 +125,7 @@ function ThreadBody({ conversationId, onConversation, openedId, initial, readOnl
         chat((c) => ({ ...c, retrieved: d.elements as RetrievedElement[], phase: t("playground.chat.phase.writing") }))
       } else if (ev.event === "delta") chat((c) => ({ ...c, content: c.content + String(d.text ?? "") }))
       else if (ev.event === "citations") {
-        chat((c) => ({ ...c, citations: d.citations as Record<string, ElementChip>, unknown: d.unknown as string[], noBasis: d.no_basis === true }))
+        chat((c) => ({ ...c, citations: d.citations as Record<string, ElementChip>, unknown: d.unknown as string[], noBasis: d.no_basis === true, partialBasis: d.partial_basis === true }))
       } else if (ev.event === "done") {
         if (d.conversation_id) kept(String(d.conversation_id))
         if (typeof d.message_id === "number") patch(id, (turn) => ({ ...turn, answerId: d.message_id as number }))

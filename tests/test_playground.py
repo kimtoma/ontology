@@ -865,6 +865,30 @@ def test_an_answer_that_declines_is_flagged_live_and_in_history(client):
     assert all("no_basis" not in m for m in conv["messages"] if m["role"] == "user")
 
 
+def test_an_answer_that_declines_one_part_is_flagged_as_partial(client):
+    c, settings, app, llm, embed = client
+    llm.answer = f"승인할 수 없습니다 [E1].\n\n**승인권자:** {prompts.NO_BASIS}."
+    resp = c.post(f"{API}/chat", json={"question": "승인할 수 있나요? 승인권자는?"})
+    events = dict(_sse(resp.text))
+    assert events["citations"]["no_basis"] is False
+    assert events["citations"]["partial_basis"] is True
+    conv = c.get(f"{API}/conversations/{events['done']['conversation_id']}").json()
+    said = [m for m in conv["messages"] if m["role"] == "assistant"]
+    assert [(m["no_basis"], m["partial_basis"]) for m in said] == [(False, True)]
+
+
+def test_declines_in_part_when_a_cited_answer_comes_first():
+    part = f"승인할 수 없습니다 [E1].\n승인권자: {prompts.NO_BASIS}."
+    assert prompts.declines_in_part(part) and not prompts.declines(part)
+    # leading with the sentence declines the question, whatever is cited after it
+    whole = f"**{prompts.NO_BASIS}.** 참고로 계약은 있습니다 [E1]"
+    assert prompts.declines(whole) and not prompts.declines_in_part(whole)
+    # nothing cited before it: there is no grounded part
+    bare = f"질문을 확인했습니다. {prompts.NO_BASIS}. [E1]"
+    assert prompts.declines(bare) and not prompts.declines_in_part(bare)
+    assert not prompts.declines_in_part("계약기간은 3년입니다 [E1]")
+
+
 def test_declines_reads_the_exact_sentence_whatever_the_spacing():
     assert prompts.declines("온톨로지에  근거가\n없습니다. 무엇이 부족한지 ...")
     assert not prompts.declines("계약기간은 3년입니다 [E1]")

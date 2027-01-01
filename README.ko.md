@@ -528,7 +528,7 @@ OCR 모델이 없어 건너뛴 이미지와 이미지로만 된(스캔) PDF는 k
   검색, 프롬프트, 인용 순서는 가중치가 없을 때와 완전히 같고 표시만 함께 돌려줍니다. 답변 문장은 언제나 모델이
   종합한 것입니다. UI는 근거에만 표시를 붙이고, 인용이 전부 확인됐고 답이 그 근거에 서 있는 경우에만
   `확인된 근거 기반`이라고 말합니다. 답변이 근거가 없다고 말하는 경우(채팅 스트림과 저장된
-  메시지의 `no_basis`)와 주장 검증 판정이 `supported`가 아닌 경우는 제외합니다(API의 `evidence_basis: {total, confirmed, basis:
+  메시지의 `no_basis`, 일부만 그런 답은 `partial_basis`)와 주장 검증 판정이 `supported`가 아닌 경우는 제외합니다(API의 `evidence_basis: {total, confirmed, basis:
   confirmed|mixed|model}`).
 - **기여자와 전문가.** `GET /api/contributors`(`onto ontology contributors`)는 사람별·영역별
   (영역 = 소스) 유효한 확인 건수와, 영역별로 사람이 확인한 개념의 비율을 돌려줍니다. 한

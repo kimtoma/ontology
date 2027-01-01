@@ -24,7 +24,7 @@ export function turnsOf(messages: StoredMessage[]): Turn[] {
     const turn = turns[turns.length - 1]
     if (!turn) continue
     turn.answerId = m.id
-    turn.chat = { content: m.content, citations: m.citations, incomplete: m.incomplete, noBasis: !!m.no_basis }
+    turn.chat = { content: m.content, citations: m.citations, incomplete: m.incomplete, noBasis: !!m.no_basis, partialBasis: !!m.partial_basis }
   }
   return turns
 }

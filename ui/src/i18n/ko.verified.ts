@@ -21,6 +21,7 @@ export const koVerified: Record<keyof typeof enVerified, string> = {
   "evidence.basis.confirmed": "확인된 근거 기반",
   "evidence.basis.model": "모델 추론 포함",
   "evidence.basis.declined": "근거로 답할 수 없다는 답변",
+  "evidence.basis.partial": "일부는 근거가 없는 답변",
   "evidence.basis.against": "확인된 근거와 대조",
   "evidence.basis.unsupported": "근거가 뒷받침하지 않음",
   "evidence.count.all": "근거 {n}건 모두 확인",

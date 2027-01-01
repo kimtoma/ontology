@@ -569,8 +569,8 @@ concepts, Terms and relations. It is independent of the trust tier: a Term keeps
   then exactly the unweighted ones, and the marks are only reported. The
   answer text is always the model's synthesis: the UI marks the evidence, never the sentence,
   and says `Based on confirmed evidence` only when every citation is confirmed and the answer
-  rests on it (not when the answer says the ontology has no basis, `no_basis` in the chat
-  stream and the stored message, nor when a claim check is not `supported`)
+  rests on it (not when the answer says the ontology has no basis for the question, `no_basis`, or for
+  part of it, `partial_basis`, in the chat stream and the stored message, nor when a claim check is not `supported`)
   (`evidence_basis: {total, confirmed, basis: confirmed|mixed|model}` in the API).
 - **Contributors and experts.** `GET /api/contributors` (`onto ontology contributors`) gives
   per person and per area (an area is a source) the standing confirmations, and per area the

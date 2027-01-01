@@ -21,6 +21,7 @@ export interface ChatState {
   incomplete?: boolean
   /** the answer says the ontology does not cover the question: it does not rest on what it cites */
   noBasis?: boolean
+  partialBasis?: boolean
 }
 
 /** What an answer rests on, under it: the cited elements in two groups (confirmed by a
@@ -98,7 +99,7 @@ export function ChatAnswer({ state, pending, question, conversationId, answerId,
     <div className="grid gap-2">
       {settled && cited.length > 0 && (
         <EvidenceStrip total={cited.length} confirmed={cited.filter((c) => isConfirmed(c.human_verified)).length}
-                       stance={state.noBasis ? "declined" : "rests"} />
+                       stance={state.noBasis ? "declined" : state.partialBasis ? "partial" : "rests"} />
       )}
       {state.content ? <CitedText text={state.content} citations={state.citations ?? {}} /> : pending && (
         <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">

@@ -813,7 +813,7 @@ Workbench answer and the claim check. Blue is used for nothing else.
   concept or relation it belongs to; confirming a Term covers its tables and columns, not the quotes. The strip above the
   answer is blue, *Based on confirmed evidence*, only when every piece is confirmed; otherwise
   it says *Includes model inference · 2 of 5 pieces of evidence confirmed*. An answer that says
-  the ontology has no basis for the question, or a claim check that is not *Supported*, never
+  the ontology has no basis for the question, or for part of it, or a claim check that is not *Supported*, never
   gets the blue strip, even with every piece confirmed. The answer text is
   always the model's synthesis, and the page says so: the check belongs to the evidence, never
   to the sentence. Confirmed evidence counts a little more when the answer is searched for and
